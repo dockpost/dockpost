@@ -8,31 +8,31 @@ use crate::{
     Cache, EMAIL_COLUMNS, EVENT_COLUMNS, Error, TASK_COLUMNS, email_row, event_row, task_row,
 };
 
-/// Adds `fold(text)`: the text in lower case by Unicode's rules, where SQLite's own
-/// `lower()` and `LIKE` know only ASCII letters. NULL stays NULL.
+/// Text as the search compares it: lower case by Unicode's rules, where SQLite's own
+/// `lower()` and `LIKE` know only ASCII letters, and ß as ss.
+fn fold(text: &str) -> String {
+    text.to_lowercase().replace('ß', "ss")
+}
+
+/// Adds `fold(text)` to SQL. NULL stays NULL.
 pub(crate) fn register(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function(
         "fold",
         1,
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-        |ctx| {
-            Ok(ctx
-                .get::<Option<String>>(0)?
-                .map(|text| text.to_lowercase()))
-        },
+        |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|text| fold(&text))),
     )
 }
 
 /// A `WHERE` clause that holds when every word satisfies one of `tests`, and the row
 /// belongs to one of `accounts`; with its parameters. In a test, `{w}` stands for the
-/// word as a `LIKE` pattern in lower case, for comparing with `fold(column)`.
+/// word as a folded `LIKE` pattern, for comparing with `fold(column)`.
 // ponytail: LIKE scans every row; an FTS5 index once caches hold some 100k messages.
 fn matching(words: &[&str], tests: &[&str], accounts: &[AccountId]) -> (String, Vec<String>) {
     let mut values = Vec::new();
     let mut clauses = Vec::new();
     for word in words {
-        let escaped = word
-            .to_lowercase()
+        let escaped = fold(word)
             .replace('\\', "\\\\")
             .replace('%', "\\%")
             .replace('_', "\\_");

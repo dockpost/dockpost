@@ -646,7 +646,7 @@ fn lists_open_tasks_by_due_day_and_drops_the_tasks_of_a_removed_list() {
 fn finds_emails_by_every_word_in_subject_preview_or_addresses() {
     let mut cache = cache_with_account();
     let mut invoice = email("m1", "2026-12-01T10:00:00Z", &["inbox"]);
-    invoice.subject = "Invoice 100% paid, über Nacht".to_owned();
+    invoice.subject = "Invoice 100% paid, über Nacht. Grüße".to_owned();
     cache
         .upsert_emails(&[invoice, email("m2", "2026-12-02T10:00:00Z", &["inbox"])])
         .unwrap();
@@ -673,6 +673,8 @@ fn finds_emails_by_every_word_in_subject_preview_or_addresses() {
         ["m1"],
         "Unicode letters ignore case too"
     );
+    assert_eq!(ids(&["grüsse"], &mine), ["m1"], "ss finds ß");
+    assert_eq!(ids(&["GRÜẞE"], &mine), ["m1"], "ẞ finds ß");
     assert!(
         ids(&["0%p"], &mine).is_empty(),
         "% is a character, not a wildcard"
