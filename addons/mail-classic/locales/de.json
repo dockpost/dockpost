@@ -88,5 +88,9 @@
   "error.unknown-account": "Dieses Konto gibt es nicht mehr",
   "error.cache": "Der lokale Mail-Zwischenspeicher hat einen Fehler gemeldet ({detail})",
   "list.unread": "Ungelesen",
-  "error.dismiss": "Schließen"
+  "error.dismiss": "Schließen",
+  "folders.open": "Öffnen",
+  "folders.markRead": "Ordner als gelesen markieren",
+  "folders.editAll": "Ordner bearbeiten",
+  "toast.markedRead": "{name} als gelesen markiert"
 }

@@ -41,3 +41,36 @@ export function moveBefore(order: readonly string[], id: string, before: string 
   const at = before === null ? -1 : rest.indexOf(before);
   return at === -1 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
 }
+
+export interface Placed {
+  folder: Mailbox;
+  /** How many parents it has, for the indent. */
+  depth: number;
+}
+
+/**
+ * The folders as a tree in the user's order: each folder followed by its subfolders.
+ * Hidden folders take their subfolders with them unless `withHidden`. A folder whose
+ * parent is not listed counts as a top-level one.
+ */
+export function tree(folders: readonly Mailbox[], settings: FolderSettings, withHidden = false): Placed[] {
+  const ordered = arrange(folders, settings);
+  const ids = new Set(ordered.map((f) => f.id));
+  const parentOf = (f: Mailbox) => (f.parent && ids.has(f.parent) ? f.parent : null);
+  const placed: Placed[] = [];
+  const visit = (parent: string | null, depth: number) => {
+    for (const folder of ordered) {
+      if (parentOf(folder) !== parent || (!withHidden && settings.hidden.includes(folder.id))) continue;
+      placed.push({ folder, depth });
+      visit(folder.id, depth + 1);
+    }
+  };
+  visit(null, 0);
+  return placed;
+}
+
+/** The folders that share `folder`'s parent, in the user's order, as IDs. */
+export const siblings = (folders: readonly Mailbox[], settings: FolderSettings, folder: Mailbox): string[] =>
+  arrange(folders, settings)
+    .filter((f) => (f.parent ?? null) === (folder.parent ?? null))
+    .map((f) => f.id);

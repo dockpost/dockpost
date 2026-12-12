@@ -88,5 +88,9 @@
   "error.unknown-account": "This account no longer exists",
   "error.cache": "The local mail cache failed ({detail})",
   "list.unread": "Unread",
-  "error.dismiss": "Dismiss"
+  "error.dismiss": "Dismiss",
+  "folders.open": "Open",
+  "folders.markRead": "Mark folder as read",
+  "folders.editAll": "Edit folders",
+  "toast.markedRead": "Marked {name} as read"
 }
