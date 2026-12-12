@@ -42,7 +42,7 @@ signed yet ([#35](https://github.com/dockpost/dockpost/issues/35)), so each syst
 
 | Path | What it is |
 | --- | --- |
-| `ui/` | The shell UI (Svelte, TypeScript, Vite): rail, command palette, design tokens |
+| `ui/` | The shell UI (Svelte, TypeScript, Vite): top bar with the command search, rail, design tokens |
 | `crates/dockpost-app` | The desktop app (Tauri 2): window, CSP, capabilities, core commands |
 | `crates/dockpost-addon` | The add-on manifest (`addon.toml`): id, version, provided and required contracts, permissions, network allowlist, UI contributions; reading and verifying add-on packages |
 | `crates/dockpost-package` | `dockpost-package`, the command authors pack and sign their add-ons with, and that checks the registry's index |
@@ -70,7 +70,7 @@ signed yet ([#35](https://github.com/dockpost/dockpost/issues/35)), so each syst
 permissions, the sandbox, a view's lifecycle, packaging and signing. Alongside it are
 the [SDK reference](docs/addons/sdk.md) and [Writing a provider](docs/addons/providers.md).
 
-Settings installs a package from a file, or from the add-on registry under
+The Add-ons entry in the rail installs a package from a file, or from the add-on registry under
 *Available add-ons*. [`registry/`](registry) holds the registry's index and how
 to list an add-on there.
 
@@ -80,7 +80,7 @@ built only from `@dockpost/sdk` and `@dockpost/components`, and
 builds both the way an outside author would and signs them with a key made for
 that build, into `dist-examples/`.
 
-Install a package under Settings → Add-ons → "Install from file…". Dockpost shows what
+Install a package under Add-ons → "Install from file…". Dockpost shows what
 the add-on asks for and installs it only once you agree; an update asks again
 only when it asks for more or is signed by another key. An unsigned package
 installs only after a warning. Removing an add-on deletes its settings and its

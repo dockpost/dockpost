@@ -26,6 +26,10 @@ Every call returns a promise. A refused call rejects with a `DockpostError`, whi
 `connect(win = window): Promise<Dockpost>`. Announces the view to the shell and
 resolves with the client once the shell connects. Call it once, at start.
 
+It also turns off the webview's own context menu (Back, Reload, …) in the view,
+except on text fields and selected text. To offer a menu of your own, handle
+`contextmenu` and draw it.
+
 ### language
 
 `dockpost.language: string`. The language to show, one of the manifest's `languages`.

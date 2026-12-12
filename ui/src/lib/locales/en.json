@@ -1,15 +1,14 @@
 {
   "close": "Close",
   "cancel": "Cancel",
-  "rail.addons": "Add-ons",
+  "rail.addons": "Views",
   "rail.accounts": "Accounts",
   "rail.settings": "Settings",
-  "rail.commands": "Commands",
   "empty.title": "Nothing here yet",
   "empty.before": "Add-ons fill this space. Press",
   "empty.after": "for commands.",
   "palette.label": "Commands",
-  "palette.placeholder": "Type a command",
+  "palette.placeholder": "Search commands",
   "palette.results": "Matching commands",
   "palette.none": "No matching command",
   "command.theme": "Theme: {theme}",
@@ -126,5 +125,14 @@
   "update.install": "Install and restart",
   "update.installing": "Installing…",
   "update.later": "Later",
-  "error.update": "The update failed ({detail})"
+  "error.update": "The update failed ({detail})",
+  "rail.addonsSheet": "Add-ons",
+  "contract.tasks.store": "Tasks",
+  "settings.theme": "Theme",
+  "settings.checkNow": "Check now",
+  "settings.checking": "Checking…",
+  "settings.upToDate": "Dockpost is up to date.",
+  "settings.about": "About Dockpost",
+  "settings.version": "Version {version}",
+  "settings.aboutText": "An open-source mail client. dockpost.org"
 }

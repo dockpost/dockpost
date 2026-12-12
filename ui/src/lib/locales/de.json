@@ -1,15 +1,14 @@
 {
   "close": "Schließen",
   "cancel": "Abbrechen",
-  "rail.addons": "Add-ons",
+  "rail.addons": "Ansichten",
   "rail.accounts": "Konten",
   "rail.settings": "Einstellungen",
-  "rail.commands": "Befehle",
   "empty.title": "Hier ist noch nichts",
   "empty.before": "Add-ons füllen diesen Bereich. Drücke",
   "empty.after": "für Befehle.",
   "palette.label": "Befehle",
-  "palette.placeholder": "Befehl eingeben",
+  "palette.placeholder": "Befehle suchen",
   "palette.results": "Passende Befehle",
   "palette.none": "Kein passender Befehl",
   "command.theme": "Design: {theme}",
@@ -126,5 +125,14 @@
   "update.install": "Installieren und neu starten",
   "update.installing": "Wird installiert …",
   "update.later": "Später",
-  "error.update": "Das Update ist fehlgeschlagen ({detail})"
+  "error.update": "Das Update ist fehlgeschlagen ({detail})",
+  "rail.addonsSheet": "Add-ons",
+  "contract.tasks.store": "Aufgaben",
+  "settings.theme": "Design",
+  "settings.checkNow": "Jetzt suchen",
+  "settings.checking": "Suche …",
+  "settings.upToDate": "Dockpost ist aktuell.",
+  "settings.about": "Über Dockpost",
+  "settings.version": "Version {version}",
+  "settings.aboutText": "Ein quelloffener Mail-Client. dockpost.org"
 }

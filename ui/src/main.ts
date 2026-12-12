@@ -1,3 +1,4 @@
+import { quietContextMenu } from "@dockpost/sdk";
 import { invoke } from "@tauri-apps/api/core";
 import { mount } from "svelte";
 
@@ -8,6 +9,7 @@ import { notify, registerCommand, shell } from "./lib/shell.svelte";
 import { applyTheme, loadTheme, saveTheme, type Theme } from "./lib/theme";
 
 applyTheme(loadTheme(localStorage));
+quietContextMenu();
 
 for (const theme of ["system", "light", "dark"] as const satisfies readonly Theme[]) {
   registerCommand({

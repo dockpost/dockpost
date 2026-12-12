@@ -50,7 +50,7 @@ before(async () => {
   process.env.DOCKPOST_REGISTRY = `http://127.0.0.1:${server.address().port}/index.json`;
   app = await launch();
   driver = app.driver;
-  await driver.findElement(By.css('nav.rail button[title="Settings"]')).click();
+  await driver.findElement(By.css('nav.rail button[title="Add-ons"]')).click();
   await byText(driver, "Available add-ons");
 });
 

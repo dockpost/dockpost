@@ -9,13 +9,13 @@ let driver;
 before(async () => {
   app = await launch();
   driver = app.driver;
-  await driver.findElement(By.css('nav.rail button[title="Settings"]')).click();
+  await driver.findElement(By.css('nav.rail button[title="Add-ons"]')).click();
   await byText(driver, "Install from file");
 });
 
 after(() => app?.close());
 
-/** Picks a package in the settings, as "Install from file…" does. */
+/** Picks a package in the add-ons sheet, as "Install from file…" does. */
 async function pick(name) {
   const input = await driver.findElement(By.css('dialog input[type="file"]'));
   await input.sendKeys(`${fixtures}/${name}.zip`);
