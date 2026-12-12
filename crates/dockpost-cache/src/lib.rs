@@ -142,6 +142,7 @@ impl Cache {
 
     fn init(mut conn: Connection) -> Result<Self, Error> {
         conn.pragma_update(None, "foreign_keys", true)?;
+        search::register(&conn)?;
         migrate(&mut conn)?;
         Ok(Self { conn })
     }

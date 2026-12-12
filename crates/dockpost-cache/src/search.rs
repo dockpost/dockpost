@@ -1,21 +1,38 @@
 //! Finding emails, events and tasks by the words they contain, across accounts.
 
 use dockpost_model::{AccountId, Email, Event, Task, Timestamp};
-use rusqlite::params_from_iter;
+use rusqlite::functions::FunctionFlags;
+use rusqlite::{Connection, params_from_iter};
 
 use crate::{
     Cache, EMAIL_COLUMNS, EVENT_COLUMNS, Error, TASK_COLUMNS, email_row, event_row, task_row,
 };
 
+/// Adds `fold(text)`: the text in lower case by Unicode's rules, where SQLite's own
+/// `lower()` and `LIKE` know only ASCII letters. NULL stays NULL.
+pub(crate) fn register(conn: &Connection) -> rusqlite::Result<()> {
+    conn.create_scalar_function(
+        "fold",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            Ok(ctx
+                .get::<Option<String>>(0)?
+                .map(|text| text.to_lowercase()))
+        },
+    )
+}
+
 /// A `WHERE` clause that holds when every word satisfies one of `tests`, and the row
 /// belongs to one of `accounts`; with its parameters. In a test, `{w}` stands for the
-/// word as a `LIKE` pattern: a substring, ignoring ASCII case.
+/// word as a `LIKE` pattern in lower case, for comparing with `fold(column)`.
 // ponytail: LIKE scans every row; an FTS5 index once caches hold some 100k messages.
 fn matching(words: &[&str], tests: &[&str], accounts: &[AccountId]) -> (String, Vec<String>) {
     let mut values = Vec::new();
     let mut clauses = Vec::new();
     for word in words {
         let escaped = word
+            .to_lowercase()
             .replace('\\', "\\\\")
             .replace('%', "\\%")
             .replace('_', "\\_");
@@ -48,11 +65,11 @@ impl Cache {
         let (clause, values) = matching(
             words,
             &[
-                "subject LIKE {w}",
-                "preview LIKE {w}",
+                "fold(subject) LIKE {w}",
+                "fold(preview) LIKE {w}",
                 "EXISTS (SELECT 1 FROM email_address a
                    WHERE a.account = email.account AND a.email = email.remote_id
-                     AND (a.address LIKE {w} OR coalesce(a.name, '') LIKE {w}))",
+                     AND (fold(a.address) LIKE {w} OR fold(a.name) LIKE {w}))",
             ],
             accounts,
         );
@@ -82,9 +99,9 @@ impl Cache {
         let (clause, values) = matching(
             words,
             &[
-                "title LIKE {w}",
-                "location LIKE {w}",
-                "description LIKE {w}",
+                "fold(title) LIKE {w}",
+                "fold(location) LIKE {w}",
+                "fold(description) LIKE {w}",
             ],
             accounts,
         );
@@ -110,7 +127,11 @@ impl Cache {
         if words.is_empty() || accounts.is_empty() {
             return Ok(Vec::new());
         }
-        let (clause, values) = matching(words, &["title LIKE {w}", "notes LIKE {w}"], accounts);
+        let (clause, values) = matching(
+            words,
+            &["fold(title) LIKE {w}", "fold(notes) LIKE {w}"],
+            accounts,
+        );
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {TASK_COLUMNS} FROM task WHERE {clause}
              ORDER BY done, due IS NULL, due, title, remote_id LIMIT {limit}"
