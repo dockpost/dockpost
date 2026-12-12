@@ -452,7 +452,10 @@ mod tests {
 
         let hinted = url(Some("jane@example.com"));
         assert_eq!(param(&hinted, "prompt").as_deref(), Some("select_account"));
-        assert_eq!(param(&hinted, "login_hint").as_deref(), Some("jane@example.com"));
+        assert_eq!(
+            param(&hinted, "login_hint").as_deref(),
+            Some("jane@example.com")
+        );
         assert_eq!(param(&url(Some("")), "login_hint"), None);
         assert_eq!(param(&url(None), "login_hint"), None);
     }
