@@ -1,24 +1,60 @@
 <script lang="ts">
+  import { tick } from "svelte";
+
   import { t } from "./i18n.svelte";
-  import Logo from "./Logo.svelte";
+  import { inOrder, moveBefore, saveOrder } from "./order";
   import { shell } from "./shell.svelte";
+
+  let dragging: string | null = $state(null);
+
+  function move(id: string, before: string | null) {
+    if (id === before) return;
+    const order = moveBefore(shell.rail.map((e) => e.id), id, before);
+    saveOrder(localStorage, order);
+    shell.rail = inOrder(shell.rail, order);
+  }
+
+  /** Alt+Up and Alt+Down move an entry, for whoever does not drag. */
+  function onkeydown(event: KeyboardEvent, i: number) {
+    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    const ids = shell.rail.map((e) => e.id);
+    const id = ids[i]!;
+    if (event.key === "ArrowUp" && i > 0) move(id, ids[i - 1]!);
+    if (event.key === "ArrowDown") move(id, ids[i + 2] ?? null);
+    const button = event.currentTarget as HTMLElement;
+    void tick().then(() => button.focus());
+  }
 
   /** Sets the icon through the CSSOM, which the shell's CSP allows where a style attribute is not. */
   const icon = (url: string) => (node: HTMLElement) => node.style.setProperty("--icon", `url("${encodeURI(url).replaceAll('"', "%22")}")`);
 </script>
 
 <nav class="rail" aria-label={t("rail.addons")}>
-  <div class="logo"><Logo /></div>
-
   <ul>
-    {#each shell.rail as entry (entry.id)}
-      <li>
+    {#each shell.rail as entry, i (entry.id)}
+      <li
+        draggable="true"
+        class:dragging={dragging === entry.id}
+        ondragstart={(e) => {
+          dragging = entry.id;
+          e.dataTransfer?.setData("text/plain", entry.id);
+        }}
+        ondragover={(e) => e.preventDefault()}
+        ondrop={(e) => {
+          e.preventDefault();
+          if (dragging) move(dragging, entry.id);
+        }}
+        ondragend={() => (dragging = null)}
+      >
         <button
           class:active={shell.active === entry.id}
           aria-current={shell.active === entry.id ? "page" : undefined}
           title={entry.title}
           onclick={() => (shell.active = entry.id)}
+          onkeydown={(e) => onkeydown(e, i)}
           aria-label={entry.title}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
         >
           {#if entry.icon}
             <span class="icon" {@attach icon(entry.icon)} aria-hidden="true"></span>
@@ -30,19 +66,14 @@
     {/each}
   </ul>
 
+  <button title={t("rail.addonsSheet")} aria-label={t("rail.addonsSheet")} onclick={() => (shell.sheet = "addons")}>
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17h6M17 14v6" />
+    </svg>
+  </button>
   <button title={t("rail.accounts")} aria-label={t("rail.accounts")} onclick={() => (shell.sheet = "accounts")}>
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20a7.5 7.5 0 0 1 15 0" />
-    </svg>
-  </button>
-  <button title={t("rail.settings")} aria-label={t("rail.settings")} onclick={() => (shell.sheet = "settings")}>
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
-    </svg>
-  </button>
-  <button class="palette" title={t("rail.commands")} aria-label={t("rail.commands")} onclick={() => (shell.paletteOpen = true)}>
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5 7h14M5 12h14M5 17h9" />
     </svg>
   </button>
 </nav>
@@ -58,9 +89,8 @@
     padding: 14px 0;
     border-right: 1px solid var(--line);
   }
-  .logo {
-    color: var(--ink);
-    padding-bottom: 10px;
+  li.dragging {
+    opacity: 0.4;
   }
   ul {
     list-style: none;
@@ -105,5 +135,6 @@
     stroke: currentColor;
     stroke-width: 2;
     stroke-linecap: round;
+    stroke-linejoin: round;
   }
 </style>

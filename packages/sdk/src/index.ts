@@ -337,8 +337,22 @@ export interface Dockpost {
   on<E extends keyof Events>(name: E, listener: (data: Events[E]) => void): () => void;
 }
 
+/**
+ * Turns off the webview's own context menu (Back, Reload, …), which means nothing in an app.
+ * Text fields and selected text keep it, for copy and paste. A view's own `contextmenu`
+ * handler still runs and shows its own menu.
+ */
+export function quietContextMenu(win: Window = window): void {
+  win.addEventListener("contextmenu", (event) => {
+    const target = event.target as Element | null;
+    if (target?.closest?.("input, textarea, [contenteditable]") || win.getSelection()?.toString()) return;
+    event.preventDefault();
+  });
+}
+
 /** Announces this view to the shell, waits for it to connect, then returns the client. */
 export function connect(win: Window = window): Promise<Dockpost> {
+  quietContextMenu(win);
   return new Promise((resolve) => {
     const onMessage = (event: MessageEvent) => {
       const port = event.ports[0];

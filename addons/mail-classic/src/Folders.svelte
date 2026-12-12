@@ -2,7 +2,7 @@
   import { Button } from "@dockpost/components";
   import type { Account, Mailbox, Dockpost } from "@dockpost/sdk";
 
-  import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey } from "./folders";
+  import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey, siblings, tree } from "./folders";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import { ICON_NAMES, type IconName } from "./icons";
@@ -13,12 +13,16 @@
     folders,
     open,
     onopen,
+    onmarkread,
+    oncompose,
   }: {
     dockpost: Dockpost;
     accounts: Account[];
     folders: Record<string, Mailbox[]>;
     open: { account: string; mailbox: string } | null;
     onopen: (account: string, mailbox: string) => void;
+    onmarkread: (account: string, mailbox: string) => void;
+    oncompose: () => void;
   } = $props();
 
   let settings: Record<string, FolderSettings> = $state({});
@@ -26,6 +30,30 @@
   let picking: string | null = $state(null);
   let dragging: string | null = null;
   let error: string | null = $state(null);
+  /** The folder whose context menu is open, and where. */
+  let menu: { account: string; folder: Mailbox; x: number; y: number } | null = $state(null);
+  let menuElement: HTMLElement | undefined = $state();
+
+  $effect(() => {
+    if (menu) menuElement?.querySelector("button")?.focus();
+  });
+
+  function openMenu(event: MouseEvent, account: string, folder: Mailbox) {
+    event.preventDefault();
+    // Kept inside the view, which is as far as it can draw.
+    menu = { account, folder, x: Math.min(event.clientX, innerWidth - 200), y: Math.min(event.clientY, innerHeight - 130) };
+  }
+
+  function closeMenu(refocus = false) {
+    const folder = menu?.folder.id;
+    menu = null;
+    if (refocus && folder) document.getElementById(`f-${folder}`)?.focus();
+  }
+
+  function pick(run: () => void) {
+    closeMenu(true);
+    run();
+  }
 
   $effect(() => {
     for (const { id } of accounts) {
@@ -51,11 +79,14 @@
     save(account, { order: moveBefore(arranged(account).map((f) => f.id), id, before) });
   }
 
-  function shift(account: string, id: string, by: -1 | 1) {
-    const order = arranged(account).map((f) => f.id);
-    const at = order.indexOf(id);
-    moveTo(account, id, by === -1 ? (order[at - 1] ?? order[0]!) : (order[at + 2] ?? null));
+  /** Moves a folder among its siblings; one past the last sibling puts it at the end. */
+  function shift(account: string, folder: Mailbox, by: -1 | 1) {
+    const order = siblings(folders[account] ?? [], mine(account), folder);
+    const at = order.indexOf(folder.id);
+    moveTo(account, folder.id, by === -1 ? (order[at - 1] ?? order[0]!) : (order[at + 2] ?? null));
   }
+
+  const isFirst = (account: string, folder: Mailbox) => siblings(folders[account] ?? [], mine(account), folder)[0] === folder.id;
 
   function toggleHidden(account: string, id: string) {
     const hidden = mine(account).hidden;
@@ -69,6 +100,11 @@
 </script>
 
 <nav aria-label={t("folders")} class:wide={editing !== null}>
+  {#if accounts.length}
+    <div class="compose">
+      <Button variant="primary" onclick={oncompose} title="{t('command.compose')} (C)">{t("command.compose")}</Button>
+    </div>
+  {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if accounts.length === 0}<p class="muted">{t("noAccounts")}</p>{/if}
   {#each accounts as account (account.id)}
@@ -81,10 +117,11 @@
       </Button>
     </div>
     <ul>
-      {#each arranged(account.id).filter((f) => isEditing || !hidden.includes(f.id)) as folder, i (folder.id)}
+      {#each tree(folders[account.id] ?? [], mine(account.id), isEditing) as { folder, depth } (folder.id)}
         {@const icon = iconOf(folder, mine(account.id))}
         {#if isEditing}
           <li
+            style:--depth={depth}
             class="editing"
             class:hidden={hidden.includes(folder.id)}
             draggable="true"
@@ -109,8 +146,8 @@
               <Icon name={icon} />
             </button>
             <span class="name" title={folder.name}>{folder.name}</span>
-            <button aria-label={t("folders.up", { name: folder.name })} disabled={i === 0} onclick={() => shift(account.id, folder.id, -1)}>↑</button>
-            <button aria-label={t("folders.down", { name: folder.name })} onclick={() => shift(account.id, folder.id, 1)}>↓</button>
+            <button aria-label={t("folders.up", { name: folder.name })} disabled={isFirst(account.id, folder)} onclick={() => shift(account.id, folder, -1)}>↑</button>
+            <button aria-label={t("folders.down", { name: folder.name })} onclick={() => shift(account.id, folder, 1)}>↓</button>
             <button
               aria-label={t(hidden.includes(folder.id) ? "folders.showLabel" : "folders.hideLabel", { name: folder.name })}
               onclick={() => toggleHidden(account.id, folder.id)}
@@ -128,11 +165,15 @@
             </li>
           {/if}
         {:else}
-          <li>
+          <li style:--depth={depth}>
             <button
+              id="f-{folder.id}"
               class="folder"
               class:active={open?.account === account.id && open.mailbox === folder.id}
+              aria-current={open?.account === account.id && open.mailbox === folder.id ? "true" : undefined}
+              aria-haspopup="menu"
               onclick={() => onopen(account.id, folder.id)}
+              oncontextmenu={(e) => openMenu(e, account.id, folder)}
             >
               <Icon name={icon} />
               <span class="name" title={folder.name}>{folder.name}</span>
@@ -144,6 +185,35 @@
     </ul>
   {/each}
 </nav>
+
+{#if menu}
+  {@const { account, folder } = menu}
+  <div class="backdrop" role="presentation" onpointerdown={() => closeMenu()} oncontextmenu={(e) => (e.preventDefault(), closeMenu())}></div>
+  <div
+    class="menu"
+    role="menu"
+    tabindex="-1"
+    aria-label={folder.name}
+    bind:this={menuElement}
+    style:left="{menu.x}px"
+    style:top="{menu.y}px"
+    onkeydown={(e) => {
+      if (e.key === "Escape" || e.key === "Tab") {
+        e.preventDefault();
+        closeMenu(true);
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const items = [...(menuElement?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+        const at = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+      }
+    }}
+  >
+    <button role="menuitem" onclick={() => pick(() => onopen(account, folder.id))}>{t("folders.open")}</button>
+    <button role="menuitem" disabled={!folder.unread} onclick={() => pick(() => onmarkread(account, folder.id))}>{t("folders.markRead")}</button>
+    <button role="menuitem" onclick={() => pick(() => (editing = account))}>{t("folders.editAll")}</button>
+  </div>
+{/if}
 
 <style>
   nav {
@@ -158,6 +228,10 @@
   /* The edit controls need room beside the names. */
   nav.wide {
     width: 360px;
+  }
+  .compose {
+    display: grid;
+    margin: 0 4px 14px;
   }
   .account {
     display: flex;
@@ -183,6 +257,7 @@
     align-items: center;
     gap: 6px;
     border-radius: var(--radius);
+    padding-left: calc(var(--depth, 0) * 14px);
   }
   button {
     all: unset;
@@ -209,12 +284,15 @@
   .folder .name {
     color: var(--ink);
   }
-  .folder:hover,
-  .folder.active {
+  .folder:hover {
     background: var(--hover);
   }
   .folder.active {
-    box-shadow: inset 3px 0 var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--ink);
+  }
+  .folder.active .name {
+    font-weight: 600;
   }
   .name {
     flex: 1;
@@ -228,7 +306,7 @@
     font-weight: 600;
   }
   .editing {
-    padding: 3px 4px;
+    padding: 3px 4px 3px calc(4px + var(--depth, 0) * 14px);
     cursor: grab;
   }
   .editing.hidden .name,
@@ -272,6 +350,32 @@
   .error {
     color: #c2362f;
     margin: 8px;
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+  }
+  .menu {
+    position: fixed;
+    z-index: 11;
+    min-width: 180px;
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  }
+  .menu button {
+    padding: 6px 10px;
+    color: var(--ink);
+  }
+  .menu button:hover:not(:disabled),
+  .menu button:focus-visible {
+    background: var(--hover);
+    outline: none;
   }
   .muted {
     color: var(--muted);

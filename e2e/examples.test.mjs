@@ -25,7 +25,7 @@ async function find(locator, timeout = 10_000) {
 
 /** Installs a package from dist-examples/; `installed` is the toast that confirms it. */
 async function install(file, installed) {
-  await driver.findElement(By.css('nav.rail button[title="Settings"]')).click();
+  await driver.findElement(By.css('nav.rail button[title="Add-ons"]')).click();
   await driver.findElement(By.css('dialog[open] input[type="file"]')).sendKeys(`${examples}${file}`);
   const consent = await driver.wait(until.elementLocated(By.css(".consent")), 10_000);
   await consent.findElement(By.css("button.primary")).click();

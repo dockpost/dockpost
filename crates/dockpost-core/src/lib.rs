@@ -106,6 +106,9 @@ impl From<keyring_core::Error> for Error {
 pub struct OAuthProvider {
     pub issuer: Option<String>,
     pub client_id: Option<String>,
+    /// The address the user entered, so the sign-in page offers that account rather
+    /// than one the browser is already signed in to.
+    pub login_hint: Option<String>,
 }
 
 pub struct Core<T: Transport> {
@@ -254,6 +257,7 @@ impl<T: Transport> Core<T> {
             redirect_uri: &loopback.redirect_uri,
             state: &state,
             challenge: &pkce.challenge,
+            login_hint: oauth.login_hint.as_deref().map(str::trim),
         };
         open(&authorization.url()).map_err(Error::OAuth)?;
         let redirect_uri = loopback.redirect_uri.clone();

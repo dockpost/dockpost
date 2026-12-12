@@ -116,6 +116,27 @@
     folders[account] = await dockpost.mail.mailboxes(account);
   }
 
+  /** Marks every unread message in a folder as read, a page at a time. */
+  async function markFolderRead(account: string, mailbox: string) {
+    const PAGE = 500;
+    try {
+      // ponytail: one update per message; a bulk call in the core once folders hold thousands unread.
+      for (let offset = 0; ; offset += PAGE) {
+        const page = await dockpost.mail.emails({ account, mailbox, offset, limit: PAGE });
+        for (const email of page) {
+          if (!email.flags.seen) await dockpost.mail.update({ account, email: email.id, seen: true });
+        }
+        if (page.length < PAGE) break;
+      }
+      const name = folders[account]?.find((f) => f.id === mailbox)?.name ?? "";
+      notify(t("toast.markedRead", { name }));
+    } catch (e) {
+      error = errorMessage(e);
+    }
+    await refreshCounts(account);
+    if (open?.account === account && open.mailbox === mailbox) await load();
+  }
+
   async function toggle(flag: "seen" | "flagged") {
     if (!reading) return;
     try {
@@ -270,7 +291,7 @@
 <svelte:window {onkeydown} />
 
 <div class="panes" class:focus>
-  <Folders {dockpost} {accounts} {folders} {open} onopen={openFolder} />
+  <Folders {dockpost} {accounts} {folders} {open} onopen={openFolder} onmarkread={markFolderRead} oncompose={() => compose()} />
 
   <section class="list" aria-label={t("list")}>
     {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}

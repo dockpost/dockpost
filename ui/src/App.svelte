@@ -2,14 +2,16 @@
   import AccountsSheet from "./lib/AccountsSheet.svelte";
   import AddonFrame from "./lib/AddonFrame.svelte";
   import type { AddonView } from "./lib/addons";
-  import CommandPalette from "./lib/CommandPalette.svelte";
+  import AddonsSheet from "./lib/AddonsSheet.svelte";
   import { shortcutLabel } from "./lib/commands";
   import { listAddonViews } from "./lib/core";
   import { t, wanted } from "./lib/i18n.svelte";
   import LinkDialog from "./lib/LinkDialog.svelte";
   import Logo from "./lib/Logo.svelte";
+  import { inOrder, loadOrder } from "./lib/order";
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
+  import TopBar from "./lib/TopBar.svelte";
   import UpdateNotice from "./lib/UpdateNotice.svelte";
   import { registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
 
@@ -19,7 +21,10 @@
   const showViews = (all: AddonView[]) => {
       views = all.filter((v) => v.slot?.endsWith(".view"));
       shell.views = views;
-      shell.rail = views.map(({ id, title, icon }) => ({ id, title, icon }));
+      shell.rail = inOrder(
+        views.map(({ id, title, icon }) => ({ id, title, icon })),
+        loadOrder(localStorage),
+      );
       if (!views.some((v) => v.id === shell.active)) {
         shell.active = (views.find((v) => v.slot === "mail.view") ?? views[0])?.id ?? null;
       }
@@ -58,6 +63,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+<TopBar />
 <div class="shell">
   <Rail />
   <main data-dock="main">
@@ -73,8 +79,8 @@
   </main>
 </div>
 
-<CommandPalette />
 <AccountsSheet />
+<AddonsSheet />
 <LinkDialog />
 <SettingsSheet />
 <UpdateNotice />
@@ -85,7 +91,7 @@
 
 <style>
   .shell {
-    height: 100%;
+    height: calc(100% - var(--top-bar));
     display: flex;
   }
   main {

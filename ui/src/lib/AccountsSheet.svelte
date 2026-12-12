@@ -35,6 +35,8 @@
   let password = $state("");
   let busy = $state(false);
   let error: string | null = $state(null);
+  /** The add-account steps are showing instead of the list. */
+  let adding = $state(false);
 
   let dialog: HTMLDialogElement | undefined = $state();
 
@@ -48,7 +50,7 @@
   $effect(() => {
     if (shell.sheet === "accounts" && dialog && !dialog.open) {
       dialog.showModal();
-      void load();
+      void load().then(() => (adding = accounts.length === 0));
     }
   });
 
@@ -100,11 +102,12 @@
   async function signIn(service: Service) {
     const account =
       method === "browser"
-        ? await addAccountOAuth(service, issuer, clientId)
+        ? await addAccountOAuth(service, issuer, clientId, address)
         : await addAccount(service, username, password);
     accounts = [...accounts.filter((a) => a.id !== account.id), account];
     address = "";
     startOver();
+    adding = false;
     void showMailboxes(account.id);
   }
 
@@ -117,6 +120,11 @@
       box.checked = !enabled;
       error = errorMessage(e);
     }
+  }
+
+  function back() {
+    if (service) startOver();
+    else ((adding = false), (error = null));
   }
 
   function startOver() {
@@ -151,7 +159,7 @@
     return name === key ? contract : name;
   }
 
-    function close() {
+  function close() {
     dialog?.close();
   }
 </script>
@@ -162,6 +170,7 @@
     <button class="ghost" onclick={close} aria-label={t("close")}>✕</button>
   </header>
 
+  {#if !adding}
   {#if accounts.length}
     <ul class="accounts">
       {#each accounts as account (account.id)}
@@ -197,9 +206,15 @@
   {:else}
     <p class="muted">{t("accounts.none")}</p>
   {/if}
-
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  <button class="primary add" onclick={() => ((adding = true), (error = null))}>{t("accounts.add")}</button>
+  {:else}
   <form onsubmit={submit}>
-    <h3>{t("accounts.add")}</h3>
+    <div class="step">
+      <h3>{t("accounts.add")}</h3>
+      <span class="muted small">{t("accounts.step", { step: service ? 2 : 1, of: 2 })}</span>
+    </div>
+    <p class="lead">{t(service ? "accounts.stepSignIn" : "accounts.stepAddress")}</p>
     {#if !service}
       <label>
         {t("accounts.address")}
@@ -213,9 +228,12 @@
         </label>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <button class="primary" disabled={busy}>
-        {busy ? t("accounts.searching") : t("accounts.continue")}
-      </button>
+      <div class="buttons">
+        {#if accounts.length}<button type="button" class="ghost" onclick={back}>{t("accounts.back")}</button>{/if}
+        <button class="primary" disabled={busy}>
+          {busy ? t("accounts.searching") : t("accounts.continue")}
+        </button>
+      </div>
     {:else}
       <p class="found">
         {t("accounts.found", { host: hostOf(service.server) })}
@@ -257,14 +275,18 @@
         </label>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <button class="primary" disabled={busy}>
-        {#if busy}{t(method === "browser" ? "accounts.waiting" : "accounts.signingIn")}{:else}{t("accounts.submit")}{/if}
-      </button>
+      <div class="buttons">
+        <button type="button" class="ghost" onclick={back} disabled={busy}>{t("accounts.back")}</button>
+        <button class="primary" disabled={busy}>
+          {#if busy}{t(method === "browser" ? "accounts.waiting" : "accounts.signingIn")}{:else}{t("accounts.submit")}{/if}
+        </button>
+      </div>
       <p class="muted small">
         {t(method === "browser" ? "accounts.browserHelp" : "accounts.passwordHelp")}
       </p>
     {/if}
   </form>
+  {/if}
 </dialog>
 
 <style>
@@ -340,6 +362,26 @@
     flex-direction: column;
     gap: 10px;
     margin-top: 18px;
+  }
+  .add {
+    margin-top: 16px;
+  }
+  .step {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .lead {
+    margin: 0;
+    font-size: 13px;
+  }
+  .buttons {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .buttons .primary {
+    margin-left: auto;
   }
   label {
     display: flex;

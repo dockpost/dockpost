@@ -378,6 +378,7 @@ fn browser_for(
         assert_eq!(param("client_id"), client);
         assert_eq!(param("code_challenge_method"), "S256");
         assert_eq!(param("scope"), scope);
+        assert_eq!(param("prompt"), "select_account");
         let redirect = Url::parse(&param("redirect_uri")).unwrap();
         let state = param("state");
         tokio::spawn(async move {
@@ -422,7 +423,7 @@ async fn signs_in_with_oauth_through_an_identity_provider() {
     let core = core(oauth_server("oauth.example.com"));
     let provider = OAuthProvider {
         issuer: Some("https://id.example.com".to_owned()),
-        client_id: None,
+        ..OAuthProvider::default()
     };
 
     let account = core
@@ -2038,16 +2039,16 @@ async fn signs_in_to_outlook_with_the_registered_app() {
     );
     let core = core(server);
     let found = core.discover("jane@outlook.com").await.unwrap();
-    let nothing = OAuthProvider {
-        issuer: None,
-        client_id: None,
+    let hinted = OAuthProvider {
+        login_hint: Some("jane@outlook.com".to_owned()),
+        ..OAuthProvider::default()
     };
 
     let account = core
         .add_account_with_oauth(
             &found[0].provider,
             &found[0].server,
-            &nothing,
+            &hinted,
             browser_for(
                 "M.C5-code",
                 "05d9f99d-cf94-4861-82d3-bec4e1ad5762",

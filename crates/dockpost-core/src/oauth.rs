@@ -181,6 +181,7 @@ pub(crate) struct AuthorizationRequest<'a> {
     pub redirect_uri: &'a Url,
     pub state: &'a str,
     pub challenge: &'a str,
+    pub login_hint: Option<&'a str>,
 }
 
 impl AuthorizationRequest<'_> {
@@ -194,9 +195,14 @@ impl AuthorizationRequest<'_> {
                 .append_pair("redirect_uri", self.redirect_uri.as_str())
                 .append_pair("state", self.state)
                 .append_pair("code_challenge", self.challenge)
-                .append_pair("code_challenge_method", "S256");
+                .append_pair("code_challenge_method", "S256")
+                // A browser already signed in to one account would otherwise add that one.
+                .append_pair("prompt", "select_account");
             if let Some(scope) = self.metadata.scope() {
                 query.append_pair("scope", &scope);
+            }
+            if let Some(hint) = self.login_hint.filter(|h| !h.is_empty()) {
+                query.append_pair("login_hint", hint);
             }
         }
         url
@@ -414,6 +420,44 @@ mod tests {
             Some("openid offline_access".to_owned())
         );
         assert_eq!(metadata(None).scope(), None);
+    }
+
+    #[test]
+    fn asks_to_pick_the_account_and_hints_the_address() {
+        let metadata = Metadata {
+            authorization_endpoint: Url::parse("https://id.example.com/authorize").unwrap(),
+            token_endpoint: Url::parse("https://id.example.com/token").unwrap(),
+            registration_endpoint: None,
+            revocation_endpoint: None,
+            scopes_supported: None,
+            requested_scope: None,
+        };
+        let redirect_uri = Url::parse("http://127.0.0.1:1/callback").unwrap();
+        let url = |login_hint| {
+            AuthorizationRequest {
+                metadata: &metadata,
+                client_id: "dockpost",
+                redirect_uri: &redirect_uri,
+                state: "s",
+                challenge: "c",
+                login_hint,
+            }
+            .url()
+        };
+        let param = |url: &Url, name: &str| {
+            url.query_pairs()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.into_owned())
+        };
+
+        let hinted = url(Some("jane@example.com"));
+        assert_eq!(param(&hinted, "prompt").as_deref(), Some("select_account"));
+        assert_eq!(
+            param(&hinted, "login_hint").as_deref(),
+            Some("jane@example.com")
+        );
+        assert_eq!(param(&url(Some("")), "login_hint"), None);
+        assert_eq!(param(&url(None), "login_hint"), None);
     }
 
     #[tokio::test]

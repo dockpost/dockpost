@@ -2,6 +2,7 @@ import type { ShellMessage } from "@dockpost/sdk/protocol";
 
 import type { AddonView } from "./addons";
 import type { Command } from "./commands";
+import type { AvailableUpdate } from "./core";
 
 /** An add-on's entry in the rail, the docking point for switching between add-ons. */
 export interface RailEntry {
@@ -16,7 +17,9 @@ export const shell = $state({
   active: null as string | null,
   commands: [] as Command[],
   paletteOpen: false,
-  sheet: null as "accounts" | "settings" | null,
+  sheet: null as "accounts" | "addons" | "settings" | null,
+  /** A newer release, once a check found one. */
+  update: null as AvailableUpdate | null,
   notice: null as string | null,
   /** Counts installs and uninstalls, so the views are listed again. */
   addonsChanged: 0,

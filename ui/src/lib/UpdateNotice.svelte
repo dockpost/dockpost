@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { type AvailableUpdate, errorMessage, updateCheck, updateInstall } from "./core";
+  import { errorMessage, updateCheck, updateInstall } from "./core";
   import { t } from "./i18n.svelte";
+  import { shell } from "./shell.svelte";
   import { updatesEnabled } from "./updates";
 
-  let available: AvailableUpdate | null = $state(null);
   let installing = $state(false);
   let error: string | null = $state(null);
 
   // A failed check, such as while offline, stays quiet: the next start tries again.
   onMount(() => {
-    if (updatesEnabled(localStorage)) updateCheck().then((found) => (available = found), () => {});
+    if (updatesEnabled(localStorage)) updateCheck().then((found) => (shell.update = found), () => {});
   });
 
   async function install() {
@@ -26,12 +26,12 @@
   }
 </script>
 
-{#if available}
+{#if shell.update}
   <section class="update" aria-label={t("update.title")}>
-    <p>{t("update.available", { version: available.version })}</p>
+    <p>{t("update.available", { version: shell.update.version })}</p>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="actions">
-      <button onclick={() => (available = null)} disabled={installing}>{t("update.later")}</button>
+      <button onclick={() => (shell.update = null)} disabled={installing}>{t("update.later")}</button>
       <button class="primary" onclick={install} disabled={installing}>
         {installing ? t("update.installing") : t("update.install")}
       </button>
@@ -42,7 +42,7 @@
 <style>
   .update {
     position: fixed;
-    top: 16px;
+    top: calc(var(--top-bar) + 12px);
     right: 16px;
     max-width: 340px;
     padding: 12px 14px;

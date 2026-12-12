@@ -1,12 +1,12 @@
 import type { Mailbox } from "@dockpost/sdk";
 import { describe, expect, it } from "vitest";
 
-import { NO_SETTINGS, arrange, iconOf, moveBefore } from "./folders";
+import { NO_SETTINGS, arrange, iconOf, moveBefore, siblings, tree } from "./folders";
 
-const folder = (id: string, sortOrder: number, role: Mailbox["role"] = null): Mailbox => ({
+const folder = (id: string, sortOrder: number, role: Mailbox["role"] = null, parent: string | null = null): Mailbox => ({
   id,
   name: id,
-  parent: null,
+  parent,
   role,
   sortOrder,
   total: 0,
@@ -35,5 +35,29 @@ describe("folder arrangement", () => {
     expect(iconOf(folders[0]!, NO_SETTINGS)).toBe("trash");
     expect(iconOf(folders[2]!, NO_SETTINGS)).toBe("folder");
     expect(iconOf(folders[2]!, { ...NO_SETTINGS, icons: { work: "briefcase" } })).toBe("briefcase");
+  });
+
+  const nested = [
+    folder("inbox", 1, "inbox"),
+    folder("receipts", 2, null, "inbox"),
+    folder("2026", 1, null, "receipts"),
+    folder("work", 5),
+    folder("lost", 6, null, "gone"),
+  ];
+  const placed = (list: ReturnType<typeof tree>) => list.map((p) => `${p.depth}:${p.folder.id}`);
+
+  it("nests subfolders under their parent", () => {
+    expect(placed(tree(nested, NO_SETTINGS))).toEqual(["0:inbox", "1:receipts", "2:2026", "0:work", "0:lost"]);
+  });
+
+  it("hides a hidden folder's subfolders with it, unless editing", () => {
+    const settings = { ...NO_SETTINGS, hidden: ["receipts"] };
+    expect(placed(tree(nested, settings))).toEqual(["0:inbox", "0:work", "0:lost"]);
+    expect(tree(nested, settings, true)).toHaveLength(5);
+  });
+
+  it("lists a folder's siblings", () => {
+    expect(siblings(nested, NO_SETTINGS, nested[3]!)).toEqual(["inbox", "work"]);
+    expect(siblings(nested, NO_SETTINGS, nested[2]!)).toEqual(["2026"]);
   });
 });
