@@ -163,6 +163,28 @@ test("archiving moves it to the Archive, and Undo brings it back", { skip }, asy
   });
 });
 
+test("New window shows the message alone in a window of its own", { skip }, async () => {
+  const main = await driver.getWindowHandle();
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//article//button[normalize-space(.)="New window"]')).click();
+  });
+  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no second window");
+  const opened = (await driver.getAllWindowHandles()).find((h) => h !== main);
+  await driver.switchTo().window(opened);
+  try {
+    const frame = await driver.wait(until.elementLocated(By.css('iframe[title="Mail"]')), 10_000);
+    assert.equal((await driver.findElements(By.css("nav.rail"))).length, 0, "the window shows the shell's rail");
+    await driver.switchTo().frame(frame);
+    const heading = await driver.wait(until.elementLocated(By.css("article h1")), 10_000);
+    assert.equal(await heading.getText(), SUBJECT);
+    await driver.wait(until.elementLocated(By.css('iframe[title="Message body"]')), 10_000, "no message body");
+    assert.equal((await driver.findElements(By.css('section[aria-label="Messages"]'))).length, 0, "the window shows the list");
+  } finally {
+    await driver.close();
+    await driver.switchTo().window(main);
+  }
+});
+
 test("Create event hands the message to the calendar, and the saved event shows in the week", { skip }, async () => {
   await inView("Mail", async () => {
     const action = await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Create event"]')), 10_000, "no Create event");

@@ -138,5 +138,6 @@
   "accounts.step": "Step {step} of {of}",
   "accounts.stepAddress": "Enter the address. Dockpost looks up its server for you.",
   "accounts.stepSignIn": "Sign in. Dockpost keeps only a token or the app password, in your system's keychain.",
-  "accounts.back": "Back"
+  "accounts.back": "Back",
+  "window.gone": "The add-on this window showed is no longer installed."
 }

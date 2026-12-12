@@ -2,44 +2,26 @@
 //! clicks on their links, which go to the shell to confirm.
 
 use std::borrow::Cow;
-use std::sync::{Mutex, PoisonError};
 
 use dockpost_core::render::{self, Link};
 use tauri::http::{Request, Response, StatusCode, header};
-use tauri::ipc::Channel;
 
 use crate::AppCore;
+use crate::windows::Listeners;
 
-/// The window's channel for link clicks.
-#[derive(Default)]
-pub struct Links(Mutex<Option<Channel<Link>>>);
-
-impl Links {
-    pub fn listen(&self, channel: Channel<Link>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(channel);
-    }
-
-    fn clicked(&self, link: Link) {
-        if let Some(channel) = self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            let _ = channel.send(link);
-        }
-    }
-}
+/// Each window's channel for link clicks; a click goes to the window it happened in.
+pub type Links = Listeners<Link>;
 
 pub fn serve(
     core: &AppCore,
     links: &Links,
+    window: &str,
     request: Request<Vec<u8>>,
 ) -> Response<Cow<'static, [u8]>> {
     let uri = request.uri();
     if uri.path() == "/link" {
         if let Some(link) = render::clicked(uri.query().unwrap_or_default()) {
-            links.clicked(link);
+            links.send_to(window, link);
         }
         // No content: the message frame stays where it is.
         return empty(StatusCode::NO_CONTENT);
@@ -79,6 +61,7 @@ mod tests {
         serve(
             core,
             &Links::default(),
+            "main",
             Request::builder().uri(uri).body(Vec::new()).unwrap(),
         )
     }

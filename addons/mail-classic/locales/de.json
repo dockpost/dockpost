@@ -92,5 +92,7 @@
   "folders.open": "Öffnen",
   "folders.markRead": "Ordner als gelesen markieren",
   "folders.editAll": "Ordner bearbeiten",
-  "toast.markedRead": "{name} als gelesen markiert"
+  "toast.markedRead": "{name} als gelesen markiert",
+  "command.window": "Nachricht in neuem Fenster öffnen",
+  "message.window": "Neues Fenster"
 }

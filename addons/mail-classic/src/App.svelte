@@ -19,7 +19,8 @@
   import { hue, initials } from "./addresses";
   import Compose from "./Compose.svelte";
   import Folders from "./Folders.svelte";
-  import { errorMessage, lang, t } from "./i18n.svelte";
+  import { type MessageWindow, sender, when } from "./format";
+  import { errorMessage, t } from "./i18n.svelte";
 
   let { dockpost }: { dockpost: Dockpost } = $props();
 
@@ -82,6 +83,14 @@
     } catch (e) {
       error = errorMessage(e);
     }
+  }
+
+  /** Opens the message in a window of its own. */
+  function openWindow(email: Email | null) {
+    if (!email || !open) return;
+    const { subject, from, receivedAt } = email;
+    const data: MessageWindow = { account: open.account, email: email.id, subject, from: $state.snapshot(from), receivedAt };
+    dockpost.shell.openWindow(subject || t("noSubject"), data).catch((e) => (error = errorMessage(e)));
   }
 
   async function trustSender() {
@@ -227,6 +236,7 @@
   const actions: Record<string, { key: string; run: () => unknown }> = {
     compose: { key: "C", run: () => compose() },
     reply: { key: "R", run: reply },
+    window: { key: "O", run: () => openWindow(reading) },
     next: { key: "J", run: () => step(1) },
     previous: { key: "K", run: () => step(-1) },
     archive: { key: "E", run: archive },
@@ -283,9 +293,6 @@
     };
   });
 
-  const sender = (email: Email) => email.from[0]?.name || email.from[0]?.email || t("noSender");
-  const when = (iso: string) =>
-    new Date(iso).toLocaleString(lang.current, { dateStyle: "short", timeStyle: "short" });
 </script>
 
 <svelte:window {onkeydown} />
@@ -336,7 +343,7 @@
     <ul>
       {#each listed as email (email.id)}
         <li id="m-{email.id}" out:slide={{ duration: motion ? 180 : 0 }}>
-          <button class:active={reading?.id === email.id} class:unread={!email.flags.seen} onclick={() => read(email)}>
+          <button class:active={reading?.id === email.id} class:unread={!email.flags.seen} onclick={() => read(email)} ondblclick={() => openWindow(email)}>
             <span class="avatar" style:--hue={hue(email.from[0]?.email ?? "")} aria-hidden="true">{initials(email.from[0])}</span>
             <span class="text">
               <span class="row">
@@ -369,6 +376,7 @@
         <div class="tools">
           <Button variant="quiet" onclick={reply} title="{t('message.reply')} (R)">{t("message.reply")}</Button>
           <Button variant="quiet" onclick={archive} title="{t('message.archive')} (E)">{t("message.archive")}</Button>
+          <Button variant="quiet" onclick={() => openWindow(reading)} title="{t('message.window')} (O)">{t("message.window")}</Button>
           {#each offered as action (action.addon + "/" + action.id)}
             <Button variant="quiet" onclick={() => handOver(action)}>{action.title}</Button>
           {/each}
