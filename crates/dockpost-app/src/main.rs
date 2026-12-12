@@ -196,8 +196,13 @@ async fn add_account_oauth(
     server: String,
     issuer: Option<String>,
     client_id: Option<String>,
+    login_hint: Option<String>,
 ) -> Result<AccountView, ErrorInfo> {
-    let oauth = OAuthProvider { issuer, client_id };
+    let oauth = OAuthProvider {
+        issuer,
+        client_id,
+        login_hint,
+    };
     let open = |url: &tauri::Url| {
         app.opener()
             .open_url(url.as_str(), None::<&str>)

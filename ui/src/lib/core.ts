@@ -47,12 +47,13 @@ export const accountProviders = () => invoke<AccountProvider[]>("account_provide
 export const addAccount = (service: Service, username: string, password: string) =>
   invoke<AccountView>("add_account", { provider: service.provider, server: service.server, username, password });
 
-export const addAccountOAuth = (service: Service, issuer: string, clientId: string) =>
+export const addAccountOAuth = (service: Service, issuer: string, clientId: string, address: string) =>
   invoke<AccountView>("add_account_oauth", {
     provider: service.provider,
     server: service.server,
     issuer: issuer.trim() || null,
     clientId: clientId.trim() || null,
+    loginHint: address.includes("@") ? address.trim() : null,
   });
 
 /** Switches one of an account's contracts on or off. */
