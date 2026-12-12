@@ -4,6 +4,7 @@
 //! an account removes all of its data.
 
 mod addon_db;
+mod search;
 
 use std::path::Path;
 

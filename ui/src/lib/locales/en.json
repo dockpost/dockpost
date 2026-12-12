@@ -8,9 +8,9 @@
   "empty.before": "Add-ons fill this space. Press",
   "empty.after": "for commands.",
   "palette.label": "Commands",
-  "palette.placeholder": "Search commands",
-  "palette.results": "Matching commands",
-  "palette.none": "No matching command",
+  "palette.placeholder": "Search mail, events, tasks and commands",
+  "palette.results": "Results",
+  "palette.none": "Nothing found",
   "command.theme": "Theme: {theme}",
   "theme.system": "System",
   "theme.light": "Light",
@@ -138,5 +138,10 @@
   "accounts.step": "Step {step} of {of}",
   "accounts.stepAddress": "Enter the address. Dockpost looks up its server for you.",
   "accounts.stepSignIn": "Sign in. Dockpost keeps only a token or the app password, in your system's keychain.",
-  "accounts.back": "Back"
+  "accounts.back": "Back",
+  "search.commands": "Commands",
+  "search.mail": "Mail",
+  "search.calendar": "Calendar",
+  "search.tasks": "Tasks",
+  "search.untitled": "(untitled)"
 }

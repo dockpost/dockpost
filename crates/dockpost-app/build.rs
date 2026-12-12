@@ -30,6 +30,7 @@ fn main() {
         "measure_log",
         "update_check",
         "update_install",
+        "search",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build failed");

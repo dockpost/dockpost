@@ -399,7 +399,7 @@ struct FlagsView {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct EmailView {
+pub(crate) struct EmailView {
     id: String,
     thread: String,
     mailboxes: Vec<String>,

@@ -10,7 +10,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use dockpost_cache::Cache;
 use dockpost_core::{
-    AccountProvider, Core, ErrorInfo, OAuthProvider, ReqwestTransport, Secret, Service, render,
+    AccountProvider, Core, ErrorInfo, OAuthProvider, ReqwestTransport, SearchResults, Secret,
+    Service, render,
 };
 use dockpost_model::{Account, AccountId, Mailbox};
 use serde::Serialize;
@@ -424,6 +425,12 @@ fn open_link(app: AppHandle, url: String) -> Result<(), ErrorInfo> {
     })
 }
 
+/// The emails, events and tasks the top bar's search finds in the cache.
+#[tauri::command]
+fn search(core: State<'_, AppCore>, query: String) -> Result<SearchResults, ErrorInfo> {
+    Ok(core.search(&query)?)
+}
+
 #[tauri::command]
 fn sync_events(watchers: State<'_, Watchers>, channel: Channel<SyncEvent>) {
     *watchers
@@ -508,6 +515,7 @@ fn main() {
             measure_log,
             link_events,
             open_link,
+            search,
             updates::update_check,
             updates::update_install
         ])

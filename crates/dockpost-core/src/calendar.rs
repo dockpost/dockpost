@@ -140,7 +140,7 @@ impl From<Calendar> for CalendarView {
 /// Times as text: an instant (RFC 3339, UTC) for timed events, a date for all-day ones.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct EventView {
+pub(crate) struct EventView {
     account: String,
     id: String,
     calendar: String,

@@ -4,6 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 import { type AddonView, type CoreCall, isErrorInfo } from "./addons";
 import { t } from "./i18n.svelte";
+import type { SearchResults } from "./search";
 
 export interface AccountView {
   id: string;
@@ -181,3 +182,6 @@ export function onLinkClicked(listener: (link: ClickedLink) => void): Promise<vo
 }
 
 export const openLink = (url: string) => invoke<void>("open_link", { url });
+
+/** The emails, events and tasks in the cache that contain every word of `query`. */
+export const search = (query: string) => invoke<SearchResults>("search", { query });

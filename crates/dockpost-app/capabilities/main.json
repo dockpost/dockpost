@@ -28,6 +28,7 @@
     "allow-uninstall-addon",
     "allow-measure-log",
     "allow-update-check",
-    "allow-update-install"
+    "allow-update-install",
+    "allow-search"
   ]
 }

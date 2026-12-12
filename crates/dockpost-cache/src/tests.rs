@@ -641,3 +641,108 @@ fn lists_open_tasks_by_due_day_and_drops_the_tasks_of_a_removed_list() {
         Some("2026-12-14".parse().unwrap())
     );
 }
+
+#[test]
+fn finds_emails_by_every_word_in_subject_preview_or_addresses() {
+    let mut cache = cache_with_account();
+    let mut invoice = email("m1", "2026-12-01T10:00:00Z", &["inbox"]);
+    invoice.subject = "Invoice 100% paid".to_owned();
+    cache
+        .upsert_emails(&[invoice, email("m2", "2026-12-02T10:00:00Z", &["inbox"])])
+        .unwrap();
+    let ids = |words: &[&str], accounts: &[AccountId]| -> Vec<String> {
+        cache
+            .search_emails(words, accounts, 10)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.remote_id)
+            .collect()
+    };
+    let mine = [account_id()];
+
+    assert_eq!(ids(&["noon"], &mine), ["m2", "m1"], "newest first");
+    assert_eq!(
+        ids(&["INVOICE", "bloggs"], &mine),
+        ["m1"],
+        "every word, any case, sender's name"
+    );
+    assert_eq!(ids(&["team@example"], &mine), ["m2", "m1"], "a recipient");
+    assert_eq!(ids(&["100%"], &mine), ["m1"]);
+    assert!(
+        ids(&["0%p"], &mine).is_empty(),
+        "% is a character, not a wildcard"
+    );
+    assert!(ids(&["noon"], &[AccountId("other".to_owned())]).is_empty());
+    let found = cache.search_emails(&["invoice"], &mine, 10).unwrap();
+    assert_eq!(found[0].mailboxes, ["inbox"]);
+}
+
+#[test]
+fn finds_one_occurrence_per_series_and_open_tasks_first() {
+    let mut cache = cache_with_account();
+    let at = |text: &str| text.parse::<Timestamp>().unwrap();
+    let weekly = |id: &str, day: &str| {
+        let mut e = event(
+            id,
+            "personal",
+            EventTime::Timed {
+                start: at(&format!("{day}T09:00:00Z")),
+                end: at(&format!("{day}T10:00:00Z")),
+            },
+        );
+        e.series = Some("standup".to_owned());
+        e.title = "Standup".to_owned();
+        e
+    };
+    let mut review = event(
+        "review",
+        "personal",
+        EventTime::Timed {
+            start: at("2026-11-02T09:00:00Z"),
+            end: at("2026-11-02T10:00:00Z"),
+        },
+    );
+    review.description = "standup notes".to_owned();
+    cache
+        .replace_calendars(&account_id(), &[calendar("personal")])
+        .unwrap();
+    cache
+        .upsert_events(&[
+            weekly("s1", "2026-12-07"),
+            weekly("s2", "2026-12-14"),
+            weekly("s3", "2026-12-21"),
+            review,
+        ])
+        .unwrap();
+
+    let events: Vec<_> = cache
+        .search_events(
+            &["standup"],
+            &[account_id()],
+            at("2026-12-12T00:00:00Z"),
+            10,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|e| e.remote_id)
+        .collect();
+    assert_eq!(
+        events,
+        ["s2", "review"],
+        "the nearest occurrence, upcoming first"
+    );
+
+    cache
+        .upsert_tasks(&[
+            task("buy milk", "tasks", None, true),
+            task("milk run", "tasks", None, false),
+        ])
+        .unwrap();
+    let tasks: Vec<_> = cache
+        .search_tasks(&["milk"], &[account_id()], 10)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.remote_id)
+        .collect();
+    assert_eq!(tasks, ["milk run", "buy milk"]);
+}

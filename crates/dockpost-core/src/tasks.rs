@@ -125,7 +125,7 @@ impl From<TaskList> for TaskListView {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct TaskView {
+pub(crate) struct TaskView {
     account: String,
     id: String,
     list: String,

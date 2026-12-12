@@ -229,6 +229,14 @@ manifest's `languages`.
 `{ id, data }`. Another view invoked one of this view's manifest actions. The shell
 already shows this view.
 
+### show
+
+The user picked a result of the top bar's search, and the shell shows this view.
+A view that provides `mail.view` gets `{ kind: "email", account, email }`, one
+providing `calendar.view` gets `{ kind: "event", event }`, and one providing
+`tasks.view` gets `{ kind: "task", task }`. The items have the shapes the SDK's
+calls return. Show the item, such as by opening its folder and the message.
+
 ## Helpers
 
 ### translate()

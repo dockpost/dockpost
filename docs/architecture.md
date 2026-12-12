@@ -299,7 +299,12 @@ shell sends the design tokens on connect and on every theme change. Calls
 named `shell.*` stay in the shell. `shell.commands` puts up to 50 plain-text
 entries in the command palette, and running one sends the view a `command`
 event. `shell.palette` opens the palette. The SDK sends it on Ctrl/Cmd K,
-because key presses inside a view's frame never reach the shell. A view has
+because key presses inside a view's frame never reach the shell. The top bar's
+search also asks the core, which looks through the cache of every account that
+uses the kind (subject, preview and addresses of emails; title, place and notes
+of events; title and notes of tasks). Picking a result shows the view that
+provides `mail.view`, `calendar.view` or `tasks.view` and sends it a `show`
+event with the item. A view has
 no `localStorage` of its own (its origin is opaque), so the core keeps its
 settings: `storage.get` and `storage.set` need no permission and see only
 the calling add-on's keys, up to 1000 keys and 1 MiB per add-on. Built-in views

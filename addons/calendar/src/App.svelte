@@ -134,9 +134,17 @@
       const email = data as EmailData;
       if (editing) editing.draft = { ...editing.draft, title: email.subject, description: emailNote(email) };
     });
+    // A search result: its week (or day), with the event open.
+    const offShow = dockpost.on("show", (data) => {
+      if (data.kind !== "event") return;
+      const { event } = data;
+      anchor = startOfDay(new Date(event.allDay ? `${event.start}T00:00` : event.start));
+      edit(event);
+    });
     const clock = setInterval(() => (now = new Date()), 60_000);
     scroller?.scrollTo({ top: 7 * HOUR });
     return () => {
+      offShow();
       offLanguage();
       offSync();
       offCommand();
