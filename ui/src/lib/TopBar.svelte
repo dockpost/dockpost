@@ -1,8 +1,20 @@
 <script lang="ts">
-  import { type Command, filterCommands, shortcutLabel } from "./commands";
-  import { t } from "./i18n.svelte";
+  import { filterCommands, shortcutLabel } from "./commands";
+  import { search } from "./core";
+  import { t, wanted } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
-  import { shell } from "./shell.svelte";
+  import { type Group, type Hit, hits } from "./search";
+  import { deliver, shell } from "./shell.svelte";
+
+  /** A row of the results: a command, or something the search found. */
+  interface Entry {
+    id: string;
+    group: "commands" | Group;
+    title: string;
+    detail?: string;
+    shortcut?: string;
+    run: () => void | Promise<void>;
+  }
 
   const shortcut = shortcutLabel(navigator.userAgent);
 
@@ -11,11 +23,41 @@
   let input: HTMLInputElement | undefined = $state();
   let returnFocus: HTMLElement | null = null;
 
-  const results = $derived(filterCommands(shell.commands, query));
-  const activeId = $derived.by(() => {
-    const command = results[selected];
-    return command ? `command-${command.id}` : undefined;
+  // Raw: a hit goes to a view through postMessage, which cannot copy a state proxy.
+  let found: Hit[] = $state.raw([]);
+  let asked = 0;
+
+  const results: Entry[] = $derived([
+    ...filterCommands(shell.commands, query).map((c) => ({ ...c, id: `command-${c.id}`, group: "commands" as const })),
+    ...found.map((hit) => ({ ...hit, run: () => show(hit) })),
+  ]);
+  const activeId = $derived(results[selected]?.id);
+
+  $effect(() => {
+    if (selected >= results.length) selected = 0;
   });
+
+  // Searches once typing pauses; an answer to an older query is dropped.
+  $effect(() => {
+    const words = query.trim();
+    const n = ++asked;
+    if (words.length < 2) {
+      found = [];
+      return;
+    }
+    const timer = setTimeout(() => {
+      search(words).then(
+        (r) => n === asked && (found = hits(r, shell.views, wanted(), t("search.untitled"))),
+        () => {},
+      );
+    }, 150);
+    return () => clearTimeout(timer);
+  });
+
+  function show(hit: Hit) {
+    shell.active = hit.view;
+    deliver(hit.view, { kind: "event", name: "show", data: hit.show });
+  }
 
   // Ctrl K, or a view asking for the palette, opens the results and moves focus here.
   $effect(() => {
@@ -39,10 +81,10 @@
     returnFocus = null;
   }
 
-  function run(command: Command | undefined) {
-    if (!command) return;
+  function run(entry: Entry | undefined) {
+    if (!entry) return;
     close(true);
-    void command.run();
+    void entry.run();
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -90,18 +132,22 @@
     {#if shell.paletteOpen}
       <!-- Pressing a result must not blur the input before the click runs it. -->
       <ul id="command-results" role="listbox" aria-label={t("palette.results")} onmousedown={(e) => e.preventDefault()}>
-        {#each results as command, i (command.id)}
+        {#each results as entry, i (entry.id)}
+          {#if entry.group !== results[i - 1]?.group}
+            <li class="group" role="presentation">{t(`search.${entry.group}`)}</li>
+          {/if}
           <!-- Keyboard selection runs through the combobox input (aria-activedescendant). -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
-            id="command-{command.id}"
+            id={entry.id}
             role="option"
             aria-selected={i === selected}
-            onclick={() => run(command)}
+            onclick={() => run(entry)}
             onmousemove={() => (selected = i)}
           >
-            {command.title}
-            {#if command.shortcut}<kbd>{command.shortcut}</kbd>{/if}
+            <span class="title">{entry.title}</span>
+            {#if entry.detail}<span class="detail">{entry.detail}</span>{/if}
+            {#if entry.shortcut}<kbd>{entry.shortcut}</kbd>{/if}
           </li>
         {:else}
           <li class="none">{t("palette.none")}</li>
@@ -183,9 +229,32 @@
   li {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
     padding: 9px 12px;
     border-radius: 8px;
     cursor: pointer;
+  }
+  .title,
+  .detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .detail {
+    flex: none;
+    max-width: 45%;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  li.group {
+    padding: 8px 12px 2px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    cursor: default;
   }
   li kbd {
     color: var(--muted);

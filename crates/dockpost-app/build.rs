@@ -32,6 +32,7 @@ fn main() {
         "update_install",
         "open_view_window",
         "window_view",
+        "search",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build failed");

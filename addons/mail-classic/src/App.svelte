@@ -286,7 +286,18 @@
     const offLanguage = dockpost.on("language", registerCommands);
     const offSync = dockpost.on("mail.synced", () => void load());
     const offCommand = dockpost.on("command", ({ id }) => void actions[id]?.run());
+    // A search result: its folder, with the message open, even if the list's first page lacks it.
+    const offShow = dockpost.on("show", async (data) => {
+      if (data.kind !== "email") return;
+      const mailbox = data.email.mailboxes[0];
+      if (!mailbox) return;
+      composing = null;
+      focus = false;
+      await openFolder(data.account, mailbox);
+      await read(emails.find((e) => e.id === data.email.id) ?? data.email);
+    });
     return () => {
+      offShow();
       offSync();
       offCommand();
       offLanguage();

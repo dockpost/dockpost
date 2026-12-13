@@ -4,6 +4,7 @@
 //! an account removes all of its data.
 
 mod addon_db;
+mod search;
 
 use std::path::Path;
 
@@ -141,6 +142,7 @@ impl Cache {
 
     fn init(mut conn: Connection) -> Result<Self, Error> {
         conn.pragma_update(None, "foreign_keys", true)?;
+        search::register(&conn)?;
         migrate(&mut conn)?;
         Ok(Self { conn })
     }

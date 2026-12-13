@@ -7,6 +7,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl", "fallible_uint", "hooks", "limits"] }
+rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl", "fallible_uint", "functions", "hooks", "limits"] }
 dockpost-model = { path = "../dockpost-model" }
 thiserror = "2.0.21"

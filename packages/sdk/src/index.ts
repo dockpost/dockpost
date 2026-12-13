@@ -262,6 +262,11 @@ export interface Events {
   language: { language: string };
   /** Another view invoked one of this view's manifest actions; the view is shown already. */
   action: { id: string; data: unknown };
+  /**
+   * The user picked a search result this view shows: a view providing `mail.view` gets
+   * emails, `calendar.view` events, `tasks.view` tasks. The view is shown already.
+   */
+  show: { kind: "email"; account: string; email: Email } | { kind: "event"; event: CalendarEvent } | { kind: "task"; task: Task };
 }
 
 export interface Dockpost {

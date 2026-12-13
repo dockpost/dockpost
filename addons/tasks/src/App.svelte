@@ -198,8 +198,17 @@
     const offAction = dockpost.on("action", ({ id, data }) => {
       if (id === "create-task") void fromEmail(data as EmailData);
     });
+    // A search result: its list, with the task open.
+    const offShow = dockpost.on("show", (data) => {
+      if (data.kind !== "task") return;
+      const { task } = data;
+      selection = { kind: "list", account: task.account, id: task.list };
+      if (task.done) withDone = true;
+      edit(task);
+    });
     const clock = setInterval(() => (today = isoDate(new Date())), 60_000);
     return () => {
+      offShow();
       offAction();
       offLanguage();
       offSync();

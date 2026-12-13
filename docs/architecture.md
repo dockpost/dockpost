@@ -304,7 +304,12 @@ opens a window of its own that runs the shell with only the calling view, which
 gets the call's data on connect. The shell names the view, so a view can open
 only itself; such windows get a narrower capability than the main window (no
 accounts, add-ons or updates). Sync and link-click channels are kept per window,
-and a link clicked in a message goes to the window it was clicked in. A view has
+and a link clicked in a message goes to the window it was clicked in. The top bar's
+search also asks the core, which looks through the cache of every account that
+uses the kind (subject, preview and addresses of emails; title, place and notes
+of events; title and notes of tasks). Picking a result shows the view that
+provides `mail.view`, `calendar.view` or `tasks.view` and sends it a `show`
+event with the item. A view has
 no `localStorage` of its own (its origin is opaque), so the core keeps its
 settings: `storage.get` and `storage.set` need no permission and see only
 the calling add-on's keys, up to 1000 keys and 1 MiB per add-on. Built-in views

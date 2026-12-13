@@ -4,6 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 import { type AddonView, type CoreCall, isErrorInfo } from "./addons";
 import { t } from "./i18n.svelte";
+import type { SearchResults } from "./search";
 
 export interface AccountView {
   id: string;
@@ -200,3 +201,5 @@ export const windowView = () => invoke<WindowAssignment | null>("window_view");
 
 export const openViewWindow = (view: string, title: string, data: unknown) =>
   invoke<void>("open_view_window", { view, title, data });
+/** The emails, events and tasks in the cache that contain every word of `query`. */
+export const search = (query: string) => invoke<SearchResults>("search", { query });

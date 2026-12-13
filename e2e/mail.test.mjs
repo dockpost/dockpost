@@ -185,6 +185,24 @@ test("New window shows the message alone in a window of its own", { skip }, asyn
   }
 });
 
+test("the top bar's search finds the message and opens it in the mail view", { skip }, async () => {
+  // Away from the message first, so opening it is the search's doing.
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//nav//button[contains(@class, "folder")][.//span[@title="Archive"]]')).click();
+    await waitFor(async () => (await driver.findElements(By.css("article h1"))).length === 0);
+  });
+  await driver.findElement(By.css('nav.rail button[aria-label="Tasks"]')).click();
+  const search = await driver.findElement(By.css('header.top-bar input[role="combobox"]'));
+  await search.click();
+  await search.sendKeys(SUBJECT);
+  const hit = By.xpath(`//ul[@id="command-results"]//li[@role="option"][contains(., "${SUBJECT}")]`);
+  await driver.wait(until.elementLocated(hit), 10_000, "no search result");
+  await driver.findElement(hit).click();
+  await inView("Mail", async () => {
+    await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === SUBJECT);
+  });
+});
+
 test("Create event hands the message to the calendar, and the saved event shows in the week", { skip }, async () => {
   await inView("Mail", async () => {
     const action = await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Create event"]')), 10_000, "no Create event");

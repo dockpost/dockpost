@@ -14,6 +14,7 @@ mod http;
 mod oauth;
 mod outbox;
 pub mod render;
+mod search;
 mod secrets;
 mod sync;
 mod tasks;
@@ -31,6 +32,7 @@ pub use error_info::ErrorInfo;
 pub use http::{
     Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport, download,
 };
+pub use search::SearchResults;
 pub use secrets::{Credentials, Secret, cache_key};
 pub use sync::SyncReport;
 
