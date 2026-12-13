@@ -138,5 +138,11 @@
   "accounts.step": "Schritt {step} von {of}",
   "accounts.stepAddress": "Gib die Adresse ein. Dockpost sucht den Server dazu.",
   "accounts.stepSignIn": "Melde dich an. Dockpost behält nur ein Token oder das App-Passwort, im Schlüsselbund deines Systems.",
-  "accounts.back": "Zurück"
+  "accounts.back": "Zurück",
+  "addons.installedVersion": "{version} installiert",
+  "addons.can": "Was es darf",
+  "addons.author": "Autor",
+  "addons.comesWith": "Gehört zu Dockpost",
+  "addons.unsignedShort": "Nicht signiert",
+  "addons.source": "Quellcode"
 }

@@ -138,5 +138,11 @@
   "accounts.step": "Step {step} of {of}",
   "accounts.stepAddress": "Enter the address. Dockpost looks up its server for you.",
   "accounts.stepSignIn": "Sign in. Dockpost keeps only a token or the app password, in your system's keychain.",
-  "accounts.back": "Back"
+  "accounts.back": "Back",
+  "addons.installedVersion": "{version} installed",
+  "addons.can": "What it can do",
+  "addons.author": "Author",
+  "addons.comesWith": "Comes with Dockpost",
+  "addons.unsignedShort": "Not signed",
+  "addons.source": "Source code"
 }
