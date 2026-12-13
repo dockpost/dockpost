@@ -4,12 +4,20 @@ import { mount } from "svelte";
 
 import App from "./App.svelte";
 import "./lib/tokens.css";
-import { t } from "./lib/i18n.svelte";
+import { windowView } from "./lib/core";
+import { language, t } from "./lib/i18n.svelte";
 import { notify, registerCommand, shell } from "./lib/shell.svelte";
 import { applyTheme, loadTheme, saveTheme, type Theme } from "./lib/theme";
+import ViewWindow from "./ViewWindow.svelte";
 
 applyTheme(loadTheme(localStorage));
 quietContextMenu();
+
+// Another window changed the theme or language; this one follows.
+window.addEventListener("storage", (event) => {
+  if (event.key === "dockpost.theme") applyTheme(loadTheme(localStorage));
+  if (event.key === "dockpost.language") language.chosen = event.newValue;
+});
 
 for (const theme of ["system", "light", "dark"] as const satisfies readonly Theme[]) {
   registerCommand({
@@ -61,4 +69,7 @@ registerCommand({
 
 const target = document.getElementById("app");
 if (!target) throw new Error("missing #app element");
-mount(App, { target });
+// Outside the app, such as in a plain browser, there is no core to ask: the main window.
+const assignment = await windowView().catch(() => null);
+if (assignment) mount(ViewWindow, { target, props: { assignment } });
+else mount(App, { target });

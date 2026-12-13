@@ -18,6 +18,8 @@ export interface ConnectMessage {
   protocol: typeof PROTOCOL;
   /** The user's language, resolved against the add-on's `languages`. */
   language: string;
+  /** In a window the view opened with `shell.openWindow`, the data it passed; absent in the main window. */
+  window?: unknown;
 }
 
 /** A call from the view to a core function. */
