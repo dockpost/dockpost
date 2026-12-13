@@ -7,9 +7,11 @@ export interface FolderSettings {
   order: string[];
   hidden: string[];
   icons: Record<string, IconName>;
+  /** Folders whose subfolders show; all others start collapsed. */
+  expanded: string[];
 }
 
-export const NO_SETTINGS: FolderSettings = { order: [], hidden: [], icons: {} };
+export const NO_SETTINGS: FolderSettings = { order: [], hidden: [], icons: {}, expanded: [] };
 
 export const settingsKey = (account: string) => `folders:${account}`;
 
@@ -46,23 +48,40 @@ export interface Placed {
   folder: Mailbox;
   /** How many parents it has, for the indent. */
   depth: number;
+  /** It has subfolders, shown or not. */
+  parent: boolean;
+  /** Its subfolders show. */
+  expanded: boolean;
 }
 
 /**
- * The folders as a tree in the user's order: each folder followed by its subfolders.
- * Hidden folders take their subfolders with them unless `withHidden`. A folder whose
- * parent is not listed counts as a top-level one.
+ * The folders as a tree in the user's order: each folder followed by its subfolders,
+ * which show only when the folder is expanded or holds `open`. With `all`, as when
+ * editing, hidden folders show too and every folder is expanded; otherwise hidden
+ * folders take their subfolders with them. A folder whose parent is not listed counts
+ * as a top-level one.
  */
-export function tree(folders: readonly Mailbox[], settings: FolderSettings, withHidden = false): Placed[] {
+export function tree(folders: readonly Mailbox[], settings: FolderSettings, all = false, open: string | null = null): Placed[] {
   const ordered = arrange(folders, settings);
   const ids = new Set(ordered.map((f) => f.id));
   const parentOf = (f: Mailbox) => (f.parent && ids.has(f.parent) ? f.parent : null);
+  const parents = new Set(ordered.map(parentOf).filter((p) => p !== null));
+  // The open folder's parents, so it never hides in a collapsed one.
+  const byId = new Map(ordered.map((f) => [f.id, f]));
+  const holding = new Set<string>();
+  for (let at = byId.get(open ?? ""); at; ) {
+    const up = parentOf(at);
+    if (!up || holding.has(up)) break;
+    holding.add(up);
+    at = byId.get(up);
+  }
   const placed: Placed[] = [];
   const visit = (parent: string | null, depth: number) => {
     for (const folder of ordered) {
-      if (parentOf(folder) !== parent || (!withHidden && settings.hidden.includes(folder.id))) continue;
-      placed.push({ folder, depth });
-      visit(folder.id, depth + 1);
+      if (parentOf(folder) !== parent || (!all && settings.hidden.includes(folder.id))) continue;
+      const expanded = all || settings.expanded.includes(folder.id) || holding.has(folder.id);
+      placed.push({ folder, depth, parent: parents.has(folder.id), expanded });
+      if (expanded) visit(folder.id, depth + 1);
     }
   };
   visit(null, 0);

@@ -4,13 +4,15 @@
   import type { AddonView } from "./lib/addons";
   import AddonsSheet from "./lib/AddonsSheet.svelte";
   import { shortcutLabel } from "./lib/commands";
-  import { listAddonViews } from "./lib/core";
+  import { listAccounts, listAddonViews } from "./lib/core";
   import { t, wanted } from "./lib/i18n.svelte";
   import LinkDialog from "./lib/LinkDialog.svelte";
   import Logo from "./lib/Logo.svelte";
   import { inOrder, loadOrder } from "./lib/order";
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
+  import Setup from "./lib/Setup.svelte";
+  import { finishSetup, setupPending } from "./lib/setup";
   import TopBar from "./lib/TopBar.svelte";
   import UpdateNotice from "./lib/UpdateNotice.svelte";
   import { registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
@@ -53,6 +55,15 @@
     document.documentElement.lang = wanted();
   });
 
+  // A first start runs the setup; someone who already has accounts never sees it.
+  listAccounts().then(
+    (accounts) => {
+      if (setupPending(localStorage, accounts.length)) shell.setup = 0;
+      else finishSetup(localStorage);
+    },
+    () => {},
+  );
+
   function onKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
@@ -84,6 +95,7 @@
 <LinkDialog />
 <SettingsSheet />
 <UpdateNotice />
+<Setup />
 
 {#if shell.notice}
   <div class="notice" role="status">{shell.notice}</div>

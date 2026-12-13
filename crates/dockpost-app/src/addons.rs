@@ -69,7 +69,7 @@ pub struct AddonSummary {
     key_changed: bool,
 }
 
-/// An add-on in the settings' list.
+/// An add-on in the add-ons sheet's list, with what its details page shows.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledAddon {
@@ -79,6 +79,13 @@ pub struct InstalledAddon {
     built_in: bool,
     /// Its author's key was revoked in the registry since it was installed.
     revoked: bool,
+    provides: Vec<String>,
+    permissions: Vec<&'static str>,
+    network: Vec<String>,
+    actions: Vec<String>,
+    signs_in: bool,
+    /// The author's key, shortened; built-in add-ons have none.
+    key: Option<String>,
 }
 
 struct Entry {
@@ -116,6 +123,19 @@ fn file_error(detail: impl std::fmt::Display) -> ErrorInfo {
         format!("the add-on's files could not be changed: {detail}"),
         &[("detail", &detail)],
     )
+}
+
+/// An author key as the sheets show it: its start and end.
+fn short_key(key: &str) -> String {
+    format!("{}…{}", &key[..6], &key[key.len() - 6..])
+}
+
+fn actions(m: &Manifest) -> Vec<String> {
+    m.contributes
+        .actions
+        .iter()
+        .map(|a| a.title.clone())
+        .collect()
 }
 
 fn title(m: &Manifest) -> String {
@@ -210,12 +230,7 @@ impl Addons {
             version: m.version.to_string(),
             title: title(m),
             provides: m.provides.iter().map(|c| c.as_str().to_owned()).collect(),
-            actions: m
-                .contributes
-                .actions
-                .iter()
-                .map(|a| a.title.clone())
-                .collect(),
+            actions: actions(m),
             signs_in: m.contributes.account.is_some(),
             installed: installed.as_ref().map(|i| i.version.to_string()),
             new_permissions: permissions
@@ -239,10 +254,7 @@ impl Addons {
             permissions,
             network,
             signed: package.signed,
-            key: m
-                .key
-                .as_ref()
-                .map(|k| format!("{}…{}", &k[..6], &k[k.len() - 6..])),
+            key: m.key.as_deref().map(short_key),
             key_changed: installed.as_ref().is_some_and(|i| i.key != m.key),
         };
         Ok((package, summary))
@@ -318,6 +330,22 @@ impl Addons {
                 title: title(&e.manifest),
                 built_in: e.files.is_none(),
                 revoked: e.manifest.key.as_ref().is_some_and(|k| self.is_revoked(k)),
+                provides: e
+                    .manifest
+                    .provides
+                    .iter()
+                    .map(|c| c.as_str().to_owned())
+                    .collect(),
+                permissions: e.manifest.permissions.iter().map(|p| p.as_str()).collect(),
+                network: e
+                    .manifest
+                    .network
+                    .iter()
+                    .map(|h| h.as_str().to_owned())
+                    .collect(),
+                actions: actions(&e.manifest),
+                signs_in: e.manifest.contributes.account.is_some(),
+                key: e.manifest.key.as_deref().map(short_key),
             })
             .collect()
     }

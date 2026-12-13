@@ -7,6 +7,7 @@
     type InstalledAddon,
     installAddon,
     listAddons,
+    openLink,
     registryDownload,
     registryIndex,
     type RegistryIndex,
@@ -24,10 +25,13 @@
   let registryError: string | null = $state(null);
   /** The add-on whose Remove was pressed once; a second press removes it. */
   let removing: string | null = $state(null);
+  /** The add-on whose details show instead of the lists. */
+  let details: string | null = $state(null);
 
   $effect(() => {
     if (shell.sheet === "addons" && dialog && !dialog.open) {
       dialog.showModal();
+      details = null;
       void refresh();
       registryIndex()
         .then((index) => ((registry = index), (registryError = null)))
@@ -97,12 +101,37 @@
     }
   }
 
+  const listingOf = (id: string) => registry?.addons.find((l) => l.id === id && l.versions.length);
+
+  function openSource(url: string) {
+    openLink(url).catch((e) => (error = errorMessage(e)));
+  }
+
   const permission = (p: string) => {
     const key = `permission.${p}`;
     const text = t(key);
     return text === key ? p : text;
   };
 </script>
+
+{#snippet action(id: string)}
+  {@const addon = addons.find((a) => a.id === id)}
+  {@const listing = listingOf(id)}
+  {@const release = listing && latest(listing)}
+  {#if !addon && listing && release}
+    <button class="ghost action" disabled={busy} onclick={() => offer(() => registryDownload(id, release.version))}>{t("addons.install")}</button>
+  {:else if addon && listing && release && isNewer(release.version, addon.version)}
+    <button class="ghost action" disabled={busy} onclick={() => offer(() => registryDownload(id, release.version))}>
+      {t("registry.update", { version: release.version })}
+    </button>
+  {:else if addon?.builtIn}
+    <span class="muted">{t("addons.builtIn")}</span>
+  {:else if addon}
+    <button class="ghost action" class:danger={removing === id} onclick={() => uninstall(addon)}>
+      {t(removing === id ? "addons.confirmRemove" : "addons.remove")}
+    </button>
+  {/if}
+{/snippet}
 
 <dialog bind:this={dialog} onclose={() => (shell.sheet = null)} aria-labelledby="addons-title">
   <header>
@@ -142,60 +171,91 @@
     </section>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <ul class="addons">
-    {#each addons as addon (addon.id)}
-      <li>
-        <span class="name">
-          {addon.title} <span class="muted">{addon.version}</span>
-          {#if addon.revoked}<span class="warning" role="alert">{t("addons.revoked")}</span>{/if}
-        </span>
-        {#if addon.builtIn}
-          <span class="muted">{t("addons.builtIn")}</span>
-        {:else}
-          <button class="ghost" class:danger={removing === addon.id} onclick={() => uninstall(addon)}>
-            {t(removing === addon.id ? "addons.confirmRemove" : "addons.remove")}
-          </button>
-        {/if}
-      </li>
-    {/each}
-  </ul>
-  <label class="file">
-    <input type="file" accept=".zip,application/zip" onchange={picked} />
-    <span class="ghost">{t("addons.fromFile")}</span>
-  </label>
-
-  <h3>{t("registry.title")}</h3>
-  {#if registryError}
-    <p class="muted">{registryError}</p>
-  {:else if !registry}
-    <p class="muted">{t("registry.loading")}</p>
+  {#if details}
+    {@const addon = addons.find((a) => a.id === details)}
+    {@const listing = listingOf(details)}
+    {@const release = listing && latest(listing)}
+    {@const permissions = addon?.permissions ?? release?.permissions ?? []}
+    {@const network = addon?.network ?? release?.network ?? []}
+    {@const key = addon?.key ?? (listing ? `${listing.key.slice(0, 6)}…${listing.key.slice(-6)}` : null)}
+    <section class="details" aria-labelledby="addon-details-title">
+      <button class="ghost back" onclick={() => (details = null)}>‹ {t("addons.title")}</button>
+      <div class="head">
+        <div>
+          <h3 id="addon-details-title">{addon?.title ?? listing?.name ?? details}</h3>
+          <p class="muted">
+            {details} · {addon ? t("addons.installedVersion", { version: addon.version }) : release?.version}
+            {#if release?.verified}<span class="verified" title={t("registry.verifiedHelp")}>{t("registry.verified")}</span>{/if}
+          </p>
+        </div>
+        {@render action(details)}
+      </div>
+      {#if addon?.revoked}<p class="warning" role="alert">{t("addons.revoked")}</p>{/if}
+      {#if listing?.description}<p>{listing.description}</p>{/if}
+      <h4>{t("addons.can")}</h4>
+      <ul class="can">
+        {#each permissions as p (p)}<li>{permission(p)}</li>{/each}
+        {#each network as host (host)}<li>{t("addons.network", { host })}</li>{/each}
+        {#if addon?.signsIn}<li>{t("addons.signsIn")}</li>{/if}
+        {#each addon?.actions ?? [] as action (action)}<li>{t("addons.action", { action })}</li>{/each}
+        {#if !permissions.length && !network.length && !addon?.signsIn}<li>{t("addons.nothing")}</li>{/if}
+      </ul>
+      <h4>{t("addons.author")}</h4>
+      <p class="muted">
+        {#if addon?.builtIn}{t("addons.comesWith")}
+        {:else if key}{t("addons.signed", { key })}
+        {:else}{t("addons.unsignedShort")}{/if}
+      </p>
+      {#if listing?.source}
+        <button class="ghost link" onclick={() => openSource(listing.source)}>{t("addons.source")}</button>
+      {/if}
+    </section>
   {:else}
-    <ul class="addons registry">
-      {#each registry.addons.filter((l) => l.versions.length) as listing (listing.id)}
-        {@const release = latest(listing)}
-        {@const installed = installedVersion(listing.id)}
+    <ul class="addons">
+      {#each addons as addon (addon.id)}
         <li>
-          <span class="name">
-            {listing.name} <span class="muted">{release.version}</span>
-            {#if release.verified}<span class="verified" title={t("registry.verifiedHelp")}>{t("registry.verified")}</span>{/if}
-            <span class="muted description">{listing.description}</span>
-          </span>
-          {#if !installed}
-            <button class="ghost" disabled={busy} onclick={() => offer(() => registryDownload(listing.id, release.version))}>
-              {t("addons.install")}
-            </button>
-          {:else if isNewer(release.version, installed)}
-            <button class="ghost" disabled={busy} onclick={() => offer(() => registryDownload(listing.id, release.version))}>
-              {t("registry.update", { version: release.version })}
-            </button>
-          {:else}
-            <span class="muted">{t("registry.installed")}</span>
-          {/if}
+          <button class="open" onclick={() => (details = addon.id)}>
+            <span class="name">{addon.title} <span class="muted">{addon.version}</span></span>
+            {#if addon.revoked}<span class="warning" role="alert">{t("addons.revoked")}</span>{/if}
+          </button>
+          {@render action(addon.id)}
         </li>
-      {:else}
-        <li class="muted">{t("registry.empty")}</li>
       {/each}
     </ul>
+    <label class="file">
+      <input type="file" accept=".zip,application/zip" onchange={picked} />
+      <span class="ghost">{t("addons.fromFile")}</span>
+    </label>
+
+    <h3>{t("registry.title")}</h3>
+    {#if registryError}
+      <p class="muted">{registryError}</p>
+    {:else if !registry}
+      <p class="muted">{t("registry.loading")}</p>
+    {:else}
+      <ul class="addons registry">
+        {#each registry.addons.filter((l) => l.versions.length) as listing (listing.id)}
+          {@const release = latest(listing)}
+          {@const installed = installedVersion(listing.id)}
+          <li>
+            <button class="open" onclick={() => (details = listing.id)}>
+              <span class="name">
+                {listing.name} <span class="muted">{release.version}</span>
+                {#if release.verified}<span class="verified" title={t("registry.verifiedHelp")}>{t("registry.verified")}</span>{/if}
+              </span>
+              <span class="muted description">{listing.description}</span>
+            </button>
+            {#if installed && !isNewer(release.version, installed)}
+              <span class="muted">{t("registry.installed")}</span>
+            {:else}
+              {@render action(listing.id)}
+            {/if}
+          </li>
+        {:else}
+          <li class="muted">{t("registry.empty")}</li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </dialog>
 
@@ -279,7 +339,51 @@
     display: block;
     margin: 2px 0 0;
   }
-  .name .warning {
+  .open {
+    all: unset;
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    margin-left: -6px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .open:hover {
+    background: var(--hover);
+  }
+  .open:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+  .details {
+    font-size: 13px;
+  }
+  .details .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .details h3 {
+    margin: 8px 0 0;
+    font-size: 16px;
+  }
+  .details h4 {
+    margin: 16px 0 4px;
+    font-size: 13px;
+  }
+  .details .can {
+    margin: 0;
+    padding-left: 18px;
+  }
+  .back {
+    margin-left: -10px;
+    color: var(--muted);
+  }
+  .link {
+    margin: 8px 0 0 -10px;
+    color: var(--accent);
+  }
+  .open .warning {
     display: block;
   }
   .verified {

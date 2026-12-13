@@ -57,8 +57,17 @@ test("a tampered package is refused", async () => {
   assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
 });
 
+test("clicking an add-on shows its details, and Back returns to the list", async () => {
+  await driver.findElement(By.xpath('//ul[contains(@class,"addons")]//li[contains(., "Notes")]//button[contains(@class, "open")]')).click();
+  const details = await driver.wait(until.elementLocated(By.css("section.details")), 5_000);
+  assert.match(await details.getText(), /What it can do/);
+  assert.match(await details.getText(), /Signed by the author/);
+  await details.findElement(By.css("button.back")).click();
+  await driver.wait(async () => (await driver.findElements(By.css("section.details"))).length === 0, 5_000);
+});
+
 test("removing the add-on takes it out of the rail", async () => {
-  const remove = By.xpath('//ul[@class and contains(@class,"addons")]//li[contains(., "Notes")]//button');
+  const remove = By.xpath('//ul[@class and contains(@class,"addons")]//li[contains(., "Notes")]//button[contains(@class, "action")]');
   await driver.findElement(remove).click();
   await byText(driver, "Remove with its data?");
   await driver.findElement(remove).click();

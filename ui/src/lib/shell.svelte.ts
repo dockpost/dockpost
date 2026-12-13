@@ -18,6 +18,8 @@ export const shell = $state({
   commands: [] as Command[],
   paletteOpen: false,
   sheet: null as "accounts" | "addons" | "settings" | null,
+  /** The first-run setup's current step; null when it is not running. */
+  setup: null as number | null,
   /** A newer release, once a check found one. */
   update: null as AvailableUpdate | null,
   notice: null as string | null,
