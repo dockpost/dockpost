@@ -1,5 +1,6 @@
 id          = "dockpost.calendar"
 version     = "0.1.0"
+key         = "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP"
 provides    = ["calendar.view"]
 requires    = ["calendar.store ^1"]
 permissions = ["calendar:read", "calendar:write"]

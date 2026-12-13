@@ -33,8 +33,18 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if git show "$BASE:registry/index.json" > "$RUNNER_TEMP/previous.json" 2>/dev/null; then
-            cargo run --locked -q -p dockpost-package -- check-index registry/index.json --previous "$RUNNER_TEMP/previous.json"
+          if git show "$BASE:registry/v2/index.json" > "$RUNNER_TEMP/previous.json" 2>/dev/null; then
+            cargo run --locked -q -p dockpost-package -- check-index registry/v2/index.json --previous "$RUNNER_TEMP/previous.json"
           else
-            cargo run --locked -q -p dockpost-package -- check-index registry/index.json
+            cargo run --locked -q -p dockpost-package -- check-index registry/v2/index.json
           fi
+
+      # Dockpost 0.2 reads registry/index.json: the same, without Dockpost's own add-ons.
+      - name: Check the index for Dockpost 0.2
+        run: |
+          jq -S "$V1" registry/v2/index.json | diff - <(jq -S . registry/index.json) || {
+            echo "::error::registry/index.json is out of date; run: jq '$V1' registry/v2/index.json > registry/index.json"
+            exit 1
+          }
+        env:
+          V1: '.addons |= map(select(.id | startswith("dockpost.") | not))'
