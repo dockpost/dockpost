@@ -47,13 +47,15 @@ The app embeds none of them, and every add-on can be updated and removed.
   (ADR 4). A service that needs a new kind of sign-in, such as an API key, a
   device code or a client certificate, gets that flow added to the core and the
   manifest. Providers grow freely as add-ons; flows grow rarely, with review.
-- **One repository.** The core, the SDK, the project's add-ons and the registry
-  stay in `dockpost/dockpost`. Per-add-on tags give each its own release without
-  a repository of its own, the integration and end-to-end tests keep running
-  app and add-ons together, and a contract change stays one pull request.
-  Authors outside the project use the published SDK packages and keep their
-  add-ons in their own repositories. An add-on moves to a repository of its own
-  when it gets maintainers of its own.
+- **Own repositories by 1.0.** Until then the core, the SDK, the project's
+  add-ons and the registry stay in `dockpost/dockpost`: per-add-on tags already
+  give each add-on its own release, and while the contracts still move, a
+  contract change stays one pull request. By 1.0 at the latest, earlier once
+  releasing on their own (#94) and installing from the registry (#97) work, each
+  of the project's add-ons moves to a repository of its own (#100), views first.
+  That proves the published SDK and contracts are enough, which outside authors
+  rely on, and lets an add-on gain maintainers of its own. The core, the SDK,
+  the registry and the examples stay together.
 
 ## Consequences
 
@@ -63,7 +65,10 @@ The app embeds none of them, and every add-on can be updated and removed.
   ([docs/addons/versioning.md](../addons/versioning.md)) is what keeps them
   compatible.
 - Development and the test suites install the add-ons from local packages
-  instead of embedding them (#97).
+  instead of embedding them (#97); once the add-ons have moved out (#100), the
+  end-to-end suite installs pinned released versions.
+- Each add-on repository needs its own CI, and the providers an integration test
+  against their server; the signing key is set as a secret in each.
 - The project's add-ons go through the same packaging, signing and consent as
   outside ones, so any friction there hits the project first.
 - A compromise of the project's author key affects all of its add-ons; the key
