@@ -267,6 +267,8 @@ export interface Events {
 export interface Dockpost {
   /** The language to show, one of the manifest's `languages`. Changes come as `language` events. */
   readonly language: string;
+  /** In a window this view opened with `shell.openWindow`, the data it passed; null in the main window. */
+  readonly window: unknown;
   mail: {
     accounts(): Promise<Account[]>;
     mailboxes(account: string): Promise<Mailbox[]>;
@@ -326,6 +328,8 @@ export interface Dockpost {
   shell: {
     /** Replaces this view's entries in the command palette; runs arrive as `command` events. */
     commands(commands: Command[]): Promise<void>;
+    /** Opens a window of its own showing this view, which finds `data` in `window` there. At most 16 KiB of JSON. */
+    openWindow(title: string, data: unknown): Promise<void>;
   };
   /** What other views offer to do with data; nothing here imports another add-on. */
   actions: {
@@ -358,7 +362,7 @@ export function connect(win: Window = window): Promise<Dockpost> {
       const port = event.ports[0];
       if (event.source !== win.parent || !isConnect(event.data) || !port) return;
       win.removeEventListener("message", onMessage);
-      const dockpost = client(port, win.document.documentElement, event.data.language);
+      const dockpost = client(port, win.document.documentElement, event.data.language, event.data.window);
       if (import.meta.env?.VITE_MEASURE) {
         // The bare MessagePort hop, away from start-up: calls only the shell answers.
         setTimeout(async () => {
@@ -382,7 +386,7 @@ export function connect(win: Window = window): Promise<Dockpost> {
 }
 
 /** A client over an already connected port; `root` receives the design tokens. */
-export function client(port: MessagePort, root?: HTMLElement, language = "en"): Dockpost {
+export function client(port: MessagePort, root?: HTMLElement, language = "en", window: unknown = null): Dockpost {
   let next = 1;
   const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
   const listeners = new Map<string, Set<(data: unknown) => void>>();
@@ -436,6 +440,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
     get language() {
       return language;
     },
+    window,
     mail: {
       accounts: () => call("mail.accounts"),
       mailboxes: (account) => call("mail.mailboxes", { account }),
@@ -471,6 +476,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en"): 
     },
     shell: {
       commands: (commands) => call("shell.commands", commands),
+      openWindow: (title, data) => call("shell.openWindow", { title, data }),
     },
     actions: {
       list: (kind) => call("actions.list", { kind }),
