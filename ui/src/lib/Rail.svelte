@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
 
+  import { badgeText } from "./badges";
   import { t } from "./i18n.svelte";
   import { inOrder, moveBefore, saveOrder } from "./order";
   import { shell } from "./shell.svelte";
@@ -60,6 +61,9 @@
             <span class="icon" {@attach icon(entry.icon)} aria-hidden="true"></span>
           {:else}
             {entry.title.slice(0, 1)}
+          {/if}
+          {#if shell.badges[entry.id]}
+            <span class="badge" aria-label={t("rail.badge", { count: shell.badges[entry.id]! })}>{badgeText(shell.badges[entry.id]!)}</span>
           {/if}
         </button>
       </li>
@@ -122,6 +126,25 @@
   button.active {
     background: var(--accent);
     color: var(--accent-ink);
+  }
+  li button {
+    position: relative;
+  }
+  .badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: #d6453d;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
   }
   /* A silhouette in the button's colour, like the built-in icons, whatever colours the file has. */
   .icon {

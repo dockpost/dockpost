@@ -267,6 +267,8 @@ export interface Events {
    * emails, `calendar.view` events, `tasks.view` tasks. The view is shown already.
    */
   show: { kind: "email"; account: string; email: Email } | { kind: "event"; event: CalendarEvent } | { kind: "task"; task: Task };
+  /** A window of this view's own closed through `shell.closeWindow`, handing back `data`. Since 1.2. */
+  windowClosed: { data: unknown };
 }
 
 export interface Dockpost {
@@ -335,6 +337,13 @@ export interface Dockpost {
     commands(commands: Command[]): Promise<void>;
     /** Opens a window of its own showing this view, which finds `data` in `window` there. At most 16 KiB of JSON. */
     openWindow(title: string, data: unknown): Promise<void>;
+    /**
+     * In a window of its own: closes it, and this view in the main window gets a
+     * `windowClosed` event with `data`. At most 16 KiB of JSON. Since 1.2.
+     */
+    closeWindow(data?: unknown): Promise<void>;
+    /** A number on this view's icon in the rail, such as unread messages; 0 or null removes it. Since 1.2. */
+    badge(count: number | null): Promise<void>;
   };
   /** What other views offer to do with data; nothing here imports another add-on. */
   actions: {
@@ -482,6 +491,8 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
     shell: {
       commands: (commands) => call("shell.commands", commands),
       openWindow: (title, data) => call("shell.openWindow", { title, data }),
+      closeWindow: (data) => call("shell.closeWindow", { data: data ?? null }),
+      badge: (count) => call("shell.badge", { count }),
     },
     actions: {
       list: (kind) => call("actions.list", { kind }),

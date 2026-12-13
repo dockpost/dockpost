@@ -166,5 +166,6 @@
   "setup.accounts.more": "Weiteres Konto hinzufügen",
   "setup.addons.title": "Add-ons",
   "setup.addons.text": "Mail, Kalender und Aufgaben sind eingebaut. Add-ons aus dem Verzeichnis bringen weitere Ansichten und Anbieter.",
-  "setup.addons.browse": "Add-ons durchsuchen"
+  "setup.addons.browse": "Add-ons durchsuchen",
+  "rail.badge": "{count} neu"
 }

@@ -195,6 +195,20 @@ this view, titled `title`. The view loads there as usual and finds `data` in
 `data` is JSON of at most 16 KiB; pass a reference and load the rest. A view can open
 windows only of itself, and at most 20 are open at once.
 
+### shell.closeWindow()
+
+`(data?: unknown): Promise<void>`. Since 1.2. In a window opened with
+`shell.openWindow`: closes it, and this view in the main window gets a
+[`windowClosed`](#windowclosed) event with `data`, such as a draft to go on with
+there. `data` is JSON of at most 16 KiB. In the main window it fails.
+
+### shell.badge()
+
+`(count: number | null): Promise<void>`. Since 1.2. Shows `count` on this view's icon in
+the rail, such as the unread messages in an inbox; 0 or `null` removes it. The app's
+icon shows the sum of all views' counts where the system supports it (macOS and Linux).
+Only the main window's view sets it.
+
 ## actions
 
 What other views offer to do with data. See
@@ -249,6 +263,12 @@ A view that provides `mail.view` gets `{ kind: "email", account, email }`, one
 providing `calendar.view` gets `{ kind: "event", event }`, and one providing
 `tasks.view` gets `{ kind: "task", task }`. The items have the shapes the SDK's
 calls return. Show the item, such as by opening its folder and the message.
+
+### windowClosed
+
+`{ data }`. Since 1.2. A window of this view's own closed through
+[`shell.closeWindow()`](#shellclosewindow), which handed back `data`. Only the view in
+the main window gets it, and the shell shows that view.
 
 ## Helpers
 

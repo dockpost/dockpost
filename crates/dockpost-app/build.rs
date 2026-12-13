@@ -31,6 +31,9 @@ fn main() {
         "update_check",
         "update_install",
         "open_view_window",
+        "close_view_window",
+        "window_returns",
+        "set_badge",
         "window_view",
         "search",
     ]);

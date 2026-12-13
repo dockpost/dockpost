@@ -3,8 +3,9 @@
   import AddonFrame from "./lib/AddonFrame.svelte";
   import type { AddonView } from "./lib/addons";
   import AddonsSheet from "./lib/AddonsSheet.svelte";
+  import { badgeTotal } from "./lib/badges";
   import { shortcutLabel } from "./lib/commands";
-  import { listAccounts, listAddonViews } from "./lib/core";
+  import { listAccounts, listAddonViews, onWindowReturns, setBadge } from "./lib/core";
   import { t, wanted } from "./lib/i18n.svelte";
   import LinkDialog from "./lib/LinkDialog.svelte";
   import Logo from "./lib/Logo.svelte";
@@ -15,7 +16,7 @@
   import { finishSetup, setupPending } from "./lib/setup";
   import TopBar from "./lib/TopBar.svelte";
   import UpdateNotice from "./lib/UpdateNotice.svelte";
-  import { registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
+  import { deliver, registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
 
@@ -54,6 +55,18 @@
   $effect(() => {
     document.documentElement.lang = wanted();
   });
+
+  // The app's icon adds up the views that are still installed.
+  $effect(() => {
+    const installed = Object.entries(shell.badges).filter(([id]) => shell.views.some((v) => v.id === id));
+    setBadge(badgeTotal(Object.fromEntries(installed))).catch(() => {});
+  });
+
+  // A view closed a window of its own: the view here takes over what it handed back.
+  onWindowReturns(({ view, data }) => {
+    shell.active = view;
+    deliver(view, { kind: "event", name: "windowClosed", data: { data } });
+  }).catch(() => {});
 
   // A first start runs the setup; someone who already has accounts never sees it.
   listAccounts().then(

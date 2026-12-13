@@ -201,5 +201,23 @@ export const windowView = () => invoke<WindowAssignment | null>("window_view");
 
 export const openViewWindow = (view: string, title: string, data: unknown) =>
   invoke<void>("open_view_window", { view, title, data });
+
+/** Closes this view window; its view in the main window gets `data`. */
+export const closeViewWindow = (data: unknown) => invoke<void>("close_view_window", { data });
+
+/** A view window its view closed, and what it handed back. */
+export interface ClosedWindow {
+  view: string;
+  data: unknown;
+}
+
+/** Hands the main window every view window its view closes. */
+export function onWindowReturns(listener: (closed: ClosedWindow) => void): Promise<void> {
+  const channel = new Channel<ClosedWindow>();
+  channel.onmessage = listener;
+  return invoke<void>("window_returns", { channel });
+}
+
+export const setBadge = (count: number) => invoke<void>("set_badge", { count });
 /** The emails, events and tasks in the cache that contain every word of `query`. */
 export const search = (query: string) => invoke<SearchResults>("search", { query });

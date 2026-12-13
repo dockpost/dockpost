@@ -2,7 +2,8 @@
   import { PROTOCOL, type ConnectMessage, isReady } from "@dockpost/sdk/protocol";
 
   import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
-  import { addonCall, measureLog, onSyncEvents, openViewWindow } from "./core";
+  import { badgeCount } from "./badges";
+  import { addonCall, closeViewWindow, measureLog, onSyncEvents, openViewWindow } from "./core";
   import { t, viewLanguage, wanted } from "./i18n.svelte";
   import { connected, deliver, registerCommand, shell, unregisterCommands } from "./shell.svelte";
 
@@ -62,6 +63,17 @@
       if (method === "shell.openWindow") {
         const { title, data } = (params ?? {}) as { title?: unknown; data?: unknown };
         await openViewWindow(view.id, typeof title === "string" ? title : view.title, data ?? null);
+        return null;
+      }
+      if (method === "shell.closeWindow") {
+        if (windowData === undefined) throw "shell.closeWindow works only in a window of its own";
+        await closeViewWindow((params as { data?: unknown } | null)?.data ?? null);
+        return null;
+      }
+      // Only the main window's view counts; the same view in its own windows would count twice.
+      if (method === "shell.badge") {
+        const count = badgeCount(params);
+        if (windowData === undefined) shell.badges[view.id] = count;
         return null;
       }
       if (method === "actions.list") {
