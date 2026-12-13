@@ -29,7 +29,9 @@ jobs:
         run: |
           name=${GITHUB_REF_NAME%-v*}
           version=${GITHUB_REF_NAME##*-v}
-          manifest=$(ls "addons/$name/addon.toml" "crates/dockpost-$name-provider/addon.toml" 2>/dev/null)
+          for manifest in "addons/$name/addon.toml" "crates/dockpost-$name-provider/addon.toml"; do
+            [ -f "$manifest" ] && break
+          done
           test "$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$manifest" | head -n 1)" = "$version" \
             || { echo "::error::$manifest is not at version $version"; exit 1; }
           echo "NAME=$name" >> "$GITHUB_ENV"
