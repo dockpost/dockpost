@@ -164,8 +164,15 @@
   "setup.accounts.added.one": "{count} account added.",
   "setup.accounts.added.other": "{count} accounts added.",
   "setup.accounts.more": "Add another account",
+  "setup.accounts.noProvider": "No add-on for signing in is installed, so no account can be added. Go back to install one, or add one later under Add-ons.",
+  "setup.accounts.noMailView": "No mail view is installed: your mail syncs, but there is nowhere to read it until you install one.",
   "setup.addons.title": "Add-ons",
-  "setup.addons.text": "Mail, Calendar and Tasks are built in. Add-ons from the registry add more views and providers.",
+  "setup.addons.text": "Add-ons bring Dockpost's views and the services you sign in to. The recommended ones are checked; uncheck any you don't need. More are under Browse add-ons.",
   "setup.addons.browse": "Browse add-ons",
+  "setup.addons.none": "Everything recommended is installed.",
+  "setup.addons.offline": "The add-on registry can't be reached. Try again, or continue and install add-ons later under Add-ons.",
+  "setup.addons.retry": "Try again",
+  "setup.addons.installing": "Installing…",
+  "setup.addons.failed": "{name} could not be installed: {error}",
   "rail.badge": "{count} new"
 }

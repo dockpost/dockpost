@@ -164,8 +164,15 @@
   "setup.accounts.added.one": "{count} Konto hinzugefügt.",
   "setup.accounts.added.other": "{count} Konten hinzugefügt.",
   "setup.accounts.more": "Weiteres Konto hinzufügen",
+  "setup.accounts.noProvider": "Es ist kein Add-on zum Anmelden installiert, deshalb lässt sich kein Konto hinzufügen. Geh zurück und installiere eines, oder füge es später unter Add-ons hinzu.",
+  "setup.accounts.noMailView": "Es ist keine Mail-Ansicht installiert: Deine Mails werden synchronisiert, aber zum Lesen brauchst du erst eine.",
   "setup.addons.title": "Add-ons",
-  "setup.addons.text": "Mail, Kalender und Aufgaben sind eingebaut. Add-ons aus dem Verzeichnis bringen weitere Ansichten und Anbieter.",
+  "setup.addons.text": "Add-ons bringen die Ansichten von Dockpost und die Dienste, bei denen du dich anmeldest. Die empfohlenen sind angehakt; nimm den Haken bei allem weg, was du nicht brauchst. Weitere findest du unter „Add-ons durchsuchen“.",
   "setup.addons.browse": "Add-ons durchsuchen",
+  "setup.addons.none": "Alles Empfohlene ist installiert.",
+  "setup.addons.offline": "Das Add-on-Verzeichnis ist nicht erreichbar. Versuch es noch einmal, oder mach weiter und installiere Add-ons später unter Add-ons.",
+  "setup.addons.retry": "Noch einmal versuchen",
+  "setup.addons.installing": "Wird installiert…",
+  "setup.addons.failed": "{name} konnte nicht installiert werden: {error}",
   "rail.badge": "{count} neu"
 }

@@ -30,3 +30,10 @@ export const viewLanguage = (languages: readonly string[]) => resolveLanguage(wa
 
 /** A language's own name, such as "Deutsch". */
 export const languageName = (tag: string) => new Intl.DisplayNames([tag], { type: "language" }).of(tag) ?? tag;
+
+/** A permission as the user reads it, or as it is when no string names it. */
+export function permissionText(p: string): string {
+  const key = `permission.${p}`;
+  const text = t(key);
+  return text === key ? p : text;
+}
