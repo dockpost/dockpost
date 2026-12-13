@@ -1,6 +1,106 @@
 {
   "addons": [
     {
+      "id": "dockpost.mail-classic",
+      "name": "Mail",
+      "description": "Folders, message list and reading pane: write, reply, keep drafts and archive with undo.",
+      "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
+      "source": "https://github.com/dockpost/dockpost/tree/main/addons/mail-classic",
+      "recommended": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/dockpost/releases/download/mail-classic-v0.1.0/dockpost.mail-classic-0.1.0.zip",
+          "sha256": "39871b8932242e2411d72c8a2b12ad3521b45e79af2d3323955237bb38fba664",
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false
+        }
+      ]
+    },
+    {
+      "id": "dockpost.calendar",
+      "name": "Calendar",
+      "description": "Day and week view of every account's calendars; create, edit and remove events.",
+      "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
+      "source": "https://github.com/dockpost/dockpost/tree/main/addons/calendar",
+      "recommended": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/dockpost/releases/download/calendar-v0.1.0/dockpost.calendar-0.1.0.zip",
+          "sha256": "72006562d90b888a9a153f51d05991da53dc717ce368a0bfdf35f5c1f9351e5b",
+          "permissions": [
+            "calendar:read",
+            "calendar:write"
+          ],
+          "network": [],
+          "verified": false
+        }
+      ]
+    },
+    {
+      "id": "dockpost.tasks",
+      "name": "Tasks",
+      "description": "Tasks due today and every list of every account; add, complete, star and edit tasks.",
+      "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
+      "source": "https://github.com/dockpost/dockpost/tree/main/addons/tasks",
+      "recommended": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/dockpost/releases/download/tasks-v0.1.0/dockpost.tasks-0.1.0.zip",
+          "sha256": "ba12ae0946dc325a3d2e814f43213beb05c6e4f492dcac93efe583df2a2eac36",
+          "permissions": [
+            "tasks:read",
+            "tasks:write"
+          ],
+          "network": [],
+          "verified": false
+        }
+      ]
+    },
+    {
+      "id": "dockpost.jmap",
+      "name": "JMAP",
+      "description": "Sign in to a JMAP server such as Stalwart: mail, calendars and tasks.",
+      "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
+      "source": "https://github.com/dockpost/dockpost/tree/main/crates/dockpost-jmap-provider",
+      "recommended": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/dockpost/releases/download/jmap-v0.1.0/dockpost.jmap-0.1.0.zip",
+          "sha256": "7d21fde7dc51d211cadfd7b79b07afcbaedd1143db7ce11b87f504a017282310",
+          "permissions": [],
+          "network": [],
+          "verified": false
+        }
+      ]
+    },
+    {
+      "id": "dockpost.graph",
+      "name": "Outlook.com",
+      "description": "Sign in to an Outlook.com account through Microsoft Graph: mail, calendars and To Do tasks.",
+      "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
+      "source": "https://github.com/dockpost/dockpost/tree/main/crates/dockpost-graph-provider",
+      "recommended": true,
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/dockpost/releases/download/graph-v0.1.0/dockpost.graph-0.1.0.zip",
+          "sha256": "cb76f7586b7f5fc1d92b31e7deaae8b307fd43ebfc686f60e29b7a2d9e05307f",
+          "permissions": [],
+          "network": [],
+          "verified": false
+        }
+      ]
+    },
+    {
       "id": "org.dockpost.today",
       "name": "Today",
       "description": "Today's events and the tasks due, on one page.",
