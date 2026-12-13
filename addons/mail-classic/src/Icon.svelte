@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { ICONS, type IconName } from "./icons";
+  import { GLYPHS, ICONS, type IconName } from "./icons";
 
-  let { name, size = 16 }: { name: IconName; size?: number } = $props();
+  let { name, size = 16 }: { name: IconName | keyof typeof GLYPHS; size?: number } = $props();
 </script>
 
 <svg
@@ -15,5 +15,5 @@
   stroke-linejoin="round"
   aria-hidden="true"
 >
-  <path d={ICONS[name]} />
+  <path d={name in ICONS ? ICONS[name as IconName] : GLYPHS[name as keyof typeof GLYPHS]} />
 </svg>
