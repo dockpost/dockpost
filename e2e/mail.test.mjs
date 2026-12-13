@@ -136,6 +136,8 @@ test("an account added through the dialog shows its Inbox", { skip }, async () =
   await driver.findElement(By.css("dialog form button.primary")).click();
   await driver.wait(until.elementLocated(By.css("dialog ul.accounts li")), 20_000);
   await driver.findElement(By.css('dialog button[aria-label="Close"]')).click();
+  // The seeded message is unread, so the Mail icon counts it.
+  await driver.wait(until.elementLocated(By.css('nav.rail button[aria-label="Mail"] .badge')), 30_000, "no unread badge");
 });
 
 test("the seeded message opens", { skip }, async () => {
@@ -270,5 +272,32 @@ test("opening a message while writing one keeps the new one as a draft and shows
     await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === SUBJECT);
     assert.equal((await driver.findElements(By.css("form.compose"))).length, 0, "the compose form stays");
     await driver.wait(until.elementLocated(By.xpath('//*[normalize-space(.)="Draft saved"]')), 10_000, "no draft toast");
+  });
+});
+
+test("a message being written moves into a window of its own and back", { skip }, async () => {
+  const main = await driver.getWindowHandle();
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+    await form.findElement(By.css("textarea")).sendKeys("Written in two windows");
+    await form.findElement(By.xpath('.//button[normalize-space(.)="New window"]')).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
+  });
+  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no compose window");
+  await driver.switchTo().window((await driver.getAllWindowHandles()).find((h) => h !== main));
+  try {
+    await driver.switchTo().frame(await driver.wait(until.elementLocated(By.css('iframe[title="Mail"]')), 10_000));
+    const text = await driver.wait(until.elementLocated(By.css("form.compose textarea")), 10_000);
+    assert.equal(await text.getProperty("value"), "Written in two windows");
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Back to main window"]')).click();
+  } finally {
+    await driver.switchTo().window(main);
+  }
+  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 1, 10_000, "the compose window stays open");
+  await inView("Mail", async () => {
+    const text = await driver.wait(until.elementLocated(By.css("form.compose textarea")), 10_000, "not back in the main window");
+    assert.equal(await text.getProperty("value"), "Written in two windows");
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Discard"]')).click();
   });
 });

@@ -97,5 +97,7 @@
   "message.window": "New window",
   "folders.expand": "Show the subfolders of {name}",
   "folders.collapse": "Hide the subfolders of {name}",
-  "folders.hiddenByParent": "Hidden with its parent folder"
+  "folders.hiddenByParent": "Hidden with its parent folder",
+  "compose.window": "New window",
+  "compose.dock": "Back to main window"
 }

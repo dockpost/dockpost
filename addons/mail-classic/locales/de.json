@@ -97,5 +97,7 @@
   "message.window": "Neues Fenster",
   "folders.expand": "Unterordner von {name} zeigen",
   "folders.collapse": "Unterordner von {name} ausblenden",
-  "folders.hiddenByParent": "Mit dem übergeordneten Ordner ausgeblendet"
+  "folders.hiddenByParent": "Mit dem übergeordneten Ordner ausgeblendet",
+  "compose.window": "Neues Fenster",
+  "compose.dock": "Zurück ins Hauptfenster"
 }

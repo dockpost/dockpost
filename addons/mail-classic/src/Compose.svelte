@@ -3,6 +3,7 @@
   import type { OutgoingMessage, Dockpost } from "@dockpost/sdk";
 
   import { formatRecipients, parseRecipients } from "./addresses";
+  import type { ComposeWindow } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
 
   let {
@@ -11,12 +12,15 @@
     draft = $bindable(),
     message,
     onclose,
+    move,
   }: {
     dockpost: Dockpost;
     account: string;
     draft?: string;
     message: OutgoingMessage;
     onclose: (result: { sent?: boolean; queued?: boolean; discarded?: boolean }) => void;
+    /** Moves the message to another window, after saving it: a label, and where it goes. */
+    move?: { label: string; to: (state: ComposeWindow) => Promise<void> };
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -97,6 +101,19 @@
     }
   }
 
+  async function moveAway() {
+    if (!move) return;
+    busy = true;
+    try {
+      await save();
+      await move.to({ kind: "compose", account, draft, message: current().message });
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function discard() {
     clearTimeout(timer);
     try {
@@ -137,6 +154,7 @@
     <Button variant="primary" type="submit" disabled={busy}>{t("compose.send")}</Button>
     <span class="muted">{t("compose.hint")}</span>
     <span class="status muted" role="status">{status}</span>
+    {#if move}<Button variant="quiet" type="button" disabled={busy} onclick={moveAway}>{move.label}</Button>{/if}
     <Button variant="quiet" type="button" onclick={close}>{t("compose.close")}</Button>
     <Button variant="quiet" type="button" onclick={discard}>{t("compose.discard")}</Button>
   </footer>
