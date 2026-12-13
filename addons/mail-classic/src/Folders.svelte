@@ -57,8 +57,18 @@
     closeMenu(true);
   }
 
-  /** Folders slide in and out as editing shows and hides them, unless motion is reduced. */
-  const motion = { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160 };
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** Set for a moment when editing starts or ends: only then do folders slide in and out, not as they load. */
+  let switching = $state(false);
+  let switchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function toggleEditing(account: string) {
+    editing = editing === account ? null : account;
+    picking = null;
+    switching = true;
+    clearTimeout(switchTimer);
+    switchTimer = setTimeout(() => (switching = false), 400);
+  }
 
   $effect(() => {
     for (const { id } of accounts) {
@@ -127,7 +137,7 @@
         aria-pressed={isEditing}
         aria-label={t(isEditing ? "folders.done" : "folders.edit")}
         title={t(isEditing ? "folders.done" : "folders.edit")}
-        onclick={() => ((editing = isEditing ? null : account.id), (picking = null))}
+        onclick={() => toggleEditing(account.id)}
       >
         <Icon name={isEditing ? "check" : "pencil"} />
       </button>
@@ -140,7 +150,7 @@
           class:editing={isEditing}
           class:hidden={isEditing && hidden}
           draggable={isEditing ? "true" : undefined}
-          transition:slide={motion}
+          transition:slide={{ duration: switching && !reduced ? 160 : 0 }}
           ondragstart={(e) => {
             if (!isEditing) return;
             dragging = folder.id;
@@ -245,7 +255,7 @@
   >
     <button role="menuitem" onclick={() => pick(() => onopen(account, folder.id))}>{t("folders.open")}</button>
     <button role="menuitem" disabled={!folder.unread} onclick={() => pick(() => onmarkread(account, folder.id))}>{t("folders.markRead")}</button>
-    <button role="menuitem" onclick={() => pick(() => (editing = account))}>{t("folders.editAll")}</button>
+    <button role="menuitem" onclick={() => pick(() => toggleEditing(account))}>{t("folders.editAll")}</button>
   </div>
 {/if}
 
