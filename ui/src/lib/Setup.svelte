@@ -1,14 +1,23 @@
 <script lang="ts">
-  import { listAccounts } from "./core";
-  import { t } from "./i18n.svelte";
+  import { untrack } from "svelte";
+
+  import { errorMessage, inspectAddon, installAddon, listAccounts, listAddons, registryDownload, registryIndex } from "./core";
+  import { permissionText, t } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
   import Preferences from "./Preferences.svelte";
-  import { shell } from "./shell.svelte";
-  import { finishSetup, STEPS } from "./setup";
+  import { notify, shell } from "./shell.svelte";
+  import { finishSetup, missing, type Offer, offers, STEPS } from "./setup";
   import { setUpdatesEnabled, updatesEnabled } from "./updates";
 
   let dialog: HTMLDialogElement | undefined = $state();
   let accounts = $state(0);
+  /** The recommended add-ons not installed yet; null while the registry is asked. */
+  let offered: Offer[] | null = $state(null);
+  let offlineError: string | null = $state(null);
+  /** Whether each offered add-on is checked, by ID. */
+  let chosen: Record<string, boolean> = $state({});
+  let installing = $state(false);
+  let lacking = $state({ provider: false, mailView: false });
 
   // The setup steps aside while a step's sheet is open, and comes back after it.
   $effect(() => {
@@ -25,6 +34,54 @@
 
   const step = $derived(STEPS[shell.setup ?? 0]!);
   const last = $derived(shell.setup === STEPS.length - 1);
+
+  // Each step reads what it shows when it comes up, also after a sheet it opened.
+  $effect(() => {
+    if (shell.setup === null || shell.sheet !== null) return;
+    if (step === "addons") untrack(() => void loadOffers());
+    if (step === "accounts") {
+      listAddons().then(
+        (list) => (lacking = missing(list)),
+        () => {},
+      );
+    }
+  });
+
+  async function loadOffers() {
+    offlineError = null;
+    try {
+      const [index, installed] = await Promise.all([registryIndex(), listAddons()]);
+      offered = offers(index, installed);
+      // A choice made before Browse add-ons is kept; a new offer starts checked.
+      chosen = Object.fromEntries(offered.map((o) => [o.listing.id, chosen[o.listing.id] ?? true]));
+    } catch (e) {
+      offered = null;
+      offlineError = errorMessage(e);
+    }
+  }
+
+  /** Installs the checked add-ons; the list they were offered in was the consent. */
+  async function installChosen() {
+    installing = true;
+    let changed = false;
+    for (const { listing, release } of offered?.filter((o) => chosen[o.listing.id]) ?? []) {
+      try {
+        const bytes = await registryDownload(listing.id, release.version);
+        await inspectAddon(bytes);
+        await installAddon(bytes);
+        changed = true;
+      } catch (e) {
+        notify(t("setup.addons.failed", { name: listing.name, error: errorMessage(e) }));
+      }
+    }
+    if (changed) shell.addonsChanged++;
+    installing = false;
+  }
+
+  async function next() {
+    if (step === "addons") await installChosen();
+    if (shell.setup !== null) shell.setup++;
+  }
 
   function finish() {
     finishSetup(localStorage);
@@ -54,20 +111,46 @@
       {t("settings.updates")}
     </label>
   {:else if step === "accounts"}
+    {#if lacking.provider}<p class="note" role="status">{t("setup.accounts.noProvider")}</p>{/if}
+    {#if lacking.mailView}<p class="note" role="status">{t("setup.accounts.noMailView")}</p>{/if}
     {#if accounts}<p class="muted" role="status">{t("setup.accounts.added", { count: accounts })}</p>{/if}
     <button class="secondary" onclick={() => (shell.sheet = "accounts")}>{t(accounts ? "setup.accounts.more" : "accounts.add")}</button>
   {:else if step === "addons"}
-    <button class="secondary" onclick={() => (shell.sheet = "addons")}>{t("setup.addons.browse")}</button>
+    {#if offlineError}
+      <p class="note" role="alert" title={offlineError}>{t("setup.addons.offline")}</p>
+      <button class="secondary" onclick={loadOffers}>{t("setup.addons.retry")}</button>
+    {:else if !offered}
+      <p class="muted" role="status">{t("registry.loading")}</p>
+    {:else if offered.length}
+      <ul class="offers">
+        {#each offered as { listing, release } (listing.id)}
+          {@const can = [...release.permissions.map(permissionText), ...release.network.map((host) => t("addons.network", { host }))]}
+          <li>
+            <label class="check">
+              <input type="checkbox" bind:checked={chosen[listing.id]} disabled={installing} />
+              <span>
+                <strong>{listing.name}</strong>
+                <span class="muted">{listing.description}</span>
+                {#if can.length}<span class="muted can">{can.join(" · ")}</span>{/if}
+              </span>
+            </label>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="muted" role="status">{t("setup.addons.none")}</p>
+    {/if}
+    <button class="secondary" disabled={installing} onclick={() => (shell.sheet = "addons")}>{t("setup.addons.browse")}</button>
   {/if}
 
   <footer>
     <button class="ghost skip" onclick={finish}>{t("setup.skip")}</button>
     <span>
-      {#if shell.setup}<button class="ghost" onclick={() => shell.setup !== null && shell.setup--}>{t("accounts.back")}</button>{/if}
+      {#if shell.setup}<button class="ghost" disabled={installing} onclick={() => shell.setup !== null && shell.setup--}>{t("accounts.back")}</button>{/if}
       {#if last}
         <button class="primary" onclick={finish}>{t("setup.finish")}</button>
       {:else}
-        <button class="primary next" onclick={() => shell.setup !== null && shell.setup++}>{t("accounts.continue")}</button>
+        <button class="primary next" disabled={installing} onclick={next}>{t(installing ? "setup.addons.installing" : "accounts.continue")}</button>
       {/if}
     </span>
   </footer>
@@ -108,6 +191,32 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .offers {
+    list-style: none;
+    margin: 0 0 14px;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+  }
+  .offers .check {
+    align-items: flex-start;
+  }
+  .offers .check > span {
+    display: grid;
+    gap: 2px;
+  }
+  .offers input {
+    margin-top: 3px;
+  }
+  .can {
+    font-size: 12px;
+  }
+  .note {
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--hover);
   }
   footer {
     display: flex;

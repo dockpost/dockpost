@@ -56,6 +56,10 @@ export function isNewer(a: string, b: string): boolean {
   return false;
 }
 
+/** A registry listing's newest version. */
+export const latestRelease = <R extends { version: string }>(listing: { versions: R[] }): R =>
+  listing.versions.reduce((a, b) => (isNewer(b.version, a.version) ? b : a));
+
 /** The most data one invocation carries, as JSON. */
 const MAX_ACTION_DATA = 64 * 1024;
 

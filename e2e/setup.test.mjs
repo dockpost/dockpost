@@ -1,4 +1,5 @@
-// The first-run setup: its steps, stepping aside for the accounts sheet, and not coming back once finished.
+// The first-run setup: its steps, the add-ons step without a registry, stepping aside for
+// the accounts sheet, and not coming back once finished.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
@@ -8,6 +9,8 @@ let app;
 let driver;
 
 before(async () => {
+  // Nothing listens here: the registry is unreachable, as on a first start offline.
+  process.env.DOCKPOST_REGISTRY = "http://127.0.0.1:9/index.json";
   app = await launch({ setup: true });
   driver = app.driver;
 });
@@ -27,6 +30,12 @@ test("a first start walks through the setup, and the accounts step returns to it
   await next();
   assert.equal(await title(), "Updates");
   await next();
+  assert.equal(await title(), "Add-ons");
+  const setupText = async () => (await driver.findElement(By.css("dialog.setup[open]"))).getText();
+  await driver.wait(async () => (await setupText()).includes("can't be reached"), 10_000, "no offline note");
+  await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Try again"]')).click();
+  await driver.wait(async () => (await setupText()).includes("can't be reached"), 10_000, "the retry hid the note");
+  await next();
   assert.equal(await title(), "Your accounts");
 
   await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Add an account"]')).click();
@@ -39,8 +48,6 @@ test("a first start walks through the setup, and the accounts step returns to it
   await open("dialog.setup");
   assert.equal(await title(), "Your accounts");
 
-  await next();
-  assert.equal(await title(), "Add-ons");
   await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Start using Dockpost"]')).click();
   await driver.wait(async () => !(await driver.findElements(By.css("dialog.setup[open]"))).length, 5_000);
   assert.equal(await driver.executeScript('return localStorage.getItem("dockpost.setup")'), "done");

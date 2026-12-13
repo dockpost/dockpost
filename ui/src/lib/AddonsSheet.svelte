@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isNewer, needsConsent } from "./addons";
+  import { isNewer, latestRelease, needsConsent } from "./addons";
   import {
     type AddonSummary,
     errorMessage,
@@ -14,7 +14,7 @@
     uninstallAddon,
   } from "./core";
   import { lightDismiss } from "./dismiss";
-  import { t } from "./i18n.svelte";
+  import { permissionText, t } from "./i18n.svelte";
   import { notify, shell } from "./shell.svelte";
 
   let dialog: HTMLDialogElement | undefined = $state();
@@ -67,8 +67,6 @@
   }
 
   const installedVersion = (id: string) => addons.find((a) => a.id === id)?.version;
-  const latest = (listing: RegistryIndex["addons"][number]) =>
-    listing.versions.reduce((a, b) => (isNewer(b.version, a.version) ? b : a));
 
   async function install(bytes: Uint8Array, summary: AddonSummary) {
     busy = true;
@@ -108,17 +106,12 @@
     openLink(url).catch((e) => (error = errorMessage(e)));
   }
 
-  const permission = (p: string) => {
-    const key = `permission.${p}`;
-    const text = t(key);
-    return text === key ? p : text;
-  };
 </script>
 
 {#snippet action(id: string)}
   {@const addon = addons.find((a) => a.id === id)}
   {@const listing = listingOf(id)}
-  {@const release = listing && latest(listing)}
+  {@const release = listing && latestRelease(listing)}
   {#if !addon && listing && release}
     <button class="ghost action" disabled={busy} onclick={() => offer(() => registryDownload(id, release.version))}>{t("addons.install")}</button>
   {:else if addon && listing && release && isNewer(release.version, addon.version)}
@@ -154,7 +147,7 @@
       <p>{t("addons.asks")}</p>
       <ul>
         {#each s.permissions as p (p)}
-          <li>{permission(p)}{#if s.installed && s.newPermissions.includes(p)} <em>{t("addons.new")}</em>{/if}</li>
+          <li>{permissionText(p)}{#if s.installed && s.newPermissions.includes(p)} <em>{t("addons.new")}</em>{/if}</li>
         {/each}
         {#each s.network as host (host)}
           <li>{t("addons.network", { host })}{#if s.installed && s.newNetwork.includes(host)} <em>{t("addons.new")}</em>{/if}</li>
@@ -175,7 +168,7 @@
   {#if details}
     {@const addon = addons.find((a) => a.id === details)}
     {@const listing = listingOf(details)}
-    {@const release = listing && latest(listing)}
+    {@const release = listing && latestRelease(listing)}
     {@const permissions = addon?.permissions ?? release?.permissions ?? []}
     {@const network = addon?.network ?? release?.network ?? []}
     {@const key = addon?.key ?? (listing ? `${listing.key.slice(0, 6)}…${listing.key.slice(-6)}` : null)}
@@ -195,7 +188,7 @@
       {#if listing?.description}<p>{listing.description}</p>{/if}
       <h4>{t("addons.can")}</h4>
       <ul class="can">
-        {#each permissions as p (p)}<li>{permission(p)}</li>{/each}
+        {#each permissions as p (p)}<li>{permissionText(p)}</li>{/each}
         {#each network as host (host)}<li>{t("addons.network", { host })}</li>{/each}
         {#if addon?.signsIn}<li>{t("addons.signsIn")}</li>{/if}
         {#each addon?.actions ?? [] as action (action)}<li>{t("addons.action", { action })}</li>{/each}
@@ -236,7 +229,7 @@
     {:else}
       <ul class="addons registry">
         {#each registry.addons.filter((l) => l.versions.length) as listing (listing.id)}
-          {@const release = latest(listing)}
+          {@const release = latestRelease(listing)}
           {@const installed = installedVersion(listing.id)}
           <li>
             <button class="open" onclick={() => (details = listing.id)}>
