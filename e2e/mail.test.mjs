@@ -280,7 +280,7 @@ test("a message being written moves into a window of its own and back", { skip }
   await inView("Mail", async () => {
     await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
-    await form.findElement(By.css("textarea")).sendKeys("Written in two windows");
+    await form.findElement(By.css("textarea")).sendKeys("written in two windows");
     await form.findElement(By.xpath('.//button[normalize-space(.)="New window"]')).click();
     await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
   });
@@ -289,7 +289,7 @@ test("a message being written moves into a window of its own and back", { skip }
   try {
     await driver.switchTo().frame(await driver.wait(until.elementLocated(By.css('iframe[title="Mail"]')), 10_000));
     const text = await driver.wait(until.elementLocated(By.css("form.compose textarea")), 10_000);
-    assert.equal(await text.getProperty("value"), "Written in two windows");
+    assert.equal(await text.getProperty("value"), "written in two windows");
     await driver.findElement(By.xpath('//form//button[normalize-space(.)="Back to main window"]')).click();
   } finally {
     await driver.switchTo().window(main);
@@ -297,7 +297,7 @@ test("a message being written moves into a window of its own and back", { skip }
   await driver.wait(async () => (await driver.getAllWindowHandles()).length === 1, 10_000, "the compose window stays open");
   await inView("Mail", async () => {
     const text = await driver.wait(until.elementLocated(By.css("form.compose textarea")), 10_000, "not back in the main window");
-    assert.equal(await text.getProperty("value"), "Written in two windows");
+    assert.equal(await text.getProperty("value"), "written in two windows");
     await driver.findElement(By.xpath('//form//button[normalize-space(.)="Discard"]')).click();
   });
 });
