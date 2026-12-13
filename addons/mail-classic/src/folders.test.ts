@@ -46,13 +46,22 @@ describe("folder arrangement", () => {
   ];
   const placed = (list: ReturnType<typeof tree>) => list.map((p) => `${p.depth}:${p.folder.id}`);
 
+  const open = { ...NO_SETTINGS, expanded: ["inbox", "receipts"] };
+
   it("nests subfolders under their parent", () => {
-    expect(placed(tree(nested, NO_SETTINGS))).toEqual(["0:inbox", "1:receipts", "2:2026", "0:work", "0:lost"]);
+    expect(placed(tree(nested, open))).toEqual(["0:inbox", "1:receipts", "2:2026", "0:work", "0:lost"]);
+  });
+
+  it("starts collapsed, but always shows the open folder", () => {
+    expect(placed(tree(nested, NO_SETTINGS))).toEqual(["0:inbox", "0:work", "0:lost"]);
+    expect(placed(tree(nested, NO_SETTINGS, false, "2026"))).toEqual(["0:inbox", "1:receipts", "2:2026", "0:work", "0:lost"]);
+    const [inbox] = tree(nested, NO_SETTINGS);
+    expect([inbox!.parent, inbox!.expanded]).toEqual([true, false]);
   });
 
   it("hides a hidden folder's subfolders with it, unless editing", () => {
     const settings = { ...NO_SETTINGS, hidden: ["receipts"] };
-    expect(placed(tree(nested, settings))).toEqual(["0:inbox", "0:work", "0:lost"]);
+    expect(placed(tree(nested, { ...settings, expanded: ["inbox"] }))).toEqual(["0:inbox", "0:work", "0:lost"]);
     expect(tree(nested, settings, true)).toHaveLength(5);
   });
 
