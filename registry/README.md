@@ -63,6 +63,9 @@ jq '.addons |= map(select(.id | startswith("dockpost.") | not))' v2/index.json >
 
 ## For maintainers
 
+- **Recommended:** `"recommended": true` on a listing makes the first-run setup offer
+  it, checked. Only Dockpost's own add-ons may carry it; changing it needs no app
+  release.
 - **Verified:** set `"verified": true` on a version after reading its code.
   It is the only field of a published version that may change.
 - **A lost key:** the author makes a new one and opens a pull request that

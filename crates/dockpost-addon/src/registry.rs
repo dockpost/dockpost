@@ -30,6 +30,9 @@ pub struct Listing {
     /// Where its source code lives.
     pub source: String,
     pub versions: Vec<Release>,
+    /// The first-run setup offers it, checked; only Dockpost's own add-ons may be.
+    #[serde(default)]
+    pub recommended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,6 +213,11 @@ impl Listing {
                 "{id} is reserved for Dockpost's own add-ons"
             )));
         }
+        if self.recommended && !id.starts_with(RESERVED) {
+            return Err(invalid(format!(
+                "{id} cannot be recommended: only Dockpost's own add-ons are"
+            )));
+        }
         PublicKey::from_base64(&self.key).map_err(|_| invalid(format!("{id} has no valid key")))?;
         let mut versions = HashSet::new();
         for release in &self.versions {
@@ -314,6 +322,10 @@ mod tests {
         assert!(Index::parse(&reserved).is_err());
         let own = index(PROJECT_KEY, &sha, "[]").replace("org.example.notes", "dockpost.notes");
         assert!(Index::parse(&own).is_ok());
+        let recommended =
+            |json: &str| json.replacen(r#""versions""#, r#""recommended": true, "versions""#, 1);
+        assert!(Index::parse(&recommended(&own)).unwrap().addons[0].recommended);
+        assert!(Index::parse(&recommended(&index(&pk, &sha, "[]"))).is_err());
     }
 
     #[test]
