@@ -3,6 +3,7 @@
 mod addons;
 mod messages;
 mod updates;
+mod windows;
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -22,11 +23,11 @@ use tauri_plugin_opener::OpenerExt;
 
 type AppCore = Core<ReqwestTransport>;
 
-/// One background sync per account, and the window's channel for their news.
+/// One background sync per account, and each window's channel for their news.
 #[derive(Default)]
 struct Watchers {
     tasks: Mutex<HashMap<AccountId, JoinHandle<()>>>,
-    channel: Mutex<Option<Channel<SyncEvent>>>,
+    channels: windows::Listeners<SyncEvent>,
 }
 
 impl Watchers {
@@ -41,10 +42,7 @@ impl Watchers {
     }
 
     fn notify(&self, event: SyncEvent) {
-        let channel = self.channel.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(channel) = channel.as_ref() {
-            let _ = channel.send(event);
-        }
+        self.channels.send_all(&event);
     }
 }
 
@@ -401,8 +399,12 @@ fn list_addons(addons: State<'_, addons::Addons>) -> Vec<addons::InstalledAddon>
 }
 
 #[tauri::command]
-fn link_events(links: State<'_, messages::Links>, channel: Channel<render::Link>) {
-    links.listen(channel);
+fn link_events(
+    window: tauri::Window,
+    links: State<'_, messages::Links>,
+    channel: Channel<render::Link>,
+) {
+    links.listen(window.label(), channel);
 }
 
 /// Opens a link from a message, after the user confirmed its target in the shell.
@@ -432,11 +434,36 @@ fn search(core: State<'_, AppCore>, query: String) -> Result<SearchResults, Erro
 }
 
 #[tauri::command]
-fn sync_events(watchers: State<'_, Watchers>, channel: Channel<SyncEvent>) {
-    *watchers
-        .channel
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(channel);
+fn sync_events(window: tauri::Window, watchers: State<'_, Watchers>, channel: Channel<SyncEvent>) {
+    watchers.channels.listen(window.label(), channel);
+}
+
+/// Opens a window that shows only `view`; the shell passes the view that asked.
+#[tauri::command]
+fn open_view_window(
+    app: AppHandle,
+    addons: State<'_, addons::Addons>,
+    view: String,
+    title: String,
+    data: serde_json::Value,
+) -> Result<(), ErrorInfo> {
+    if addons.manifest(&view).is_none() {
+        return Err(ErrorInfo::new(
+            "unknown-addon",
+            format!("there is no add-on {view}"),
+            &[("addon", &view)],
+        ));
+    }
+    windows::open(&app, view, &title, data)
+}
+
+/// The view this window shows and its data, or nothing in the main window.
+#[tauri::command]
+fn window_view(
+    window: tauri::Window,
+    views: State<'_, windows::ViewWindows>,
+) -> Option<windows::Assignment> {
+    views.assignment(window.label())
 }
 
 fn use_os_keychain() -> Result<(), keyring_core::Error> {
@@ -475,6 +502,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(addons);
     app.manage(Registry::default());
     app.manage(updates::Pending::default());
+    app.manage(windows::ViewWindows::default());
     for account in &accounts {
         watch_account(app.handle(), account);
     }
@@ -490,9 +518,17 @@ fn main() {
         })
         .register_uri_scheme_protocol(render::MESSAGE_SCHEME, |ctx, request| {
             let app = ctx.app_handle();
-            messages::serve(&app.state(), &app.state(), request)
+            messages::serve(&app.state(), &app.state(), ctx.webview_label(), request)
         })
         .setup(setup)
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                let app = window.app_handle();
+                app.state::<Watchers>().channels.forget(window.label());
+                app.state::<messages::Links>().forget(window.label());
+                app.state::<windows::ViewWindows>().forget(window.label());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             core_info,
             list_accounts,
@@ -515,6 +551,8 @@ fn main() {
             measure_log,
             link_events,
             open_link,
+            open_view_window,
+            window_view,
             search,
             updates::update_check,
             updates::update_install

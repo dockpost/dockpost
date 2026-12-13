@@ -35,6 +35,11 @@ except on text fields and selected text. To offer a menu of your own, handle
 `dockpost.language: string`. The language to show, one of the manifest's `languages`.
 A `language` event says when it changes.
 
+### window
+
+`dockpost.window: unknown`. In a window the view opened with `shell.openWindow()`, the
+data it passed; `null` in the main window.
+
 ## mail
 
 Mail of every account that offers it. Each call needs the permission shown.
@@ -182,6 +187,14 @@ and 1 MiB in all.
 palette: `{ id, title, shortcut? }`, at most 50. A run arrives as a `command` event;
 `shortcut` is only shown.
 
+### shell.openWindow()
+
+`(title: string, data: unknown): Promise<void>`. Opens a window of its own that shows
+this view, titled `title`. The view loads there as usual and finds `data` in
+`dockpost.window`, so it can show only what the window is for, such as one message.
+`data` is JSON of at most 16 KiB; pass a reference and load the rest. A view can open
+windows only of itself, and at most 20 are open at once.
+
 ## actions
 
 What other views offer to do with data. See
@@ -262,5 +275,5 @@ an action makes from an email.
 
 ### client()
 
-`client(port, root?, language?): Dockpost`. A client over an already connected
+`client(port, root?, language?, window?): Dockpost`. A client over an already connected
 `MessagePort`, for tests. Views use `connect()`.

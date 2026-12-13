@@ -2,11 +2,12 @@
   import { PROTOCOL, type ConnectMessage, isReady } from "@dockpost/sdk/protocol";
 
   import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
-  import { addonCall, measureLog, onSyncEvents } from "./core";
+  import { addonCall, measureLog, onSyncEvents, openViewWindow } from "./core";
   import { t, viewLanguage, wanted } from "./i18n.svelte";
   import { connected, deliver, registerCommand, shell, unregisterCommands } from "./shell.svelte";
 
-  let { view }: { view: AddonView } = $props();
+  /** `window` is the data a view window was opened with; the main window has none. */
+  let { view, window: windowData }: { view: AddonView; window?: unknown } = $props();
 
   let frame: HTMLIFrameElement | undefined = $state();
   let stopped = $state(false);
@@ -35,7 +36,7 @@
     measure?.(`connect ${view.id} load=${(loaded - created).toFixed(1)} ready=${(performance.now() - created).toFixed(1)}`);
     const { port1, port2 } = new MessageChannel();
     sentLanguage = viewLanguage(view.languages);
-    const connect: ConnectMessage = { type: "dockpost:connect", protocol: PROTOCOL, language: sentLanguage };
+    const connect: ConnectMessage = { type: "dockpost:connect", protocol: PROTOCOL, language: sentLanguage, window: windowData };
     // The sandboxed view has an opaque origin, so "*" is the only target that reaches it.
     frame.contentWindow.postMessage(connect, "*", [port2]);
     const prefix = `${view.id}:`;
@@ -55,6 +56,12 @@
           };
           registerCommand({ id: prefix + id, title, shortcut, run });
         }
+        return null;
+      }
+      // The window shows the view that asks, never another.
+      if (method === "shell.openWindow") {
+        const { title, data } = (params ?? {}) as { title?: unknown; data?: unknown };
+        await openViewWindow(view.id, typeof title === "string" ? title : view.title, data ?? null);
         return null;
       }
       if (method === "actions.list") {

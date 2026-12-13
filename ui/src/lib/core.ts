@@ -183,5 +183,16 @@ export function onLinkClicked(listener: (link: ClickedLink) => void): Promise<vo
 
 export const openLink = (url: string) => invoke<void>("open_link", { url });
 
+/** What a window of its own shows: one view, and the data that view opened it with. */
+export interface WindowAssignment {
+  view: string;
+  data: unknown;
+}
+
+/** This window's view, or null in the main window. */
+export const windowView = () => invoke<WindowAssignment | null>("window_view");
+
+export const openViewWindow = (view: string, title: string, data: unknown) =>
+  invoke<void>("open_view_window", { view, title, data });
 /** The emails, events and tasks in the cache that contain every word of `query`. */
 export const search = (query: string) => invoke<SearchResults>("search", { query });

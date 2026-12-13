@@ -299,7 +299,12 @@ shell sends the design tokens on connect and on every theme change. Calls
 named `shell.*` stay in the shell. `shell.commands` puts up to 50 plain-text
 entries in the command palette, and running one sends the view a `command`
 event. `shell.palette` opens the palette. The SDK sends it on Ctrl/Cmd K,
-because key presses inside a view's frame never reach the shell. The top bar's
+because key presses inside a view's frame never reach the shell. `shell.openWindow`
+opens a window of its own that runs the shell with only the calling view, which
+gets the call's data on connect. The shell names the view, so a view can open
+only itself; such windows get a narrower capability than the main window (no
+accounts, add-ons or updates). Sync and link-click channels are kept per window,
+and a link clicked in a message goes to the window it was clicked in. The top bar's
 search also asks the core, which looks through the cache of every account that
 uses the kind (subject, preview and addresses of emails; title, place and notes
 of events; title and notes of tasks). Picking a result shows the view that

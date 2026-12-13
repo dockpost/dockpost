@@ -29,6 +29,8 @@
     "allow-measure-log",
     "allow-update-check",
     "allow-update-install",
+    "allow-open-view-window",
+    "allow-window-view",
     "allow-search"
   ]
 }

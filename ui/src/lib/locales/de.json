@@ -139,6 +139,7 @@
   "accounts.stepAddress": "Gib die Adresse ein. Dockpost sucht den Server dazu.",
   "accounts.stepSignIn": "Melde dich an. Dockpost behält nur ein Token oder das App-Passwort, im Schlüsselbund deines Systems.",
   "accounts.back": "Zurück",
+  "window.gone": "Das Add-on, das dieses Fenster zeigte, ist nicht mehr installiert.",
   "search.commands": "Befehle",
   "search.mail": "Mail",
   "search.calendar": "Kalender",
