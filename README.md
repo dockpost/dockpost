@@ -170,6 +170,18 @@ git tag sdk-v1.0.0
 git push origin sdk-v1.0.0
 ```
 
+The Rust libraries `dockpost-model` and `dockpost-jmap`, which providers outside this
+repository build on, are published to crates.io by `.github/workflows/crates.yml` from a
+tag `crates-v` plus their version. Both carry the same version, set in their own
+`Cargo.toml`, not the workspace's ([docs/addons/versioning.md](docs/addons/versioning.md)).
+crates.io trusts this workflow as their publisher (trusted publishing), so no token is
+stored. Every other crate here is `publish = false`.
+
+```sh
+git tag crates-v0.1.0
+git push origin crates-v0.1.0
+```
+
 Dockpost's own add-ons are released one at a time through the registry
 ([ADR 10](docs/decisions/0010-every-add-on-installs-from-the-registry.md)), by
 `.github/workflows/addon-release.yml` from a tag of the add-on's name, `v` and the version in

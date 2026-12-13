@@ -1,0 +1,53 @@
+name: crates.io
+
+# A crates-v* tag publishes dockpost-model and dockpost-jmap; see the README's Releasing section.
+on:
+  push:
+    tags: ["crates-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish crates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check that the tag matches both versions
+        run: |
+          for c in dockpost-model dockpost-jmap; do
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' "crates/$c/Cargo.toml" | head -n 1)
+            test "$GITHUB_REF_NAME" = "crates-v$version" || { echo "::error::tag $GITHUB_REF_NAME, $c $version"; exit 1; }
+          done
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: Test
+        run: cargo test --locked -p dockpost-model -p dockpost-jmap
+
+      # crates.io trusts this workflow as the crates' publisher (trusted publishing).
+      - name: Get a crates.io token
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      # A version already on crates.io is skipped, so a run that failed halfway can run again.
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          for c in dockpost-model dockpost-jmap; do
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' "crates/$c/Cargo.toml" | head -n 1)
+            if curl -fsS -A "dockpost-release (github.com/dockpost/dockpost)" "https://crates.io/api/v1/crates/$c/$version" >/dev/null 2>&1; then
+              echo "$c $version is already published"
+            else
+              cargo publish --locked -p "$c"
+            fi
+          done
