@@ -3,7 +3,7 @@
   "noSender": "(kein Absender)",
   "noAccounts": "Noch keine Konten.",
   "folders": "Ordner",
-  "folders.edit": "Bearbeiten",
+  "folders.edit": "Ordner bearbeiten",
   "folders.done": "Fertig",
   "folders.changeIcon": "Symbol von {name} ändern",
   "folders.up": "{name} nach oben",
@@ -96,5 +96,6 @@
   "command.window": "Nachricht in neuem Fenster öffnen",
   "message.window": "Neues Fenster",
   "folders.expand": "Unterordner von {name} zeigen",
-  "folders.collapse": "Unterordner von {name} ausblenden"
+  "folders.collapse": "Unterordner von {name} ausblenden",
+  "folders.hiddenByParent": "Mit dem übergeordneten Ordner ausgeblendet"
 }

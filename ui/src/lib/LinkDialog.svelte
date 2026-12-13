@@ -1,5 +1,6 @@
 <script lang="ts">
   import { type ClickedLink, errorMessage, onLinkClicked, openLink } from "./core";
+  import { lightDismiss } from "./dismiss";
   import { t } from "./i18n.svelte";
   import { notify } from "./shell.svelte";
 
@@ -25,7 +26,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={() => (link = null)} aria-labelledby="link-title">
+<dialog use:lightDismiss bind:this={dialog} onclose={() => (link = null)} aria-labelledby="link-title">
   <h2 id="link-title">{t("link.title")}</h2>
   {#if link}
     <p class="target">{link.url}</p>

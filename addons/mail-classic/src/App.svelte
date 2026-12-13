@@ -37,6 +37,7 @@
   let outbox: QueuedMessage[] = $state([]);
   let offered: Action[] = $state([]);
   let composing: { account: string; draft?: string; message: OutgoingMessage } | null = $state(null);
+  let composer: Compose | undefined = $state();
   let toast: { text: string; undo?: () => Promise<void> } | null = $state(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -69,6 +70,8 @@
   const refOf = (email: Email): EmailRef | null => (open ? { account: open.account, email: email.id } : null);
 
   async function read(email: Email | null) {
+    // Another message closes the one being written; it is kept as a draft first.
+    if (email && composing && !(await composer?.close())) return;
     reading = email;
     message = null;
     const ref = email && refOf(email);
@@ -290,8 +293,7 @@
     const offShow = dockpost.on("show", async (data) => {
       if (data.kind !== "email") return;
       const mailbox = data.email.mailboxes[0];
-      if (!mailbox) return;
-      composing = null;
+      if (!mailbox || (composing && !(await composer?.close()))) return;
       focus = false;
       await openFolder(data.account, mailbox);
       await read(emails.find((e) => e.id === data.email.id) ?? data.email);
@@ -376,7 +378,7 @@
   <article aria-label={t("message")}>
     {#if composing}
       {#key composing}
-        <Compose {dockpost} account={composing.account} draft={composing.draft} message={composing.message} onclose={composed} />
+        <Compose bind:this={composer} {dockpost} account={composing.account} draft={composing.draft} message={composing.message} onclose={composed} />
       {/key}
     {:else if reading}
       <header>
@@ -526,17 +528,17 @@
     font-size: 12px;
   }
   header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
+    display: grid;
+    gap: 8px;
     padding: 16px 20px 8px;
     border-bottom: 1px solid var(--line);
   }
+  /* A row of their own, so a narrow reader keeps the subject readable. */
   .tools {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
-    flex: none;
+    margin-left: -8px;
   }
   .focus :global(nav),
   .focus .list {

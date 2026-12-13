@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
 
   import { errorMessage, updateCheck } from "./core";
+  import { lightDismiss } from "./dismiss";
   import { t } from "./i18n.svelte";
   import Preferences from "./Preferences.svelte";
   import { shell } from "./shell.svelte";
@@ -38,7 +39,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={() => (shell.sheet = null)} aria-labelledby="settings-title">
+<dialog use:lightDismiss bind:this={dialog} onclose={() => (shell.sheet = null)} aria-labelledby="settings-title">
   <header>
     <h2 id="settings-title">{t("settings.title")}</h2>
     <button class="ghost" onclick={() => dialog?.close()} aria-label={t("close")}>✕</button>

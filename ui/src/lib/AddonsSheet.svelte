@@ -13,6 +13,7 @@
     type RegistryIndex,
     uninstallAddon,
   } from "./core";
+  import { lightDismiss } from "./dismiss";
   import { t } from "./i18n.svelte";
   import { notify, shell } from "./shell.svelte";
 
@@ -133,7 +134,7 @@
   {/if}
 {/snippet}
 
-<dialog bind:this={dialog} onclose={() => (shell.sheet = null)} aria-labelledby="addons-title">
+<dialog use:lightDismiss bind:this={dialog} onclose={() => (shell.sheet = null)} aria-labelledby="addons-title">
   <header>
     <h2 id="addons-title">{t("addons.title")}</h2>
     <button class="ghost" onclick={() => dialog?.close()} aria-label={t("close")}>✕</button>

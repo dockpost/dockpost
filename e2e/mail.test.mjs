@@ -243,3 +243,32 @@ test("the account's tasks come over CalDAV: added, edited and completed on the s
     await onServer(`${TASK} now`, true);
   });
 });
+
+test("a folder's menu opens it and starts editing the folders", { skip }, async () => {
+  await inView("Mail", async () => {
+    const folder = (name) => By.xpath(`//nav//button[contains(@class, "folder")][.//span[@title="${name}"]]`);
+    const item = (label) => By.xpath(`//div[@role="menu"]//button[normalize-space(.)="${label}"]`);
+    await driver.actions().contextClick(await driver.findElement(folder("Archive"))).perform();
+    await driver.wait(until.elementLocated(item("Open")), 5_000, "no menu").click();
+    await waitFor(async () => (await driver.findElement(folder("Archive")).getAttribute("aria-current")) === "true");
+
+    await driver.actions().contextClick(await driver.findElement(folder("Inbox"))).perform();
+    await driver.wait(until.elementLocated(item("Edit folders")), 5_000).click();
+    await waitFor(until.elementLocated(By.css("li.editing")));
+    await driver.findElement(By.css('button.edit[aria-pressed="true"]')).click();
+    await waitFor(async () => (await driver.findElements(By.css("li.editing"))).length === 0);
+  });
+});
+
+test("opening a message while writing one keeps the new one as a draft and shows the message", { skip }, async () => {
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//nav//button[contains(@class, "folder")][.//span[@title="Inbox"]]')).click();
+    await waitFor(async () => (await listed()).length === 1, 30_000);
+    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    await driver.wait(until.elementLocated(By.css("form.compose")), 10_000).findElement(By.css("textarea")).sendKeys("Not finished yet");
+    await (await listed())[0].findElement(By.css("button")).click();
+    await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === SUBJECT);
+    assert.equal((await driver.findElements(By.css("form.compose"))).length, 0, "the compose form stays");
+    await driver.wait(until.elementLocated(By.xpath('//*[normalize-space(.)="Draft saved"]')), 10_000, "no draft toast");
+  });
+});

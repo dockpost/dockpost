@@ -52,6 +52,10 @@ export interface Placed {
   parent: boolean;
   /** Its subfolders show. */
   expanded: boolean;
+  /** It is hidden, itself or through a parent. */
+  hidden: boolean;
+  /** A parent is hidden, which hides it whatever its own setting. */
+  hiddenByParent: boolean;
 }
 
 /**
@@ -76,15 +80,16 @@ export function tree(folders: readonly Mailbox[], settings: FolderSettings, all 
     at = byId.get(up);
   }
   const placed: Placed[] = [];
-  const visit = (parent: string | null, depth: number) => {
+  const visit = (parent: string | null, depth: number, hiddenByParent: boolean) => {
     for (const folder of ordered) {
       if (parentOf(folder) !== parent || (!all && settings.hidden.includes(folder.id))) continue;
       const expanded = all || settings.expanded.includes(folder.id) || holding.has(folder.id);
-      placed.push({ folder, depth, parent: parents.has(folder.id), expanded });
-      if (expanded) visit(folder.id, depth + 1);
+      const hidden = hiddenByParent || settings.hidden.includes(folder.id);
+      placed.push({ folder, depth, parent: parents.has(folder.id), expanded, hidden, hiddenByParent });
+      if (expanded) visit(folder.id, depth + 1, hidden);
     }
   };
-  visit(null, 0);
+  visit(null, 0, false);
   return placed;
 }
 

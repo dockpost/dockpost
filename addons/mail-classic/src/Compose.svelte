@@ -85,12 +85,15 @@
     }
   }
 
-  async function close() {
+  /** Saves the message as a draft and closes the form; false if saving failed, which leaves it open. */
+  export async function close(): Promise<boolean> {
     try {
       await save();
       onclose({});
+      return true;
     } catch (e) {
       error = errorMessage(e);
+      return false;
     }
   }
 

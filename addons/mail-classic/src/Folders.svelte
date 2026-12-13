@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
   import type { Account, Mailbox, Dockpost } from "@dockpost/sdk";
+  import { slide } from "svelte/transition";
 
   import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey, siblings, tree } from "./folders";
   import { errorMessage, t } from "./i18n.svelte";
@@ -50,9 +51,23 @@
     if (refocus && folder) document.getElementById(`f-${folder}`)?.focus();
   }
 
+  /** Runs a menu item, then closes the menu: the item reads its folder from the open menu. */
   function pick(run: () => void) {
-    closeMenu(true);
     run();
+    closeMenu(true);
+  }
+
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** Set for a moment when editing starts or ends: only then do folders slide in and out, not as they load. */
+  let switching = $state(false);
+  let switchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function toggleEditing(account: string) {
+    editing = editing === account ? null : account;
+    picking = null;
+    switching = true;
+    clearTimeout(switchTimer);
+    switchTimer = setTimeout(() => (switching = false), 400);
   }
 
   $effect(() => {
@@ -107,7 +122,7 @@
 <nav aria-label={t("folders")} class:wide={editing !== null}>
   {#if accounts.length}
     <div class="compose">
-      <Button variant="primary" onclick={oncompose} title="{t('command.compose')} (C)">{t("command.compose")}</Button>
+      <Button variant="primary" onclick={oncompose} title="{t('command.compose')} (C)"><Icon name="compose" />{t("command.compose")}</Button>
     </div>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -117,30 +132,39 @@
     {@const hidden = mine(account.id).hidden}
     <div class="account">
       <h2>{account.name}</h2>
-      <Button variant="quiet" aria-pressed={isEditing} onclick={() => ((editing = isEditing ? null : account.id), (picking = null))}>
-        {t(isEditing ? "folders.done" : "folders.edit")}
-      </Button>
+      <button
+        class="edit"
+        aria-pressed={isEditing}
+        aria-label={t(isEditing ? "folders.done" : "folders.edit")}
+        title={t(isEditing ? "folders.done" : "folders.edit")}
+        onclick={() => toggleEditing(account.id)}
+      >
+        <Icon name={isEditing ? "check" : "pencil"} />
+      </button>
     </div>
     <ul>
-      {#each tree(folders[account.id] ?? [], mine(account.id), isEditing, open?.account === account.id ? open.mailbox : null) as { folder, depth, parent, expanded } (folder.id)}
+      {#each tree(folders[account.id] ?? [], mine(account.id), isEditing, open?.account === account.id ? open.mailbox : null) as { folder, depth, parent, expanded, hidden, hiddenByParent } (folder.id)}
         {@const icon = iconOf(folder, mine(account.id))}
-        {#if isEditing}
-          <li
-            style:--depth={depth}
-            class="editing"
-            class:hidden={hidden.includes(folder.id)}
-            draggable="true"
-            ondragstart={(e) => {
-              dragging = folder.id;
-              e.dataTransfer?.setData("text/plain", folder.id);
-            }}
-            ondragover={(e) => e.preventDefault()}
-            ondrop={(e) => {
-              e.preventDefault();
-              if (dragging && dragging !== folder.id) moveTo(account.id, dragging, folder.id);
-              dragging = null;
-            }}
-          >
+        <li
+          style:--depth={depth}
+          class:editing={isEditing}
+          class:hidden={isEditing && hidden}
+          draggable={isEditing ? "true" : undefined}
+          transition:slide={{ duration: switching && !reduced ? 160 : 0 }}
+          ondragstart={(e) => {
+            if (!isEditing) return;
+            dragging = folder.id;
+            e.dataTransfer?.setData("text/plain", folder.id);
+          }}
+          ondragover={(e) => isEditing && e.preventDefault()}
+          ondrop={(e) => {
+            if (!isEditing) return;
+            e.preventDefault();
+            if (dragging && dragging !== folder.id) moveTo(account.id, dragging, folder.id);
+            dragging = null;
+          }}
+        >
+          {#if isEditing}
             <span class="grip" aria-hidden="true">⠿</span>
             <button
               class="icon"
@@ -154,23 +178,16 @@
             <button aria-label={t("folders.up", { name: folder.name })} disabled={isFirst(account.id, folder)} onclick={() => shift(account.id, folder, -1)}>↑</button>
             <button aria-label={t("folders.down", { name: folder.name })} onclick={() => shift(account.id, folder, 1)}>↓</button>
             <button
-              aria-label={t(hidden.includes(folder.id) ? "folders.showLabel" : "folders.hideLabel", { name: folder.name })}
+              class="eye"
+              aria-pressed={hidden}
+              aria-label={t(hidden ? "folders.showLabel" : "folders.hideLabel", { name: folder.name })}
+              title={t(hiddenByParent ? "folders.hiddenByParent" : hidden ? "folders.show" : "folders.hide")}
+              disabled={hiddenByParent}
               onclick={() => toggleHidden(account.id, folder.id)}
             >
-              {t(hidden.includes(folder.id) ? "folders.show" : "folders.hide")}
+              <Icon name={hidden ? "eyeOff" : "eye"} />
             </button>
-          </li>
-          {#if picking === folder.id}
-            <li class="picker" role="group" aria-label={t("folders.icons", { name: folder.name })}>
-              {#each ICON_NAMES as name (name)}
-                <button aria-label={t(`icon.${name}`)} title={t(`icon.${name}`)} aria-pressed={icon === name} onclick={() => setIcon(account.id, folder.id, name)}>
-                  <Icon {name} size={18} />
-                </button>
-              {/each}
-            </li>
-          {/if}
-        {:else}
-          <li style:--depth={depth}>
+          {:else}
             {#if parent}
               <button
                 class="chevron"
@@ -197,6 +214,15 @@
               <span class="name" title={folder.name}>{folder.name}</span>
               {#if folder.unread}<span class="count">{folder.unread}</span>{/if}
             </button>
+          {/if}
+        </li>
+        {#if isEditing && picking === folder.id}
+          <li class="picker" role="group" aria-label={t("folders.icons", { name: folder.name })}>
+            {#each ICON_NAMES as name (name)}
+              <button aria-label={t(`icon.${name}`)} title={t(`icon.${name}`)} aria-pressed={icon === name} onclick={() => setIcon(account.id, folder.id, name)}>
+                <Icon {name} size={18} />
+              </button>
+            {/each}
           </li>
         {/if}
       {/each}
@@ -229,13 +255,14 @@
   >
     <button role="menuitem" onclick={() => pick(() => onopen(account, folder.id))}>{t("folders.open")}</button>
     <button role="menuitem" disabled={!folder.unread} onclick={() => pick(() => onmarkread(account, folder.id))}>{t("folders.markRead")}</button>
-    <button role="menuitem" onclick={() => pick(() => (editing = account))}>{t("folders.editAll")}</button>
+    <button role="menuitem" onclick={() => pick(() => toggleEditing(account))}>{t("folders.editAll")}</button>
   </div>
 {/if}
 
 <style>
   nav {
     width: 240px;
+    transition: width var(--slow, 200ms) ease;
     flex: none;
     box-sizing: border-box;
     padding: 12px 10px;
@@ -350,12 +377,38 @@
   .editing {
     padding: 3px 4px 3px calc(4px + var(--depth, 0) * 14px);
     cursor: grab;
+    /* The folders that show stand out a little from the hidden ones. */
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    margin-bottom: 2px;
+  }
+  .editing.hidden {
+    background: none;
+  }
+  .edit {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    color: var(--muted);
+  }
+  .edit:hover,
+  .edit[aria-pressed="true"] {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .compose :global(button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
   }
   .editing.hidden .name,
   .editing.hidden .icon {
     opacity: 0.45;
   }
   .editing button {
+    display: grid;
+    place-items: center;
     padding: 3px 6px;
     color: var(--muted);
     font-size: 12px;

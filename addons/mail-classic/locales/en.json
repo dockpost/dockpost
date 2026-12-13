@@ -3,7 +3,7 @@
   "noSender": "(no sender)",
   "noAccounts": "No accounts yet.",
   "folders": "Folders",
-  "folders.edit": "Edit",
+  "folders.edit": "Edit folders",
   "folders.done": "Done",
   "folders.changeIcon": "Change the icon of {name}",
   "folders.up": "Move {name} up",
@@ -96,5 +96,6 @@
   "command.window": "Open message in a new window",
   "message.window": "New window",
   "folders.expand": "Show the subfolders of {name}",
-  "folders.collapse": "Hide the subfolders of {name}"
+  "folders.collapse": "Hide the subfolders of {name}",
+  "folders.hiddenByParent": "Hidden with its parent folder"
 }

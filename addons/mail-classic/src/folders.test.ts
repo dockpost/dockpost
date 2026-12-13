@@ -62,7 +62,13 @@ describe("folder arrangement", () => {
   it("hides a hidden folder's subfolders with it, unless editing", () => {
     const settings = { ...NO_SETTINGS, hidden: ["receipts"] };
     expect(placed(tree(nested, { ...settings, expanded: ["inbox"] }))).toEqual(["0:inbox", "0:work", "0:lost"]);
-    expect(tree(nested, settings, true)).toHaveLength(5);
+    const editing = tree(nested, settings, true);
+    expect(editing).toHaveLength(5);
+    // While editing, its subfolders show as hidden too, through it.
+    expect(editing.filter((p) => p.hidden).map((p) => [p.folder.id, p.hiddenByParent])).toEqual([
+      ["receipts", false],
+      ["2026", true],
+    ]);
   });
 
   it("lists a folder's siblings", () => {
