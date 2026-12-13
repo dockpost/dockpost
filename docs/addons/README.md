@@ -4,7 +4,7 @@ Everything Dockpost shows or connects to is an add-on. There are two kinds:
 
 - A **view** is a web page that the shell shows in a sandboxed iframe, with an icon in
   the rail. It reaches mail, calendars, tasks and its own settings only through
-  [`@dockpost/sdk`](sdk.md). The built-in Mail, Calendar and Tasks are views.
+  [`@dockpost/sdk`](sdk.md). Dockpost's own Mail, Calendar and Tasks are views.
 - A **provider** is a WebAssembly component that the core runs. It signs accounts in
   and serves their mail, calendars or tasks from a server. JMAP and Outlook.com are
   providers. See [Writing a provider](providers.md).

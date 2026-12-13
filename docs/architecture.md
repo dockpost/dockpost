@@ -316,7 +316,7 @@ provides `mail.view`, `calendar.view` or `tasks.view` and sends it a `show`
 event with the item. A view has
 no `localStorage` of its own (its origin is opaque), so the core keeps its
 settings: `storage.get` and `storage.set` need no permission and see only
-the calling add-on's keys, up to 1000 keys and 1 MiB per add-on. Built-in views
+the calling add-on's keys, up to 1000 keys and 1 MiB per add-on. Dockpost's own views
 run the same way; a faster path into the shell's DOM was measured and declined
 ([ADR 6](decisions/0006-every-add-on-view-runs-in-an-iframe.md)).
 
@@ -355,16 +355,19 @@ account's next sync starts a fresh instance.
 
 ### Distribution
 
-Today an add-on is installed from a package file (a zip archive with
+Every add-on is installed from a package file, Dockpost's own included: the app
+contains none ([ADR 10](decisions/0010-every-add-on-installs-from-the-registry.md)),
+and the first-run setup offers the ones the registry recommends. A package is a zip archive with
 `addon.toml`, a view's files, a provider's `component.wasm` and its author's
-`signature.minisig`, verified against the manifest's `key`; see ADR 7).
+`signature.minisig`, verified against the manifest's `key`; see ADR 7. IDs starting
+with `dockpost.` install only when signed with the project's key.
 `dockpost-addon` reads it before anything is stored: at most 32 MiB, 64 MiB
 unpacked (counted while reading, not taken from the archive), 1000 files, no
 absolute or `..` paths, no links, and the files the manifest's contracts need.
 The app keeps the archive as `addons/packages/<id>.zip` in its data directory
 and reads it again at every start, so nothing unpacked lies on disk; a view's
 files are served from memory. A provider's component is compiled on install and
-joins the built-in providers without a restart. Uninstalling removes the
+joins the other providers without a restart. Uninstalling removes the
 archive, the add-on's settings and its database (`addons/<id>.db`); a provider
 that accounts still use is refused. Planned:
 

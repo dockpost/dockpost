@@ -51,11 +51,11 @@ signed yet ([#35](https://github.com/dockpost/dockpost/issues/35)), so each syst
 | `crates/dockpost-cache` | The local SQLite cache of the mail model, with versioned migrations |
 | `crates/dockpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
 | `crates/dockpost-core` | The core: accounts, credentials in the OS keychain, OAuth, sync, and the add-on host that runs provider components in wasmtime |
-| `crates/dockpost-jmap-provider` | The built-in JMAP provider, a WebAssembly component (`wasm32-wasip2`) that the core builds and embeds |
+| `crates/dockpost-jmap-provider` | The JMAP provider add-on, a WebAssembly component (`wasm32-wasip2`); development builds and tests load it as the core builds it |
 | `crates/dockpost-test-provider` | A deliberately misbehaving provider component for the add-on host's limit tests |
 | `wit/` | The contract between the core and provider components, as WIT interfaces (`dockpost:provider`) |
 | `packages/sdk` | `@dockpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
-| `addons/` | The built-in add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which the app embeds |
+| `addons/` | Dockpost's own view add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which development builds load |
 | `packages/components` | `@dockpost/components`, Svelte components for add-on views, styled by the design tokens |
 | `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders (reorder, hide and pick icons under "Edit"), message list, reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo, turning an email into an event or task through other views' actions, keyboard shortcuts (J/K, E, Z, U, S, F) |
 | `addons/calendar` | The default calendar view, filling the `calendar.view` slot through the SDK only: day and week view with an all-day row, overlapping events side by side and the current time; calendars of every account shown or hidden; creating, editing and removing events, one occurrence or the whole series; keyboard shortcuts (T, J/K, N, D, W) |
@@ -97,8 +97,11 @@ npm ci
 npm run tauri dev       # the app with live reload for the shell
 ```
 
-The app embeds the add-ons when it is compiled, so after changing one, restart
-`npm run tauri dev`.
+Released builds contain no add-ons: they install from the registry
+([ADR 10](docs/decisions/0010-every-add-on-installs-from-the-registry.md)). Development
+builds (`npm run tauri dev`, the end-to-end tests, `cargo test`) load Dockpost's own
+add-ons as built here, unless an installed package of the same ID replaces one; after
+changing one, restart `npm run tauri dev`.
 
 On Linux, `scripts/linux-dev-icon.sh` gives the development build its icon in
 the dock; installed packages bring their own desktop entry.

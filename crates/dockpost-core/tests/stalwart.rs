@@ -96,6 +96,7 @@ async fn connect(permissions: &str) -> Client {
         Cache::open_in_memory().unwrap(),
         ReqwestTransport::new().unwrap(),
     )
+    .with_dev_providers()
     .unwrap();
     let found = core.discover(SERVER).await.expect("discovery");
     assert_eq!(found.len(), 1, "{found:?}");

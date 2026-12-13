@@ -71,8 +71,7 @@ mod tests {
         let core = Core::new(
             Cache::open_in_memory().unwrap(),
             ReqwestTransport::new().unwrap(),
-        )
-        .unwrap();
+        );
 
         assert_eq!(get(&core, "/guessed").status(), StatusCode::NOT_FOUND);
         assert_eq!(

@@ -108,7 +108,7 @@ fn mock_keychain() {
     INIT.call_once(|| keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap()));
 }
 
-/// The built-in JMAP provider's add-on ID.
+/// The JMAP provider's add-on ID.
 const JMAP: &str = "dockpost.jmap";
 
 fn session(host: &str) -> String {
@@ -147,7 +147,9 @@ fn server(host: &str) -> FakeServer {
 
 fn core(server: FakeServer) -> Core<FakeServer> {
     mock_keychain();
-    Core::new(Cache::open_in_memory().unwrap(), server).unwrap()
+    Core::new(Cache::open_in_memory().unwrap(), server)
+        .with_dev_providers()
+        .unwrap()
 }
 
 #[tokio::test]
@@ -159,6 +161,7 @@ async fn adds_an_account_and_keeps_the_password_in_the_keychain_only() {
         Cache::open(&dir.join("cache.db"), &cache_key().unwrap()).unwrap(),
         server("add.example.com"),
     )
+    .with_dev_providers()
     .unwrap();
 
     let account = core
@@ -1594,17 +1597,6 @@ async fn an_installed_provider_serves_accounts_and_leaves_nothing_when_uninstall
     assert!(matches!(
         core.uninstall_addon(tickets),
         Err(Error::AddonInUse(_))
-    ));
-    assert!(matches!(
-        core.uninstall_addon(JMAP),
-        Err(Error::BuiltInAddon(_))
-    ));
-    assert!(matches!(
-        core.install_provider(&dockpost_addon::Package {
-            manifest: dockpost_addon::Manifest::parse(&manifest.replace(tickets, JMAP)).unwrap(),
-            ..package.clone()
-        }),
-        Err(Error::BuiltInAddon(_))
     ));
     core.remove_account(&account.id).await.unwrap();
     core.uninstall_addon(tickets).unwrap();

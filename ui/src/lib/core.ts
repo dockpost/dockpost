@@ -124,7 +124,6 @@ export interface InstalledAddon {
   id: string;
   version: string;
   title: string;
-  builtIn: boolean;
   /** Its author's key was revoked in the registry. */
   revoked: boolean;
   provides: string[];
@@ -132,7 +131,7 @@ export interface InstalledAddon {
   network: string[];
   actions: string[];
   signsIn: boolean;
-  /** The author's key, shortened; built-in add-ons have none. */
+  /** The author's key, shortened; unsigned add-ons have none. */
   key: string | null;
 }
 
@@ -158,6 +157,13 @@ export const registryIndex = () => invoke<RegistryIndex>("registry_index");
 /** A listed package, already checked against the index. */
 export const registryDownload = (id: string, version: string) =>
   invoke<ArrayBuffer>("registry_download", { id, version }).then((bytes) => new Uint8Array(bytes));
+
+/** Installs a listed version without asking: for when the user already chose it. */
+export async function installFromRegistry(id: string, version: string): Promise<void> {
+  const bytes = await registryDownload(id, version);
+  await inspectAddon(bytes);
+  await installAddon(bytes);
+}
 
 export const addonCall: CoreCall = (addon, method, params) =>
   invoke("addon_call", { addon, method, params: params ?? null });

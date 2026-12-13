@@ -318,9 +318,6 @@ fn uninstall_addon(
     addons: State<'_, addons::Addons>,
     id: String,
 ) -> Result<(), ErrorInfo> {
-    if addons::Addons::is_built_in(&id) {
-        return Err(dockpost_core::Error::BuiltInAddon(id).into());
-    }
     core.uninstall_addon(&id)?;
     addons.uninstall(&id)
 }
@@ -354,12 +351,8 @@ async fn registry_index(
     let bytes = dockpost_core::download(&url, 4 << 20)
         .await
         .map_err(registry_error)?;
-    let mut index =
+    let index =
         dockpost_addon::Index::read(&String::from_utf8_lossy(&bytes)).map_err(registry_error)?;
-    // ponytail: the app still embeds its own add-ons until #97; then this line goes.
-    index
-        .addons
-        .retain(|l| !addons::Addons::is_built_in(l.id.as_str()));
     addons.set_revoked(index.revoked_keys.clone())?;
     *registry.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(index.clone());
     Ok(index)
@@ -516,10 +509,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(&dir)?;
     let key = dockpost_core::cache_key()?;
     let cache = Cache::open(&dir.join("cache.db"), &key)?;
-    let core =
-        Core::new(cache, ReqwestTransport::new()?)?.with_addon_data(&dir.join("addons"), key);
-    let (addons, packages) =
-        addons::Addons::built_in()?.with_installed(&dir.join("addons").join("packages"));
+    let core = Core::new(cache, ReqwestTransport::new()?);
+    let addons = addons::Addons::default();
+    // Development builds run Dockpost's own add-ons as built here; installed ones replace them.
+    #[cfg(debug_assertions)]
+    let (core, addons) = (core.with_dev_providers()?, addons.with_dev_addons()?);
+    let core = core.with_addon_data(&dir.join("addons"), key);
+    let (addons, packages) = addons.with_installed(&dir.join("addons").join("packages"));
     for package in packages.iter().filter(|p| p.component().is_some()) {
         if let Err(e) = core.install_provider(package) {
             eprintln!(

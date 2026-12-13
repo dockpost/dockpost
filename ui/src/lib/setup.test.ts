@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RegistryIndex } from "./core";
-import { finishSetup, missing, offers, setupPending } from "./setup";
+import { finishSetup, missing, moveFromBuiltIn, offers, setupPending } from "./setup";
 
 describe("first-run setup", () => {
   it("runs on a first start only", () => {
@@ -27,6 +27,18 @@ describe("first-run setup", () => {
     };
     const offered = offers(index, [{ id: "dockpost.tasks" }]);
     expect(offered.map((o) => [o.listing.id, o.release.version])).toEqual([["dockpost.calendar", "1.10.0"]]);
+  });
+
+  it("moves an installation from before the registry to the add-ons it came with", () => {
+    const release = (version: string) => ({ version, permissions: [], network: [], verified: false });
+    const listing = (id: string, versions = [release("0.2.0")]) =>
+      ({ id, name: id, description: "", key: "", source: "", recommended: true, versions });
+    const index: RegistryIndex = {
+      addons: [listing("dockpost.mail-classic"), listing("dockpost.calendar"), listing("dockpost.jmap", []), listing("org.example.notes")],
+    };
+    const move = moveFromBuiltIn(index, [{ id: "dockpost.calendar" }]);
+    expect(move.install.map((o) => [o.listing.id, o.release.version])).toEqual([["dockpost.mail-classic", "0.2.0"]]);
+    expect(move.unlisted).toEqual(["dockpost.tasks", "dockpost.jmap", "dockpost.graph"]);
   });
 
   it("notices a missing provider and a missing mail view", () => {
