@@ -11,9 +11,9 @@ itself, is an add-on that can be disabled, removed or replaced.
 
 Website: [dockpost.org](https://dockpost.org)
 
-![The mail view: folders and an inbox](docs/screenshots/mail.png)
+![The mail view: the top bar with search, a folder tree, an inbox and an open message](docs/screenshots/mail.png)
 
-<img src="docs/screenshots/calendar.png" alt="A week in the calendar view" width="38%"> <img src="docs/screenshots/tasks.png" alt="A task list" width="58%">
+<img src="docs/screenshots/calendar.png" alt="A week in the calendar view" width="45%"> <img src="docs/screenshots/tasks.png" alt="A task list" width="52%">
 
 ## Goals
 
