@@ -144,18 +144,26 @@ fn title(m: &Manifest) -> String {
 }
 
 impl Addons {
-    /// Adds Dockpost's own views from the build, and the providers the core loads with
-    /// `with_dev_providers`, as if installed; an installed package of the same ID replaces one.
+    /// Adds Dockpost's own views from the build, built here or fetched as packages, and the
+    /// providers the core loads with `with_dev_providers`, as if installed; an installed
+    /// package of the same ID replaces one.
     #[cfg(debug_assertions)]
-    pub fn with_dev_addons(self) -> Result<Self, dockpost_addon::Error> {
+    pub fn with_dev_addons(self) -> Result<Self, String> {
         let mut entries = Vec::new();
         for manifest in [
             include_str!("../../dockpost-jmap-provider/addon.toml"),
             include_str!("../../dockpost-graph-provider/addon.toml"),
         ] {
             entries.push(Entry {
-                manifest: Manifest::parse(manifest)?,
+                manifest: Manifest::parse(manifest).map_err(|e| e.to_string())?,
                 files: Arc::default(),
+            });
+        }
+        for (path, bytes) in dev::FILES.iter().filter(|(p, _)| p.ends_with(".zip")) {
+            let package = Package::read(bytes).map_err(|e| format!("{path}: {e}"))?;
+            entries.push(Entry {
+                manifest: package.manifest,
+                files: Arc::new(package.files),
             });
         }
         for (path, bytes) in dev::FILES {
@@ -168,7 +176,8 @@ impl Addons {
                 .filter_map(|(p, b)| Some((p.strip_prefix(&prefix)?.to_owned(), b.to_vec())))
                 .collect();
             entries.push(Entry {
-                manifest: Manifest::parse(&String::from_utf8_lossy(bytes))?,
+                manifest: Manifest::parse(&String::from_utf8_lossy(bytes))
+                    .map_err(|e| e.to_string())?,
                 files: Arc::new(files),
             });
         }

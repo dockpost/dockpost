@@ -332,8 +332,6 @@ mod tests {
     fn dockpost_add_ons_name_the_project_key() {
         for manifest in [
             include_str!("../../../addons/mail-classic/addon.toml"),
-            include_str!("../../../addons/calendar/addon.toml"),
-            include_str!("../../../addons/tasks/addon.toml"),
             include_str!("../../dockpost-jmap-provider/addon.toml"),
             include_str!("../../dockpost-graph-provider/addon.toml"),
         ] {

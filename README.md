@@ -58,10 +58,10 @@ signed yet ([#35](https://github.com/dockpost/dockpost/issues/35)), so each syst
 | `addons/` | Dockpost's own view add-ons, each with its `addon.toml`; `npm run build` builds them into `dist-addons/`, which development builds load |
 | `packages/components` | `@dockpost/components`, Svelte components for add-on views, styled by the design tokens |
 | `addons/mail-classic` | The default mail view, filling the `mail.view` slot through the SDK only: folders (reorder, hide and pick icons under "Edit"), message list, reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo, turning an email into an event or task through other views' actions, keyboard shortcuts (J/K, E, Z, U, S, F) |
-| `addons/calendar` | The default calendar view, filling the `calendar.view` slot through the SDK only: day and week view with an all-day row, overlapping events side by side and the current time; calendars of every account shown or hidden; creating, editing and removing events, one occurrence or the whole series; keyboard shortcuts (T, J/K, N, D, W) |
+| [`dockpost/dockcalendar`](https://github.com/dockpost/dockcalendar) | The default calendar view, `dockpost.calendar`, in a repository of its own; development builds fetch the version `scripts/build-addons.js` pins |
 | `examples/today` | A sample outside add-on, built from the packed SDK packages only: today's events and the tasks due |
 | `examples/notebook` | A sample provider add-on: task lists kept in its own database, no server needed |
-| `addons/tasks` | The default tasks view, filling the `tasks.view` slot through the SDK only: tasks due today across lists, every list of every account, adding, completing, starring and editing tasks (title, notes, due day), keyboard shortcuts (N, T, J/K, X, E) |
+| [`dockpost/docktasks`](https://github.com/dockpost/docktasks) | The default tasks view, `dockpost.tasks`, in a repository of its own, pinned the same way |
 
 
 ## Writing add-ons
@@ -101,7 +101,13 @@ Released builds contain no add-ons: they install from the registry
 ([ADR 10](docs/decisions/0010-every-add-on-installs-from-the-registry.md)). Development
 builds (`npm run tauri dev`, the end-to-end tests, `cargo test`) load Dockpost's own
 add-ons as built here, unless an installed package of the same ID replaces one; after
-changing one, restart `npm run tauri dev`.
+changing one, restart `npm run tauri dev`. The views that live in repositories of their own
+come as the released packages `scripts/build-addons.js` pins; to try a local build of one
+instead, point `DOCKPOST_LOCAL_ADDONS` at its `dist/`:
+
+```sh
+DOCKPOST_LOCAL_ADDONS=../dockcalendar/dist npm run tauri dev
+```
 
 On Linux, `scripts/linux-dev-icon.sh` gives the development build its icon in
 the dock; installed packages bring their own desktop entry.
