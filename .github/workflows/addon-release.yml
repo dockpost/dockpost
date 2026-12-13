@@ -1,13 +1,10 @@
 name: Add-on release
 
-# A tag <name>-v<version> releases one of Dockpost's own add-ons through the registry;
+# A tag <name>-v<version> releases one of Dockpost's own providers through the registry;
 # see the README's Releasing section and docs/decisions/0010.
 on:
   push:
     tags:
-      - mail-classic-v*
-      - calendar-v*
-      - tasks-v*
       - jmap-v*
       - graph-v*
 
@@ -29,20 +26,10 @@ jobs:
         run: |
           name=${GITHUB_REF_NAME%-v*}
           version=${GITHUB_REF_NAME##*-v}
-          for manifest in "addons/$name/addon.toml" "crates/dockpost-$name-provider/addon.toml"; do
-            [ -f "$manifest" ] && break
-          done
+          manifest=crates/dockpost-$name-provider/addon.toml
           test "$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$manifest" | head -n 1)" = "$version" \
             || { echo "::error::$manifest is not at version $version"; exit 1; }
           echo "NAME=$name" >> "$GITHUB_ENV"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Install packages
-        run: npm ci --engine-strict
 
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install

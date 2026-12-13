@@ -144,8 +144,8 @@ fn title(m: &Manifest) -> String {
 }
 
 impl Addons {
-    /// Adds Dockpost's own views from the build, built here or fetched as packages, and the
-    /// providers the core loads with `with_dev_providers`, as if installed; an installed
+    /// Adds Dockpost's own views as `npm run build` fetched them, packages or local builds, and
+    /// the providers the core loads with `with_dev_providers`, as if installed; an installed
     /// package of the same ID replaces one.
     #[cfg(debug_assertions)]
     pub fn with_dev_addons(self) -> Result<Self, String> {
