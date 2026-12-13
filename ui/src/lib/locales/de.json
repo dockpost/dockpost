@@ -81,7 +81,6 @@
   "command.open": "{title} öffnen",
   "addons.title": "Add-ons",
   "addons.fromFile": "Aus Datei installieren…",
-  "addons.builtIn": "Eingebaut",
   "addons.remove": "Entfernen",
   "addons.confirmRemove": "Samt Daten entfernen?",
   "addons.removed": "{title} entfernt",
@@ -106,7 +105,6 @@
   "error.invalid-package": "Das ist kein Dockpost-Add-on-Paket ({detail})",
   "error.addon-files": "Die Dateien des Add-ons ließen sich nicht ändern ({detail})",
   "error.addon-in-use": "Konten nutzen dieses Add-on noch; entferne sie zuerst",
-  "error.built-in-addon": "Dieses Add-on gehört zu Dockpost und lässt sich nicht ersetzen oder entfernen",
   "addons.unsigned": "Nicht signiert: Niemand kann sagen, wer dieses Paket gemacht hat oder ob es verändert wurde. Installiere es nur, wenn du der Quelle vertraust.",
   "addons.keyChanged": "Mit einem anderen Autorenschlüssel ({key}) signiert als die installierte Version. Installiere es nur, wenn du weißt, warum sich der Schlüssel geändert hat.",
   "addons.signed": "Signiert mit dem Autorenschlüssel {key}",
@@ -148,7 +146,6 @@
   "addons.installedVersion": "{version} installiert",
   "addons.can": "Was es darf",
   "addons.author": "Autor",
-  "addons.comesWith": "Gehört zu Dockpost",
   "addons.unsignedShort": "Nicht signiert",
   "addons.source": "Quellcode",
   "command.setup": "Einrichtung erneut starten",
@@ -174,5 +171,6 @@
   "setup.addons.retry": "Noch einmal versuchen",
   "setup.addons.installing": "Wird installiert…",
   "setup.addons.failed": "{name} konnte nicht installiert werden: {error}",
+  "migrate.failed": "Die eigenen Add-ons von Dockpost werden jetzt aus dem Add-on-Verzeichnis installiert, das nicht erreichbar ist. Bis dahin fehlen: {names}. Dockpost versucht es beim nächsten Start erneut.",
   "rail.badge": "{count} neu"
 }

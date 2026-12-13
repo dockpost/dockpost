@@ -1,12 +1,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import { errorMessage, inspectAddon, installAddon, listAccounts, listAddons, registryDownload, registryIndex } from "./core";
+  import { errorMessage, installFromRegistry, listAccounts, listAddons, registryIndex } from "./core";
   import { permissionText, t } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
   import Preferences from "./Preferences.svelte";
   import { notify, shell } from "./shell.svelte";
-  import { finishSetup, missing, type Offer, offers, STEPS } from "./setup";
+  import { finishSetup, markAddonsChosen, missing, type Offer, offers, STEPS } from "./setup";
   import { setUpdatesEnabled, updatesEnabled } from "./updates";
 
   let dialog: HTMLDialogElement | undefined = $state();
@@ -66,9 +66,7 @@
     let changed = false;
     for (const { listing, release } of offered?.filter((o) => chosen[o.listing.id]) ?? []) {
       try {
-        const bytes = await registryDownload(listing.id, release.version);
-        await inspectAddon(bytes);
-        await installAddon(bytes);
+        await installFromRegistry(listing.id, release.version);
         changed = true;
       } catch (e) {
         notify(t("setup.addons.failed", { name: listing.name, error: errorMessage(e) }));
@@ -85,6 +83,7 @@
 
   function finish() {
     finishSetup(localStorage);
+    markAddonsChosen(localStorage);
     shell.setup = null;
   }
 

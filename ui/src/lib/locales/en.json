@@ -81,7 +81,6 @@
   "command.open": "Open {title}",
   "addons.title": "Add-ons",
   "addons.fromFile": "Install from file…",
-  "addons.builtIn": "Built in",
   "addons.remove": "Remove",
   "addons.confirmRemove": "Remove with its data?",
   "addons.removed": "{title} removed",
@@ -106,7 +105,6 @@
   "error.invalid-package": "This is not a Dockpost add-on package ({detail})",
   "error.addon-files": "The add-on's files could not be changed ({detail})",
   "error.addon-in-use": "Accounts still use this add-on; remove them first",
-  "error.built-in-addon": "This add-on comes with Dockpost and cannot be replaced or removed",
   "addons.unsigned": "Not signed: nobody can tell who made this package or whether it was changed. Install it only if you trust where it came from.",
   "addons.keyChanged": "Signed by a different author key ({key}) than the installed version. Install it only if you know why the key changed.",
   "addons.signed": "Signed by the author's key {key}",
@@ -148,7 +146,6 @@
   "addons.installedVersion": "{version} installed",
   "addons.can": "What it can do",
   "addons.author": "Author",
-  "addons.comesWith": "Comes with Dockpost",
   "addons.unsignedShort": "Not signed",
   "addons.source": "Source code",
   "command.setup": "Run the first-run setup again",
@@ -174,5 +171,6 @@
   "setup.addons.retry": "Try again",
   "setup.addons.installing": "Installing…",
   "setup.addons.failed": "{name} could not be installed: {error}",
+  "migrate.failed": "Dockpost's own add-ons now install from the add-on registry, which can't be reached. Missing until then: {names}. Dockpost tries again at the next start.",
   "rail.badge": "{count} new"
 }

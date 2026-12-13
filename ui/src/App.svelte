@@ -5,7 +5,7 @@
   import AddonsSheet from "./lib/AddonsSheet.svelte";
   import { badgeTotal } from "./lib/badges";
   import { shortcutLabel } from "./lib/commands";
-  import { listAccounts, listAddonViews, onWindowReturns, setBadge } from "./lib/core";
+  import { installFromRegistry, listAccounts, listAddons, listAddonViews, onWindowReturns, registryIndex, setBadge } from "./lib/core";
   import { t, wanted } from "./lib/i18n.svelte";
   import LinkDialog from "./lib/LinkDialog.svelte";
   import Logo from "./lib/Logo.svelte";
@@ -13,10 +13,10 @@
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
   import Setup from "./lib/Setup.svelte";
-  import { finishSetup, setupPending } from "./lib/setup";
+  import { addonsChosen, FORMERLY_BUILT_IN, finishSetup, markAddonsChosen, moveFromBuiltIn, setupPending } from "./lib/setup";
   import TopBar from "./lib/TopBar.svelte";
   import UpdateNotice from "./lib/UpdateNotice.svelte";
-  import { deliver, registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
+  import { deliver, notify, registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
 
@@ -72,10 +72,34 @@
   listAccounts().then(
     (accounts) => {
       if (setupPending(localStorage, accounts.length)) shell.setup = 0;
-      else finishSetup(localStorage);
+      else {
+        if (!addonsChosen(localStorage)) void moveToRegistry();
+        finishSetup(localStorage);
+      }
     },
     () => {},
   );
+
+  /** Installs the add-ons an installation from before the registry came with; see moveFromBuiltIn. */
+  async function moveToRegistry() {
+    const installed = await listAddons().catch(() => null);
+    if (!installed) return;
+    let missing = FORMERLY_BUILT_IN.filter((id) => !installed.some((a) => a.id === id));
+    if (missing.length) {
+      try {
+        const { install, unlisted } = moveFromBuiltIn(await registryIndex(), installed);
+        missing = [...unlisted];
+        for (const { listing, release } of install) {
+          await installFromRegistry(listing.id, release.version).catch(() => missing.push(listing.id));
+        }
+        if (install.length) shell.addonsChanged++;
+      } catch {
+        // The registry is out of reach: everything wanted is still missing.
+      }
+    }
+    if (missing.length) notify(t("migrate.failed", { names: missing.join(", ") }));
+    else markAddonsChosen(localStorage);
+  }
 
   function onKeydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
