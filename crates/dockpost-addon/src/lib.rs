@@ -7,7 +7,7 @@ use std::fmt;
 mod package;
 mod registry;
 pub use package::{COMPONENT, MAX_PACKAGE, Package, PackageError, SIGNATURE, signed_content};
-pub use registry::{Index, Listing, RegistryError, Release, hex};
+pub use registry::{Index, Listing, PROJECT_KEY, RESERVED, RegistryError, Release, hex};
 
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};

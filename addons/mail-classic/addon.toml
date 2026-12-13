@@ -1,5 +1,6 @@
 id          = "dockpost.mail-classic"
 version     = "0.1.0"
+key         = "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP"
 provides    = ["mail.view"]
 requires    = ["mail.store ^1"]
 permissions = ["mail:read", "mail:write", "mail:send"]

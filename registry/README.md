@@ -1,6 +1,6 @@
 # The add-on registry
 
-Dockpost lists add-ons from `index.json`. The app reads it over HTTPS, shows each
+Dockpost lists add-ons from `v2/index.json`. The app reads it over HTTPS, shows each
 add-on with what it asks for, and installs and updates through the same consent
 dialog as a package file. Why it works this way: [ADR 7](../docs/decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md).
 
@@ -28,8 +28,8 @@ The registry lives in this repository; why it has not moved out:
    dockpost-package release org.example.notes-1.0.0.zip --url https://example.com/notes-1.0.0.zip
    ```
 
-4. Open a pull request that adds your add-on to `addons` in `index.json`, with
-   the entry under `versions`:
+4. Open a pull request that adds your add-on to `addons` in `v2/index.json`, with
+   the entry under `versions`, and copy the change to `index.json` (below):
 
    ```json
    {
@@ -48,6 +48,18 @@ The registry lives in this repository; why it has not moved out:
 CI downloads every listed package and checks that it is the file the entry
 names, signed by the listed key, and asks for exactly the listed permissions and
 hosts. The first listing of an ID pins its key.
+
+## Two index files
+
+Dockpost 0.2 reads `index.json` and refuses the whole file if it lists one of
+Dockpost's own add-ons (IDs starting with `dockpost.`, signed with the project's key).
+Later versions read `v2/index.json`, which lists those too, and skip any entry they
+cannot read instead of failing. `index.json` is `v2/index.json` without Dockpost's own
+add-ons; CI checks that, and this command, run in `registry/`, writes it:
+
+```sh
+jq '.addons |= map(select(.id | startswith("dockpost.") | not))' v2/index.json > index.json
+```
 
 ## For maintainers
 
