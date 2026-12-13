@@ -23,7 +23,8 @@
   let input: HTMLInputElement | undefined = $state();
   let returnFocus: HTMLElement | null = null;
 
-  let found: Hit[] = $state([]);
+  // Raw: a hit goes to a view through postMessage, which cannot copy a state proxy.
+  let found: Hit[] = $state.raw([]);
   let asked = 0;
 
   const results: Entry[] = $derived([
