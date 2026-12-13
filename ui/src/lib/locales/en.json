@@ -166,5 +166,6 @@
   "setup.accounts.more": "Add another account",
   "setup.addons.title": "Add-ons",
   "setup.addons.text": "Mail, Calendar and Tasks are built in. Add-ons from the registry add more views and providers.",
-  "setup.addons.browse": "Browse add-ons"
+  "setup.addons.browse": "Browse add-ons",
+  "rail.badge": "{count} new"
 }

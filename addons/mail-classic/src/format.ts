@@ -1,4 +1,4 @@
-import type { Recipient } from "@dockpost/sdk";
+import type { OutgoingMessage, Recipient } from "@dockpost/sdk";
 
 import { lang, t } from "./i18n.svelte";
 
@@ -13,6 +13,19 @@ export interface MessageWindow {
   subject: string;
   from: Recipient[];
   receivedAt: string;
+}
+
+/** What a compose window holds, and hands back when it docks again. */
+export interface ComposeWindow {
+  kind: "compose";
+  account: string;
+  draft?: string;
+  message: OutgoingMessage;
+}
+
+export function isComposeWindow(data: unknown): data is ComposeWindow {
+  const d = data as ComposeWindow | null;
+  return d?.kind === "compose" && typeof d.account === "string" && typeof d.message === "object" && d.message !== null;
 }
 
 export function isMessageWindow(data: unknown): data is MessageWindow {

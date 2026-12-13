@@ -457,6 +457,34 @@ fn open_view_window(
     windows::open(&app, view, &title, data)
 }
 
+/// Closes the calling view window and hands `data` to its view in the main window.
+#[tauri::command]
+fn close_view_window(
+    app: AppHandle,
+    window: tauri::Window,
+    data: serde_json::Value,
+) -> Result<(), ErrorInfo> {
+    windows::close(&app, &window, data)
+}
+
+#[tauri::command]
+fn window_returns(
+    window: tauri::Window,
+    returns: State<'_, windows::Returns>,
+    channel: Channel<windows::Closed>,
+) {
+    returns.listen(window.label(), channel);
+}
+
+/// The number on the app's icon; 0 removes it. Windows has no badge count.
+#[tauri::command]
+fn set_badge(window: tauri::Window, count: i64) {
+    #[cfg(not(target_os = "windows"))]
+    let _ = window.set_badge_count((count > 0).then_some(count));
+    #[cfg(target_os = "windows")]
+    let _ = (window, count);
+}
+
 /// The view this window shows and its data, or nothing in the main window.
 #[tauri::command]
 fn window_view(
@@ -503,6 +531,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(Registry::default());
     app.manage(updates::Pending::default());
     app.manage(windows::ViewWindows::default());
+    app.manage(windows::Returns::default());
     for account in &accounts {
         watch_account(app.handle(), account);
     }
@@ -527,6 +556,7 @@ fn main() {
                 app.state::<Watchers>().channels.forget(window.label());
                 app.state::<messages::Links>().forget(window.label());
                 app.state::<windows::ViewWindows>().forget(window.label());
+                app.state::<windows::Returns>().forget(window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -552,6 +582,9 @@ fn main() {
             link_events,
             open_link,
             open_view_window,
+            close_view_window,
+            window_returns,
+            set_badge,
             window_view,
             search,
             updates::update_check,

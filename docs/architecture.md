@@ -304,7 +304,11 @@ opens a window of its own that runs the shell with only the calling view, which
 gets the call's data on connect. The shell names the view, so a view can open
 only itself; such windows get a narrower capability than the main window (no
 accounts, add-ons or updates). Sync and link-click channels are kept per window,
-and a link clicked in a message goes to the window it was clicked in. The top bar's
+and a link clicked in a message goes to the window it was clicked in.
+`shell.closeWindow` closes such a window and hands its data to the same view in the
+main window, over a channel only the main window listens on. `shell.badge` puts a
+number on a view's rail icon; the app's icon shows their sum where the system has
+badges (not on Windows). The top bar's
 search also asks the core, which looks through the cache of every account that
 uses the kind (subject, preview and addresses of emails; title, place and notes
 of events; title and notes of tasks). Picking a result shows the view that

@@ -19,7 +19,7 @@
   import { hue, initials } from "./addresses";
   import Compose from "./Compose.svelte";
   import Folders from "./Folders.svelte";
-  import { type MessageWindow, sender, when } from "./format";
+  import { type ComposeWindow, isComposeWindow, type MessageWindow, sender, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
 
   let { dockpost }: { dockpost: Dockpost } = $props();
@@ -42,6 +42,28 @@
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // The Inbox's unread messages, as a number on the Mail icon and the app's.
+  const unread = $derived(
+    Object.values(folders)
+      .flat()
+      .filter((f) => f.role === "inbox")
+      .reduce((sum, f) => sum + f.unread, 0),
+  );
+  $effect(() => {
+    dockpost.shell.badge(unread).catch(() => {});
+  });
+
+  /** Moves the message being written into a window of its own. */
+  const detach = {
+    get label() {
+      return t("compose.window");
+    },
+    to: async (state: ComposeWindow) => {
+      await dockpost.shell.openWindow(state.message.subject || t("compose"), state);
+      composing = null;
+    },
+  };
 
   async function load() {
     try {
@@ -298,7 +320,13 @@
       await openFolder(data.account, mailbox);
       await read(emails.find((e) => e.id === data.email.id) ?? data.email);
     });
+    // A compose window docked again: the message goes on here.
+    const offWindow = dockpost.on("windowClosed", async ({ data }) => {
+      if (!isComposeWindow(data) || (composing && !(await composer?.close()))) return;
+      composing = { account: data.account, draft: data.draft, message: data.message };
+    });
     return () => {
+      offWindow();
       offShow();
       offSync();
       offCommand();
@@ -378,7 +406,15 @@
   <article aria-label={t("message")}>
     {#if composing}
       {#key composing}
-        <Compose bind:this={composer} {dockpost} account={composing.account} draft={composing.draft} message={composing.message} onclose={composed} />
+        <Compose
+          bind:this={composer}
+          {dockpost}
+          account={composing.account}
+          draft={composing.draft}
+          message={composing.message}
+          onclose={composed}
+          move={detach}
+        />
       {/key}
     {:else if reading}
       <header>

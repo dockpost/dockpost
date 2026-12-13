@@ -23,6 +23,8 @@ export const shell = $state({
   /** A newer release, once a check found one. */
   update: null as AvailableUpdate | null,
   notice: null as string | null,
+  /** The numbers views show on their rail icons, by view. */
+  badges: {} as Record<string, number>,
   /** Counts installs and uninstalls, so the views are listed again. */
   addonsChanged: 0,
 });

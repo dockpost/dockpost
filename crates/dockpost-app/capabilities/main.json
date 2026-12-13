@@ -30,6 +30,9 @@
     "allow-update-check",
     "allow-update-install",
     "allow-open-view-window",
+    "allow-close-view-window",
+    "allow-window-returns",
+    "allow-set-badge",
     "allow-window-view",
     "allow-search"
   ]

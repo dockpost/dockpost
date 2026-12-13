@@ -80,14 +80,51 @@ impl ViewWindows {
     }
 }
 
+/// A view window the view closed, and what it handed back to the main window.
+#[derive(Clone, Serialize)]
+pub struct Closed {
+    view: String,
+    data: Value,
+}
+
+/// The main window's channel for windows that close through their view.
+pub type Returns = Listeners<Closed>;
+
+/// The main window's label, as in tauri.conf.json.
+const MAIN: &str = "main";
+
 fn refused(message: &str) -> ErrorInfo {
     ErrorInfo::new("invalid-params", message.to_owned(), &[("detail", message)])
+}
+
+fn too_large(data: &Value) -> bool {
+    serde_json::to_vec(data).map_or(true, |bytes| bytes.len() > MAX_DATA)
+}
+
+/// Closes `window`, a view window, and hands `data` to the same view in the main window.
+pub fn close(app: &AppHandle, window: &tauri::Window, data: Value) -> Result<(), ErrorInfo> {
+    if too_large(&data) {
+        return Err(refused("the data is larger than 16 KiB"));
+    }
+    let Some(Assignment { view, .. }) = app.state::<ViewWindows>().assignment(window.label())
+    else {
+        return Err(refused("only a window of its own closes this way"));
+    };
+    app.state::<Returns>().send_to(MAIN, Closed { view, data });
+    window.close().map_err(|e| {
+        let detail = e.to_string();
+        ErrorInfo::new(
+            "window",
+            format!("cannot close the window: {detail}"),
+            &[("detail", &detail)],
+        )
+    })
 }
 
 /// Opens a window with the shell showing only `view`, which gets `data` when it connects.
 /// The shell names `view` itself: a view can only open windows of its own.
 pub fn open(app: &AppHandle, view: String, title: &str, data: Value) -> Result<(), ErrorInfo> {
-    if serde_json::to_vec(&data).map_or(true, |bytes| bytes.len() > MAX_DATA) {
+    if too_large(&data) {
         return Err(refused("the window's data is larger than 16 KiB"));
     }
     let windows = app.state::<ViewWindows>();

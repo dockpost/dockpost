@@ -12,6 +12,7 @@
     "allow-sync-events",
     "allow-link-events",
     "allow-open-link",
-    "allow-open-view-window"
+    "allow-open-view-window",
+    "allow-close-view-window"
   ]
 }
