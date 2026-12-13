@@ -15,6 +15,7 @@
     removeAccount,
     setContract,
   } from "./core";
+  import { lightDismiss } from "./dismiss";
   import { t } from "./i18n.svelte";
   import { shell } from "./shell.svelte";
 
@@ -175,7 +176,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={() => (shell.sheet = null)} aria-labelledby="accounts-title">
+<dialog use:lightDismiss bind:this={dialog} onclose={() => (shell.sheet = null)} aria-labelledby="accounts-title">
   <header>
     <h2 id="accounts-title">{t("accounts.title")}</h2>
     <button class="ghost" onclick={close} aria-label={t("close")}>✕</button>
@@ -220,7 +221,7 @@
   <button class="primary add" onclick={() => ((adding = true), (error = null))}>{t("accounts.add")}</button>
 </dialog>
 
-<dialog bind:this={addDialog} onclose={addClosed} aria-labelledby="add-account-title">
+<dialog use:lightDismiss bind:this={addDialog} onclose={addClosed} aria-labelledby="add-account-title">
   <header>
     <h2 id="add-account-title">{t("accounts.add")}</h2>
     <button class="ghost" onclick={() => addDialog?.close()} aria-label={t("close")}>✕</button>

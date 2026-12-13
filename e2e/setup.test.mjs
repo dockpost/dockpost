@@ -45,3 +45,11 @@ test("a first start walks through the setup, and the accounts step returns to it
   await driver.wait(async () => !(await driver.findElements(By.css("dialog.setup[open]"))).length, 5_000);
   assert.equal(await driver.executeScript('return localStorage.getItem("dockpost.setup")'), "done");
 });
+
+test("a click outside Settings closes it", async () => {
+  await driver.findElement(By.css('header.top-bar button[aria-label="Settings"]')).click();
+  await open('dialog[aria-labelledby="settings-title"]');
+  // The top left corner is backdrop, outside the centred dialog.
+  await driver.actions().move({ x: 5, y: 5, origin: "viewport" }).click().perform();
+  await driver.wait(async () => !(await driver.findElements(By.css('dialog[aria-labelledby="settings-title"][open]'))).length, 5_000, "Settings stays open");
+});
