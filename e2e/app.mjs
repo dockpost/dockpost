@@ -24,7 +24,15 @@ export async function launch({ setup = false } = {}) {
       XDG_CACHE_HOME: join(profile, "cache"),
     },
     stdio: ["ignore", "inherit", "inherit"],
+    // A group of its own, so close() ends WebKitWebDriver and the app with it: a survivor
+    // holds the inherited output open, and CI waits for that after the tests are done.
+    detached: true,
   });
+  const stop = () => {
+    try {
+      process.kill(-driver.pid, "SIGKILL");
+    } catch {}
+  };
   let session;
   const deadline = Date.now() + 30_000;
   while (!session) {
@@ -38,23 +46,29 @@ export async function launch({ setup = false } = {}) {
       session = await Promise.race([attempt, timeout]);
     } catch (error) {
       if (Date.now() > deadline) {
-        driver.kill();
+        stop();
         throw error;
       }
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
   }
-  await session.wait(until.elementLocated(By.css("nav.rail")), 20_000);
-  if (!setup) {
-    const skip = await session.wait(until.elementLocated(By.css("dialog.setup[open] button.skip")), 10_000);
-    await skip.click();
-    await session.wait(async () => !(await session.findElements(By.css("dialog.setup[open]"))).length, 5_000);
+  try {
+    await session.wait(until.elementLocated(By.css("nav.rail")), 20_000);
+    if (!setup) {
+      const skip = await session.wait(until.elementLocated(By.css("dialog.setup[open] button.skip")), 10_000);
+      await skip.click();
+      await session.wait(async () => !(await session.findElements(By.css("dialog.setup[open]"))).length, 5_000);
+    }
+  } catch (error) {
+    await session.quit().catch(() => {});
+    stop();
+    throw error;
   }
   return {
     driver: session,
     async close() {
       await session.quit().catch(() => {});
-      driver.kill();
+      stop();
       // WebKit may still be writing its cache; a failed cleanup must not fail the after hook, which would leave its server open.
       try {
         rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
