@@ -27,7 +27,7 @@
       "name": "Calendar",
       "description": "Day and week view of every account's calendars; create, edit and remove events.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
-      "source": "https://github.com/dockpost/dockpost/tree/main/addons/calendar",
+      "source": "https://github.com/dockpost/dockcalendar",
       "recommended": true,
       "versions": [
         {
@@ -48,7 +48,7 @@
       "name": "Tasks",
       "description": "Tasks due today and every list of every account; add, complete, star and edit tasks.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
-      "source": "https://github.com/dockpost/dockpost/tree/main/addons/tasks",
+      "source": "https://github.com/dockpost/docktasks",
       "recommended": true,
       "versions": [
         {
