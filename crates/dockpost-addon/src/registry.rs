@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::{AddonId, Host, Package, Permission};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Index {
     pub addons: Vec<Listing>,
     /// Stolen author keys: their packages are refused, installed or not.
@@ -20,7 +20,7 @@ pub struct Index {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Listing {
     pub id: AddonId,
     pub name: String,
@@ -33,7 +33,7 @@ pub struct Listing {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Release {
     pub version: Version,
     pub url: String,
@@ -75,36 +75,50 @@ fn secure(url: &str) -> bool {
         .any(|p| url.starts_with(p))
 }
 
+/// IDs under this prefix belong to Dockpost's own add-ons, signed with [`PROJECT_KEY`].
+pub const RESERVED: &str = "dockpost.";
+
+/// The key Dockpost's own add-ons are signed with (docs/decisions/0010); the release
+/// workflow holds its secret half.
+pub const PROJECT_KEY: &str = "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP";
+
 impl Index {
+    /// Reads the index strictly, as the registry's CI does: one bad listing fails it.
     pub fn parse(json: &str) -> Result<Self, RegistryError> {
         let index: Self = serde_json::from_str(json).map_err(|e| invalid(e.to_string()))?;
         let mut ids = HashSet::new();
         for listing in &index.addons {
+            listing.validate()?;
             let id = listing.id.as_str();
-            if id.starts_with("dockpost.") || !ids.insert(id) {
-                return Err(invalid(format!("{id} is reserved or listed twice")));
-            }
-            PublicKey::from_base64(&listing.key)
-                .map_err(|_| invalid(format!("{id} has no valid key")))?;
-            let mut versions = HashSet::new();
-            for release in &listing.versions {
-                let v = &release.version;
-                if !versions.insert(v) || !secure(&release.url) {
-                    return Err(invalid(format!(
-                        "{id} {v} is listed twice or not over HTTPS"
-                    )));
-                }
-                if release.sha256.len() != 64
-                    || !release
-                        .sha256
-                        .bytes()
-                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-                {
-                    return Err(invalid(format!("{id} {v} has no valid sha256")));
-                }
+            if !ids.insert(id) {
+                return Err(invalid(format!("{id} is listed twice")));
             }
         }
         Ok(index)
+    }
+
+    /// Reads the index as the app does: a listing it cannot read or that breaks a rule is
+    /// skipped, so an index written for a newer Dockpost still works.
+    pub fn read(json: &str) -> Result<Self, RegistryError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Raw {
+            addons: Vec<serde_json::Value>,
+            #[serde(default)]
+            revoked_keys: Vec<String>,
+        }
+        let raw: Raw = serde_json::from_str(json).map_err(|e| invalid(e.to_string()))?;
+        let mut ids = HashSet::new();
+        let addons = raw
+            .addons
+            .into_iter()
+            .filter_map(|v| serde_json::from_value::<Listing>(v).ok())
+            .filter(|l| l.validate().is_ok() && ids.insert(l.id.as_str().to_owned()))
+            .collect();
+        Ok(Self {
+            addons,
+            revoked_keys: raw.revoked_keys,
+        })
     }
 
     pub fn listing(&self, id: &str) -> Option<&Listing> {
@@ -189,6 +203,34 @@ impl Index {
 }
 
 impl Listing {
+    fn validate(&self) -> Result<(), RegistryError> {
+        let id = self.id.as_str();
+        if id.starts_with(RESERVED) && self.key != PROJECT_KEY {
+            return Err(invalid(format!(
+                "{id} is reserved for Dockpost's own add-ons"
+            )));
+        }
+        PublicKey::from_base64(&self.key).map_err(|_| invalid(format!("{id} has no valid key")))?;
+        let mut versions = HashSet::new();
+        for release in &self.versions {
+            let v = &release.version;
+            if !versions.insert(v) || !secure(&release.url) {
+                return Err(invalid(format!(
+                    "{id} {v} is listed twice or not over HTTPS"
+                )));
+            }
+            if release.sha256.len() != 64
+                || !release
+                    .sha256
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                return Err(invalid(format!("{id} {v} has no valid sha256")));
+            }
+        }
+        Ok(())
+    }
+
     /// The newest version.
     pub fn latest(&self) -> Option<&Release> {
         self.versions
@@ -270,6 +312,41 @@ mod tests {
         assert!(Index::parse(&http).is_err());
         let reserved = index(&pk, &sha, "[]").replace("org.example.notes", "dockpost.notes");
         assert!(Index::parse(&reserved).is_err());
+        let own = index(PROJECT_KEY, &sha, "[]").replace("org.example.notes", "dockpost.notes");
+        assert!(Index::parse(&own).is_ok());
+    }
+
+    #[test]
+    fn dockpost_add_ons_name_the_project_key() {
+        for manifest in [
+            include_str!("../../../addons/mail-classic/addon.toml"),
+            include_str!("../../../addons/calendar/addon.toml"),
+            include_str!("../../../addons/tasks/addon.toml"),
+            include_str!("../../dockpost-jmap-provider/addon.toml"),
+            include_str!("../../dockpost-graph-provider/addon.toml"),
+        ] {
+            let m = crate::Manifest::parse(manifest).unwrap();
+            assert_eq!(m.key.as_deref(), Some(PROJECT_KEY), "{}", m.id.as_str());
+        }
+    }
+
+    #[test]
+    fn the_app_skips_what_it_cannot_read() {
+        let pk = key().pk.to_base64();
+        let sha = "a".repeat(64);
+        let good = index(&pk, &sha, "[]");
+        let newer = good.replacen(
+            r#"{"addons": ["#,
+            r#"{"later": 1, "addons": [{"id": "org.example.new", "unknown": true}, "#,
+            1,
+        );
+        assert!(Index::parse(&newer).is_err());
+        let read = Index::read(&newer).unwrap();
+        assert_eq!(read.addons.len(), 1);
+        assert_eq!(read.addons[0].id.as_str(), "org.example.notes");
+
+        let bad = index(&pk, &sha, r#"["mail:everything"]"#);
+        assert!(Index::read(&bad).unwrap().addons.is_empty());
     }
 
     #[test]

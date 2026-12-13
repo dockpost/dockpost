@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
-use dockpost_addon::{Manifest, Package};
+use dockpost_addon::{Manifest, Package, RESERVED};
 use dockpost_core::ErrorInfo;
 use serde::Serialize;
 use tauri::http::{Request, Response, StatusCode, header};
@@ -93,9 +93,6 @@ struct Entry {
     /// An installed package's files; built-in add-ons are served from the embedded ones.
     files: Option<Arc<BTreeMap<String, Vec<u8>>>>,
 }
-
-/// IDs under this prefix belong to the add-ons that come with Dockpost.
-const RESERVED: &str = "dockpost.";
 
 pub struct Addons {
     entries: RwLock<Vec<Entry>>,

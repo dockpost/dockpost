@@ -325,10 +325,11 @@ fn uninstall_addon(
     addons.uninstall(&id)
 }
 
-/// The registry's index, served from `registry/` in the repository until the registry
-/// moves out with the project going public; `DOCKPOST_REGISTRY` points elsewhere.
+/// The registry's index, served from `registry/` in the repository; `DOCKPOST_REGISTRY`
+/// points elsewhere. Dockpost 0.2 reads `registry/index.json`, which cannot list
+/// Dockpost's own add-ons (docs/decisions/0010).
 const REGISTRY: &str =
-    "https://raw.githubusercontent.com/dockpost/dockpost/main/registry/index.json";
+    "https://raw.githubusercontent.com/dockpost/dockpost/main/registry/v2/index.json";
 
 /// The index last read, which packages downloaded from the registry are checked against.
 #[derive(Default)]
@@ -353,8 +354,12 @@ async fn registry_index(
     let bytes = dockpost_core::download(&url, 4 << 20)
         .await
         .map_err(registry_error)?;
-    let index =
-        dockpost_addon::Index::parse(&String::from_utf8_lossy(&bytes)).map_err(registry_error)?;
+    let mut index =
+        dockpost_addon::Index::read(&String::from_utf8_lossy(&bytes)).map_err(registry_error)?;
+    // ponytail: the app still embeds its own add-ons until #97; then this line goes.
+    index
+        .addons
+        .retain(|l| !addons::Addons::is_built_in(l.id.as_str()));
     addons.set_revoked(index.revoked_keys.clone())?;
     *registry.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(index.clone());
     Ok(index)

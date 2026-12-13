@@ -170,6 +170,25 @@ git tag sdk-v1.0.0
 git push origin sdk-v1.0.0
 ```
 
+Dockpost's own add-ons are released one at a time through the registry
+([ADR 10](docs/decisions/0010-every-add-on-installs-from-the-registry.md)), by
+`.github/workflows/addon-release.yml` from a tag of the add-on's name, `v` and the version in
+its `addon.toml`: `mail-classic`, `calendar` and `tasks` for the views in `addons/`, `jmap`
+and `graph` for the providers in `crates/`.
+
+1. Set `version` in the add-on's `addon.toml` and commit it.
+2. Tag the commit and push the tag:
+
+   ```sh
+   git tag calendar-v0.2.0
+   git push origin calendar-v0.2.0
+   ```
+
+3. The workflow packs the add-on with `scripts/pack-addon.sh`, signs it with the project's
+   key from the Actions secret `ADDON_SIGNING_KEY` and publishes the package as a release
+   that is not marked latest. Its summary shows the version's registry entry: add it to
+   `registry/v2/index.json` in a pull request.
+
 ## Licence
 
 [MPL-2.0](LICENSE). Add-ons talk to Dockpost only through its contracts, so
