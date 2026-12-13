@@ -53,7 +53,6 @@ impl Error {
             Error::InvalidParams(_) => "invalid-params",
             Error::Addon(_) => "addon",
             Error::AddonInUse(_) => "addon-in-use",
-            Error::BuiltInAddon(_) => "built-in-addon",
         }
     }
 
@@ -68,7 +67,7 @@ impl Error {
             Error::HttpStatus(status) => ("status", status.to_string()),
             Error::UnknownAccount(account) => ("account", account.clone()),
             Error::UnknownProvider(provider) => ("provider", provider.clone()),
-            Error::AddonInUse(addon) | Error::BuiltInAddon(addon) => ("addon", addon.clone()),
+            Error::AddonInUse(addon) => ("addon", addon.clone()),
             Error::UnknownMethod(method) | Error::InvalidParams(method) => {
                 ("method", method.clone())
             }

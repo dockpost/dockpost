@@ -90,8 +90,6 @@ pub enum Error {
     Addon(String),
     #[error("accounts still use {0}; remove them first")]
     AddonInUse(String),
-    #[error("{0} comes with Dockpost and cannot be replaced or removed")]
-    BuiltInAddon(String),
 }
 
 impl From<keyring_core::Error> for Error {
@@ -116,7 +114,7 @@ pub struct OAuthProvider {
 pub struct Core<T: Transport> {
     cache: Mutex<Cache>,
     http: Arc<T>,
-    /// The installed provider add-ons; the built-in JMAP provider comes first.
+    /// The installed provider add-ons.
     providers: RwLock<Vec<Arc<addons::Provider<T>>>>,
     /// Where provider databases live, and their key; without it they live in memory.
     addon_data: Option<(PathBuf, [u8; 32])>,
@@ -127,19 +125,30 @@ pub struct Core<T: Transport> {
 }
 
 impl<T: Transport> Core<T> {
-    /// Fails only if the built-in provider add-ons cannot be loaded.
-    pub fn new(cache: Cache, http: T) -> Result<Self, Error> {
-        Ok(Self {
+    /// A core without providers: they come from installed packages (`install_provider`).
+    pub fn new(cache: Cache, http: T) -> Self {
+        Self {
             cache: Mutex::new(cache),
             http: Arc::new(http),
-            providers: RwLock::new(vec![
-                Arc::new(addons::Provider::jmap()?),
-                Arc::new(addons::Provider::graph()?),
-            ]),
+            providers: RwLock::default(),
             addon_data: None,
             pages: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
-        })
+        }
+    }
+
+    /// Adds the JMAP and Graph providers as built with this crate, for development builds
+    /// and tests; an installed package of the same ID replaces one.
+    #[cfg(debug_assertions)]
+    pub fn with_dev_providers(self) -> Result<Self, Error> {
+        self.providers
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend([
+                Arc::new(addons::Provider::jmap()?),
+                Arc::new(addons::Provider::graph()?),
+            ]);
+        Ok(self)
     }
 
     /// Keeps each provider's own database in `dir`, encrypted with `key`; without this
@@ -168,9 +177,6 @@ impl<T: Transport> Core<T> {
             .providers
             .write()
             .unwrap_or_else(PoisonError::into_inner);
-        if providers.iter().any(|p| p.id == id && p.built_in) {
-            return Err(Error::BuiltInAddon(id.to_owned()));
-        }
         providers.retain(|p| p.id != id);
         providers.push(Arc::new(provider));
         Ok(())
@@ -187,9 +193,6 @@ impl<T: Transport> Core<T> {
                 .providers
                 .write()
                 .unwrap_or_else(PoisonError::into_inner);
-            if providers.iter().any(|p| p.id == id && p.built_in) {
-                return Err(Error::BuiltInAddon(id.to_owned()));
-            }
             providers.retain(|p| p.id != id);
         }
         if let Some((dir, _)) = &self.addon_data {

@@ -118,8 +118,6 @@
     <button class="ghost action" disabled={busy} onclick={() => offer(() => registryDownload(id, release.version))}>
       {t("registry.update", { version: release.version })}
     </button>
-  {:else if addon?.builtIn}
-    <span class="muted">{t("addons.builtIn")}</span>
   {:else if addon}
     <button class="ghost action" class:danger={removing === id} onclick={() => uninstall(addon)}>
       {t(removing === id ? "addons.confirmRemove" : "addons.remove")}
@@ -196,8 +194,7 @@
       </ul>
       <h4>{t("addons.author")}</h4>
       <p class="muted">
-        {#if addon?.builtIn}{t("addons.comesWith")}
-        {:else if key}{t("addons.signed", { key })}
+        {#if key}{t("addons.signed", { key })}
         {:else}{t("addons.unsignedShort")}{/if}
       </p>
       {#if listing?.source}

@@ -80,9 +80,14 @@ pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
 pub(crate) use tasks_bindings::exports::dockpost::provider::tasks_store as tasks;
 
+// Dockpost's own providers as built with this crate, for development builds and tests.
+#[cfg(debug_assertions)]
 const JMAP_MANIFEST: &str = include_str!("../../dockpost-jmap-provider/addon.toml");
+#[cfg(debug_assertions)]
 const JMAP_COMPONENT: &[u8] = include_bytes!(env!("DOCKPOST_JMAP_PROVIDER"));
+#[cfg(debug_assertions)]
 const GRAPH_MANIFEST: &str = include_str!("../../dockpost-graph-provider/addon.toml");
+#[cfg(debug_assertions)]
 const GRAPH_COMPONENT: &[u8] = include_bytes!(env!("DOCKPOST_GRAPH_PROVIDER"));
 
 /// The largest response body handed to a component.
@@ -196,8 +201,6 @@ fn addon(error: impl std::fmt::Display) -> Error {
 pub(crate) struct Provider<T: Transport> {
     /// The add-on ID accounts it serves are stored under.
     pub(crate) id: String,
-    /// Comes with the app, so it is never replaced or removed.
-    pub(crate) built_in: bool,
     pub(crate) account: Option<dockpost_addon::AccountEntry>,
     signs_in: account_bindings::AccountProviderPre<HostState<T>>,
     /// Only for providers of `mail.store`.
@@ -212,18 +215,21 @@ pub(crate) struct Provider<T: Transport> {
 }
 
 impl<T: Transport> Provider<T> {
+    #[cfg(debug_assertions)]
     pub(crate) fn jmap() -> Result<Self, Error> {
         static COMPONENT: OnceLock<Result<Component, String>> = OnceLock::new();
-        Self::built_in(&COMPONENT, JMAP_MANIFEST, JMAP_COMPONENT)
+        Self::dev(&COMPONENT, JMAP_MANIFEST, JMAP_COMPONENT)
     }
 
+    #[cfg(debug_assertions)]
     pub(crate) fn graph() -> Result<Self, Error> {
         static COMPONENT: OnceLock<Result<Component, String>> = OnceLock::new();
-        Self::built_in(&COMPONENT, GRAPH_MANIFEST, GRAPH_COMPONENT)
+        Self::dev(&COMPONENT, GRAPH_MANIFEST, GRAPH_COMPONENT)
     }
 
-    /// Compiles a built-in component once per process.
-    fn built_in(
+    /// Compiles one of the providers built with this crate once per process.
+    #[cfg(debug_assertions)]
+    fn dev(
         compiled: &OnceLock<Result<Component, String>>,
         manifest: &str,
         bytes: &[u8],
@@ -232,9 +238,7 @@ impl<T: Transport> Provider<T> {
             .get_or_init(|| Component::new(engine(), bytes).map_err(|e| e.to_string()))
             .as_ref()
             .map_err(addon)?;
-        let mut provider = Self::load(manifest, component, Limits::PROVIDER)?;
-        provider.built_in = true;
-        Ok(provider)
+        Self::load(manifest, component, Limits::PROVIDER)
     }
 
     /// Compiles an installed package's component.
@@ -251,6 +255,7 @@ impl<T: Transport> Provider<T> {
 
     /// Checks the manifest and links the component against only the host interfaces a
     /// provider gets: `http`, and the WASI basics without files, sockets or environment.
+    #[cfg(any(test, debug_assertions))]
     pub(crate) fn load(
         manifest: &str,
         component: &Component,
@@ -269,7 +274,6 @@ impl<T: Transport> Provider<T> {
         let serves_mail = serves("mail.store");
         Ok(Self {
             id: manifest.id.as_str().to_owned(),
-            built_in: false,
             account: manifest.contributes.account.clone(),
             signs_in: account_bindings::AccountProviderPre::new(pre.clone()).map_err(addon)?,
             calendar: serves("calendar.store")

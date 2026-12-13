@@ -1,18 +1,20 @@
-//! The add-ons' views, built in or installed from packages: their manifests, and the
-//! `dockpost-addon:` scheme that serves their files to sandboxed iframes, each under its
-//! own CSP.
+//! The installed add-ons' views: their manifests, and the `dockpost-addon:` scheme that
+//! serves their files to sandboxed iframes, each under its own CSP. Development builds also
+//! load Dockpost's own views from `dist-addons/`.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
-use dockpost_addon::{Manifest, Package, RESERVED};
+use dockpost_addon::{Manifest, PROJECT_KEY, Package, RESERVED};
 use dockpost_core::ErrorInfo;
 use serde::Serialize;
 use tauri::http::{Request, Response, StatusCode, header};
 
-mod embedded {
+/// Dockpost's own views as `npm run build` left them, for development builds and tests.
+#[cfg(debug_assertions)]
+mod dev {
     include!(concat!(env!("OUT_DIR"), "/addons.rs"));
 }
 
@@ -76,7 +78,6 @@ pub struct InstalledAddon {
     id: String,
     version: String,
     title: String,
-    built_in: bool,
     /// Its author's key was revoked in the registry since it was installed.
     revoked: bool,
     provides: Vec<String>,
@@ -84,16 +85,16 @@ pub struct InstalledAddon {
     network: Vec<String>,
     actions: Vec<String>,
     signs_in: bool,
-    /// The author's key, shortened; built-in add-ons have none.
+    /// The author's key, shortened; unsigned add-ons have none.
     key: Option<String>,
 }
 
 struct Entry {
     manifest: Manifest,
-    /// An installed package's files; built-in add-ons are served from the embedded ones.
-    files: Option<Arc<BTreeMap<String, Vec<u8>>>>,
+    files: Arc<BTreeMap<String, Vec<u8>>>,
 }
 
+#[derive(Default)]
 pub struct Addons {
     entries: RwLock<Vec<Entry>>,
     /// Where installed packages are kept, one `<id>.zip` each.
@@ -143,22 +144,36 @@ fn title(m: &Manifest) -> String {
 }
 
 impl Addons {
-    pub fn built_in() -> Result<Self, dockpost_addon::Error> {
-        let entries = embedded::FILES
-            .iter()
-            .filter(|(path, _)| path.ends_with("/addon.toml"))
-            .map(|(_, bytes)| {
-                Manifest::parse(&String::from_utf8_lossy(bytes)).map(|manifest| Entry {
-                    manifest,
-                    files: None,
-                })
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            entries: RwLock::new(entries),
-            dir: None,
-            revoked: RwLock::default(),
-        })
+    /// Adds Dockpost's own views from the build, and the providers the core loads with
+    /// `with_dev_providers`, as if installed; an installed package of the same ID replaces one.
+    #[cfg(debug_assertions)]
+    pub fn with_dev_addons(self) -> Result<Self, dockpost_addon::Error> {
+        let mut entries = Vec::new();
+        for manifest in [
+            include_str!("../../dockpost-jmap-provider/addon.toml"),
+            include_str!("../../dockpost-graph-provider/addon.toml"),
+        ] {
+            entries.push(Entry {
+                manifest: Manifest::parse(manifest)?,
+                files: Arc::default(),
+            });
+        }
+        for (path, bytes) in dev::FILES {
+            let Some(id) = path.strip_suffix("/addon.toml") else {
+                continue;
+            };
+            let prefix = format!("{id}/");
+            let files = dev::FILES
+                .iter()
+                .filter_map(|(p, b)| Some((p.strip_prefix(&prefix)?.to_owned(), b.to_vec())))
+                .collect();
+            entries.push(Entry {
+                manifest: Manifest::parse(&String::from_utf8_lossy(bytes))?,
+                files: Arc::new(files),
+            });
+        }
+        *self.entries.write().unwrap_or_else(PoisonError::into_inner) = entries;
+        Ok(self)
     }
 
     /// Adds the packages kept in `dir` and returns them, so their providers can be loaded.
@@ -182,9 +197,10 @@ impl Addons {
             .entries
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner);
+        entries.retain(|e| !packages.iter().any(|p| p.manifest.id == e.manifest.id));
         entries.extend(packages.iter().map(|p| Entry {
             manifest: p.manifest.clone(),
-            files: Some(Arc::new(p.files.clone())),
+            files: Arc::new(p.files.clone()),
         }));
         self.dir = Some(dir.to_owned());
         let revoked = std::fs::read(dir.join(REVOKED_FILE)).unwrap_or_default();
@@ -211,9 +227,11 @@ impl Addons {
     pub fn inspect(&self, bytes: &[u8]) -> Result<(Package, AddonSummary), ErrorInfo> {
         let package = Package::read(bytes).map_err(invalid_package)?;
         let m = &package.manifest;
-        if m.id.as_str().starts_with(RESERVED) {
+        if m.id.as_str().starts_with(RESERVED)
+            && !(package.signed && m.key.as_deref() == Some(PROJECT_KEY))
+        {
             return Err(invalid_package(format!(
-                "IDs starting with {RESERVED} are kept for the add-ons that come with Dockpost"
+                "IDs starting with {RESERVED} are kept for Dockpost's own add-ons, signed with its key"
             )));
         }
         if m.key.as_ref().is_some_and(|k| self.is_revoked(k)) {
@@ -273,7 +291,7 @@ impl Addons {
         entries.retain(|e| e.manifest.id.as_str() != id);
         entries.push(Entry {
             manifest: package.manifest.clone(),
-            files: Some(Arc::new(package.files.clone())),
+            files: Arc::new(package.files.clone()),
         });
         Ok(())
     }
@@ -297,11 +315,6 @@ impl Addons {
         Ok(())
     }
 
-    /// Whether `id` comes with Dockpost.
-    pub fn is_built_in(id: &str) -> bool {
-        id.starts_with(RESERVED)
-    }
-
     /// Deletes an installed package; the core forgets its provider, database and settings.
     pub fn uninstall(&self, id: &str) -> Result<(), ErrorInfo> {
         if let Some(dir) = &self.dir {
@@ -313,7 +326,7 @@ impl Addons {
         self.entries
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|e| e.manifest.id.as_str() != id || e.files.is_none());
+            .retain(|e| e.manifest.id.as_str() != id);
         Ok(())
     }
 
@@ -325,7 +338,6 @@ impl Addons {
                 id: e.manifest.id.as_str().to_owned(),
                 version: e.manifest.version.to_string(),
                 title: title(&e.manifest),
-                built_in: e.files.is_none(),
                 revoked: e.manifest.key.as_ref().is_some_and(|k| self.is_revoked(k)),
                 provides: e
                     .manifest
@@ -379,26 +391,21 @@ impl Addons {
     }
 }
 
-/// Serves `/<add-on id>/<file>` from the embedded add-ons and the installed packages. HTML
+/// Serves `/<add-on id>/<file>` from the add-ons' files. HTML
 /// gets a CSP that allows only the add-on's own files, no network, and embedding only by
 /// the shell.
 pub fn serve(addons: &Addons, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let path = request.uri().path().trim_start_matches('/');
     let (addon, file) = path.split_once('/').unwrap_or((path, ""));
-    let embedded = embedded::FILES
-        .iter()
-        .find(|(served, _)| *served == path)
-        .map(|(_, bytes)| Cow::Borrowed(*bytes));
-    let installed = || {
+    let bytes = {
         let entries = addons.entries();
-        let files = entries
+        entries
             .iter()
-            .find(|e| e.manifest.id.as_str() == addon)?
-            .files
-            .as_ref()?;
-        files.get(file).map(|bytes| Cow::Owned(bytes.clone()))
+            .find(|e| e.manifest.id.as_str() == addon)
+            .and_then(|e| e.files.get(file))
+            .map(|bytes| Cow::Owned(bytes.clone()))
     };
-    let Some(bytes) = embedded.or_else(installed) else {
+    let Some(bytes) = bytes else {
         return Response::builder()
             .status(StatusCode::NOT_FOUND)
             .body(Cow::Borrowed(&[][..]))
@@ -444,7 +451,7 @@ mod tests {
 
     fn get(path: &str) -> Response<Cow<'static, [u8]>> {
         serve(
-            &Addons::built_in().unwrap(),
+            &Addons::default().with_dev_addons().unwrap(),
             Request::builder()
                 .uri(format!("{ORIGIN}{path}"))
                 .body(Vec::new())
@@ -453,8 +460,8 @@ mod tests {
     }
 
     #[test]
-    fn lists_the_built_in_mail_view() {
-        let views = Addons::built_in().unwrap().views();
+    fn lists_the_dev_mail_view() {
+        let views = Addons::default().with_dev_addons().unwrap().views();
         let mail = views
             .iter()
             .find(|v| v.slot.as_deref() == Some("mail.view"))
@@ -465,8 +472,22 @@ mod tests {
     }
 
     #[test]
-    fn serves_every_built_in_view_its_rail_icon() {
-        for view in Addons::built_in().unwrap().views() {
+    fn lists_every_dev_add_on_the_core_runs() {
+        let installed = Addons::default().with_dev_addons().unwrap().installed();
+        for id in [
+            "dockpost.mail-classic",
+            "dockpost.calendar",
+            "dockpost.tasks",
+            "dockpost.jmap",
+            "dockpost.graph",
+        ] {
+            assert!(installed.iter().any(|a| a.id == id), "{id}");
+        }
+    }
+
+    #[test]
+    fn serves_every_dev_view_its_rail_icon() {
+        for view in Addons::default().with_dev_addons().unwrap().views() {
             let icon = view.icon.unwrap();
 
             assert_eq!(
@@ -567,7 +588,7 @@ mod tests {
     #[test]
     fn signed_updates_keep_their_key_and_tampered_packages_are_refused() {
         let dir = std::env::temp_dir().join(format!("dockpost-signed-{}", std::process::id()));
-        let (addons, _) = Addons::built_in().unwrap().with_installed(&dir);
+        let (addons, _) = Addons::default().with_installed(&dir);
         let (first, second) = (author(), author());
         let id = "org.example.notes";
         let v1 = signed_package(id, "1.0.0", "[]", Some(&first), b"<p>notes");
@@ -601,7 +622,7 @@ mod tests {
     #[test]
     fn installs_serves_updates_and_uninstalls_a_view_package() {
         let dir = std::env::temp_dir().join(format!("dockpost-packages-{}", std::process::id()));
-        let (addons, loaded) = Addons::built_in().unwrap().with_installed(&dir);
+        let (addons, loaded) = Addons::default().with_installed(&dir);
         let first = package("1.0.0", r#"["mail:read"]"#);
         let page = |addons: &Addons| {
             let request = Request::builder()
@@ -616,7 +637,7 @@ mod tests {
         let (_, update) = addons
             .inspect(&package("1.1.0", r#"["mail:read", "mail:send"]"#))
             .unwrap();
-        let (reloaded, again) = Addons::built_in().unwrap().with_installed(&dir);
+        let (reloaded, again) = Addons::default().with_installed(&dir);
 
         assert!(loaded.is_empty());
         assert_eq!(summary.new_permissions, ["mail:read"]);
@@ -635,18 +656,45 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_built_in_ids_to_itself() {
-        let refused =
-            Addons::built_in()
-                .unwrap()
-                .inspect(&package_of("dockpost.notes", "1.0.0", "[]"));
+    fn keeps_dockpost_ids_to_the_project_key() {
+        let addons = Addons::default();
+        let unsigned = addons.inspect(&package_of("dockpost.notes", "1.0.0", "[]"));
+        let other = addons.inspect(&signed_package(
+            "dockpost.notes",
+            "1.0.0",
+            "[]",
+            Some(&author()),
+            b"<p>notes",
+        ));
 
-        assert!(matches!(refused, Err(e) if e.code == "invalid-package"));
-        assert!(Addons::is_built_in("dockpost.mail-classic"));
+        assert!(matches!(unsigned, Err(e) if e.code == "invalid-package"));
+        assert!(matches!(other, Err(e) if e.code == "invalid-package"));
     }
 
     #[test]
-    fn serves_nothing_outside_the_embedded_files() {
+    fn an_installed_package_replaces_the_dev_view() {
+        let dir = std::env::temp_dir().join(format!("dockpost-dev-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = package_of("dockpost.mail-classic", "9.0.0", "[]");
+        std::fs::write(dir.join("dockpost.mail-classic.zip"), first).unwrap();
+        let (addons, _) = Addons::default()
+            .with_dev_addons()
+            .unwrap()
+            .with_installed(&dir);
+
+        let mail: Vec<_> = addons
+            .installed()
+            .into_iter()
+            .filter(|a| a.id == "dockpost.mail-classic")
+            .collect();
+
+        assert_eq!(mail.len(), 1);
+        assert_eq!(mail[0].version, "9.0.0");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn serves_nothing_outside_the_add_ons_files() {
         for path in [
             "/dockpost.mail-classic/../../Cargo.toml",
             "/dockpost.mail-classic/missing.js",
