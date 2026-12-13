@@ -39,6 +39,19 @@
   let adding = $state(false);
 
   let dialog: HTMLDialogElement | undefined = $state();
+  /** The add-account steps, a dialog of their own over the overview. */
+  let addDialog: HTMLDialogElement | undefined = $state();
+
+  $effect(() => {
+    if (adding && addDialog && !addDialog.open) addDialog.showModal();
+  });
+
+  /** The add dialog closed, by finishing, Escape or its close button: back to the overview. */
+  function addClosed() {
+    adding = false;
+    address = "";
+    startOver();
+  }
 
   $effect(() =>
     onSyncEvents((event) => {
@@ -105,9 +118,7 @@
         ? await addAccountOAuth(service, issuer, clientId, address)
         : await addAccount(service, username, password);
     accounts = [...accounts.filter((a) => a.id !== account.id), account];
-    address = "";
-    startOver();
-    adding = false;
+    addDialog?.close();
     void showMailboxes(account.id);
   }
 
@@ -124,7 +135,7 @@
 
   function back() {
     if (service) startOver();
-    else ((adding = false), (error = null));
+    else addDialog?.close();
   }
 
   function startOver() {
@@ -170,7 +181,6 @@
     <button class="ghost" onclick={close} aria-label={t("close")}>✕</button>
   </header>
 
-  {#if !adding}
   {#if accounts.length}
     <ul class="accounts">
       {#each accounts as account (account.id)}
@@ -208,12 +218,15 @@
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <button class="primary add" onclick={() => ((adding = true), (error = null))}>{t("accounts.add")}</button>
-  {:else}
+</dialog>
+
+<dialog bind:this={addDialog} onclose={addClosed} aria-labelledby="add-account-title">
+  <header>
+    <h2 id="add-account-title">{t("accounts.add")}</h2>
+    <button class="ghost" onclick={() => addDialog?.close()} aria-label={t("close")}>✕</button>
+  </header>
   <form onsubmit={submit}>
-    <div class="step">
-      <h3>{t("accounts.add")}</h3>
-      <span class="muted small">{t("accounts.step", { step: service ? 2 : 1, of: 2 })}</span>
-    </div>
+    <p class="muted small">{t("accounts.step", { step: service ? 2 : 1, of: 2 })}</p>
     <p class="lead">{t(service ? "accounts.stepSignIn" : "accounts.stepAddress")}</p>
     {#if !service}
       <label>
@@ -229,7 +242,7 @@
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="buttons">
-        {#if accounts.length}<button type="button" class="ghost" onclick={back}>{t("accounts.back")}</button>{/if}
+        <button type="button" class="ghost" onclick={back}>{t("cancel")}</button>
         <button class="primary" disabled={busy}>
           {busy ? t("accounts.searching") : t("accounts.continue")}
         </button>
@@ -286,7 +299,6 @@
       </p>
     {/if}
   </form>
-  {/if}
 </dialog>
 
 <style>
@@ -313,10 +325,6 @@
   h2 {
     margin: 0;
     font-size: 17px;
-  }
-  h3 {
-    margin: 0 0 4px;
-    font-size: 14px;
   }
   .accounts {
     list-style: none;
@@ -365,11 +373,6 @@
   }
   .add {
     margin-top: 16px;
-  }
-  .step {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
   }
   .lead {
     margin: 0;

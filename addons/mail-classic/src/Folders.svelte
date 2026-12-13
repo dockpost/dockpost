@@ -88,6 +88,11 @@
 
   const isFirst = (account: string, folder: Mailbox) => siblings(folders[account] ?? [], mine(account), folder)[0] === folder.id;
 
+  function toggleExpanded(account: string, id: string) {
+    const expanded = mine(account).expanded;
+    save(account, { expanded: expanded.includes(id) ? expanded.filter((e) => e !== id) : [...expanded, id] });
+  }
+
   function toggleHidden(account: string, id: string) {
     const hidden = mine(account).hidden;
     save(account, { hidden: hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id] });
@@ -117,7 +122,7 @@
       </Button>
     </div>
     <ul>
-      {#each tree(folders[account.id] ?? [], mine(account.id), isEditing) as { folder, depth } (folder.id)}
+      {#each tree(folders[account.id] ?? [], mine(account.id), isEditing, open?.account === account.id ? open.mailbox : null) as { folder, depth, parent, expanded } (folder.id)}
         {@const icon = iconOf(folder, mine(account.id))}
         {#if isEditing}
           <li
@@ -166,6 +171,19 @@
           {/if}
         {:else}
           <li style:--depth={depth}>
+            {#if parent}
+              <button
+                class="chevron"
+                class:expanded
+                aria-expanded={expanded}
+                aria-label={t(expanded ? "folders.collapse" : "folders.expand", { name: folder.name })}
+                onclick={() => toggleExpanded(account.id, folder.id)}
+              >
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg>
+              </button>
+            {:else}
+              <span class="chevron" aria-hidden="true"></span>
+            {/if}
             <button
               id="f-{folder.id}"
               class="folder"
@@ -283,6 +301,30 @@
   }
   .folder .name {
     color: var(--ink);
+  }
+  .chevron {
+    flex: none;
+    width: 18px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+  }
+  button.chevron:hover {
+    color: var(--ink);
+  }
+  .chevron svg {
+    transition: rotate var(--fast, 140ms) ease;
+  }
+  .chevron.expanded svg {
+    rotate: 90deg;
+  }
+  .chevron path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .folder:hover {
     background: var(--hover);

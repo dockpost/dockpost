@@ -126,6 +126,13 @@ export interface InstalledAddon {
   builtIn: boolean;
   /** Its author's key was revoked in the registry. */
   revoked: boolean;
+  provides: string[];
+  permissions: string[];
+  network: string[];
+  actions: string[];
+  signsIn: boolean;
+  /** The author's key, shortened; built-in add-ons have none. */
+  key: string | null;
 }
 
 /** The add-on registry's index; see docs/decisions/0007. */

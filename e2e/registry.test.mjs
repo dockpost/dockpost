@@ -66,7 +66,7 @@ test("the registry lists the newest version, marked verified", async () => {
   const notes = await row("Notes");
   assert.match(await notes.getText(), /1\.1\.0/);
   assert.match(await notes.getText(), /Verified/);
-  assert.equal(await notes.findElement(By.css("button")).getText(), "Install");
+  assert.equal(await notes.findElement(By.css("button.action")).getText(), "Install");
 });
 
 test("after installing 1.0.0 from a file, the registry offers the update", async () => {
@@ -77,7 +77,7 @@ test("after installing 1.0.0 from a file, the registry offers the update", async
 });
 
 test("an update that asks for more waits for consent, and Cancel keeps 1.0.0", async () => {
-  await (await row("Notes")).findElement(By.css("button")).click();
+  await (await row("Notes")).findElement(By.css("button.action")).click();
   const dialog = await consent();
   assert.match(await dialog.getText(), /Update from 1\.0\.0 to 1\.1\.0/);
   assert.match(await dialog.getText(), /Change your tasks\s*new/);
@@ -87,14 +87,14 @@ test("an update that asks for more waits for consent, and Cancel keeps 1.0.0", a
 });
 
 test("agreeing installs the update from the registry", async () => {
-  await (await row("Notes")).findElement(By.css("button")).click();
+  await (await row("Notes")).findElement(By.css("button.action")).click();
   await (await consent()).findElement(By.css("button.primary")).click();
   await byText(driver, "Notes 1.1.0 installed");
   await driver.wait(async () => (await (await row("Notes")).getText()).includes("Installed"), 10_000);
 });
 
 test("a download that does not match its entry is refused", async () => {
-  await (await row("Broken")).findElement(By.css("button")).click();
+  await (await row("Broken")).findElement(By.css("button.action")).click();
   await byText(driver, "its checksum differs");
   assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
 });
