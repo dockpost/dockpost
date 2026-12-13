@@ -145,6 +145,8 @@ export interface RegistryIndex {
     key: string;
     source: string;
     versions: { version: string; permissions: string[]; network: string[]; verified: boolean }[];
+    /** The first-run setup offers it, checked. */
+    recommended: boolean;
   }[];
 }
 
