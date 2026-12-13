@@ -45,6 +45,16 @@ registerCommand({
 });
 
 registerCommand({
+  id: "setup",
+  get title() {
+    return t("command.setup");
+  },
+  run: () => {
+    shell.setup = 0;
+  },
+});
+
+registerCommand({
   id: "about",
   get title() {
     return t("command.about");

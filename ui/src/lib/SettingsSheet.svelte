@@ -2,15 +2,12 @@
   import { invoke } from "@tauri-apps/api/core";
 
   import { errorMessage, updateCheck } from "./core";
-  import { CATALOGS, chooseLanguage, language, languageName, systemLanguage, t } from "./i18n.svelte";
+  import { t } from "./i18n.svelte";
+  import Preferences from "./Preferences.svelte";
   import { shell } from "./shell.svelte";
-  import { applyTheme, loadTheme, saveTheme, type Theme } from "./theme";
   import { setUpdatesEnabled, updatesEnabled } from "./updates";
 
-  const THEMES = ["system", "light", "dark"] as const satisfies readonly Theme[];
-
   let dialog: HTMLDialogElement | undefined = $state();
-  let theme: Theme = $state(loadTheme(localStorage));
   let version: string | null = $state(null);
   let checking = $state(false);
   let checked: string | null = $state(null);
@@ -18,7 +15,6 @@
   $effect(() => {
     if (shell.sheet === "settings" && dialog && !dialog.open) {
       dialog.showModal();
-      theme = loadTheme(localStorage);
       checked = null;
       invoke<{ version: string }>("core_info").then(
         (info) => (version = info.version),
@@ -26,12 +22,6 @@
       );
     }
   });
-
-  function chooseTheme(next: Theme) {
-    theme = next;
-    saveTheme(localStorage, next);
-    applyTheme(next);
-  }
 
   /** A found update shows in the update notice; here only the outcome is said. */
   async function checkNow() {
@@ -53,25 +43,7 @@
     <h2 id="settings-title">{t("settings.title")}</h2>
     <button class="ghost" onclick={() => dialog?.close()} aria-label={t("close")}>✕</button>
   </header>
-  <label>
-    {t("settings.language")}
-    <select value={language.chosen ?? ""} onchange={(e) => chooseLanguage(e.currentTarget.value || null)}>
-      <option value="">{t("settings.system", { language: languageName(systemLanguage()) })}</option>
-      {#each Object.keys(CATALOGS) as tag (tag)}
-        <option value={tag} lang={tag}>{languageName(tag)}</option>
-      {/each}
-    </select>
-  </label>
-  <p class="muted">{t("settings.languageHelp")}</p>
-
-  <label>
-    {t("settings.theme")}
-    <select value={theme} onchange={(e) => chooseTheme(e.currentTarget.value as Theme)}>
-      {#each THEMES as option (option)}
-        <option value={option}>{t(`theme.${option}`)}</option>
-      {/each}
-    </select>
-  </label>
+  {#key shell.sheet}<Preferences />{/key}
 
   <div class="updates">
     <label class="check">
@@ -116,22 +88,11 @@
     margin: 22px 0 6px;
     font-size: 14px;
   }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-top: 14px;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  label:first-of-type {
-    margin-top: 0;
-  }
   label.check {
-    flex-direction: row;
+    display: flex;
     align-items: center;
-    margin: 0;
-    color: var(--ink);
+    gap: 6px;
+    font-size: 13px;
   }
   .updates {
     display: flex;
@@ -139,14 +100,6 @@
     justify-content: space-between;
     gap: 8px;
     margin-top: 16px;
-  }
-  select {
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--paper);
-    color: var(--ink);
-    font: inherit;
   }
   .about {
     margin: 0;

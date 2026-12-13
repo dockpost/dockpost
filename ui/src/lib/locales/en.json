@@ -144,5 +144,21 @@
   "addons.author": "Author",
   "addons.comesWith": "Comes with Dockpost",
   "addons.unsignedShort": "Not signed",
-  "addons.source": "Source code"
+  "addons.source": "Source code",
+  "command.setup": "Run the first-run setup again",
+  "setup.step": "Step {step} of {of}",
+  "setup.skip": "Skip setup",
+  "setup.finish": "Start using Dockpost",
+  "setup.welcome.title": "Welcome to Dockpost",
+  "setup.welcome.text": "A few choices, then your mail. Everything here can be changed later in the settings.",
+  "setup.updates.title": "Updates",
+  "setup.updates.text": "Dockpost can look for a new version when it starts. It installs one only when you say so.",
+  "setup.accounts.title": "Your accounts",
+  "setup.accounts.text": "Add a mail account. Its calendars and tasks come with it where the server offers them.",
+  "setup.accounts.added.one": "{count} account added.",
+  "setup.accounts.added.other": "{count} accounts added.",
+  "setup.accounts.more": "Add another account",
+  "setup.addons.title": "Add-ons",
+  "setup.addons.text": "Mail, Calendar and Tasks are built in. Add-ons from the registry add more views and providers.",
+  "setup.addons.browse": "Browse add-ons"
 }

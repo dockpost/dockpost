@@ -12,8 +12,8 @@ export { By, until };
 const app = process.env.DOCKPOST_E2E_APP;
 export const fixtures = process.env.DOCKPOST_E2E_FIXTURES ?? "";
 
-/** A fresh app: empty data and settings, nothing installed, no accounts. */
-export async function launch() {
+/** A fresh app: empty data and settings, nothing installed, no accounts; its first-run setup skipped unless `setup` is set. */
+export async function launch({ setup = false } = {}) {
   if (!app) throw new Error("run the end-to-end tests through scripts/e2e.sh");
   const profile = mkdtempSync(join(tmpdir(), "dockpost-e2e-"));
   const driver = spawn("tauri-driver", ["--port", "4444"], {
@@ -45,6 +45,11 @@ export async function launch() {
     }
   }
   await session.wait(until.elementLocated(By.css("nav.rail")), 20_000);
+  if (!setup) {
+    const skip = await session.wait(until.elementLocated(By.css("dialog.setup[open] button.skip")), 10_000);
+    await skip.click();
+    await session.wait(async () => !(await session.findElements(By.css("dialog.setup[open]"))).length, 5_000);
+  }
   return {
     driver: session,
     async close() {
