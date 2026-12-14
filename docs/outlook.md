@@ -5,7 +5,8 @@ issues tokens only to registered apps, so the project registers one app in
 Microsoft Entra ID, and every Dockpost installation uses it. Users register
 nothing: they enter their address, sign in at Microsoft and consent once.
 
-The app's client ID is in `crates/dockpost-graph-provider/addon.toml`. It is
+The app's client ID is in the Graph provider's `addon.toml`, in
+[dockpost/dockoutlook](https://github.com/dockpost/dockoutlook). It is
 not a secret: Dockpost is a public client and proves each sign-in with PKCE,
 not with a client secret.
 

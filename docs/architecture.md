@@ -404,8 +404,8 @@ personal Microsoft accounts, as a public client with a loopback redirect;
 [outlook.md](outlook.md) describes the registration. Personal accounts need no admin consent. EWS is
 not used; Microsoft is retiring it in Exchange Online.
 
-**How the Graph provider maps mail.** `crates/dockpost-graph-provider`
-serves an account from the API root (`https://graph.microsoft.com/v1.0`):
+**How the Graph provider maps mail.** The Graph provider
+([dockpost/dockoutlook](https://github.com/dockpost/dockoutlook)) serves an account from the API root (`https://graph.microsoft.com/v1.0`):
 
 - Folders come from `mailFolders/delta`, listed in full on every sync; roles
   from the well-known folder names (`inbox`, `sentitems`, …) in one `$batch`.

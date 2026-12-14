@@ -1228,16 +1228,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dockpost-graph-provider"
-version = "0.2.0"
-dependencies = [
- "jiff 1.1.0",
- "serde",
- "serde_json",
- "wit-bindgen 0.64.0",
-]
-
-[[package]]
 name = "dockpost-jmap"
 version = "0.1.0"
 dependencies = [
@@ -2457,7 +2447,6 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core 1.1.0",
  "jiff-static 1.1.0",
- "jiff-tzdb 1.0.0",
  "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",

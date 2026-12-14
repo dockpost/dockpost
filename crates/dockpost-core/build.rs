@@ -4,9 +4,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Builds the Graph provider as a WebAssembly component for the core to embed, and the
-/// misbehaving provider its tests load; takes the JMAP provider from what `npm run build`
-/// put in `dist-addons/`.
+/// Builds the misbehaving provider the core's tests load as a WebAssembly component, and
+/// takes Dockpost's own providers from what `npm run build` put in `dist-addons/`.
 fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let providers = out.join("providers");
@@ -18,7 +17,6 @@ fn main() {
             "--target",
             "wasm32-wasip2",
         ])
-        .args(["--package", "dockpost-graph-provider"])
         .args(["--package", "dockpost-test-provider", "--target-dir"])
         .arg(&providers)
         // Flags and wrappers meant for the host build (clippy, coverage) don't apply here.
@@ -30,24 +28,20 @@ fn main() {
 
     let release = providers.join("wasm32-wasip2/release");
     let test = release.join("dockpost_test_provider.wasm");
-    let graph = release.join("dockpost_graph_provider.wasm");
     println!("cargo:rustc-env=DOCKPOST_TEST_PROVIDER={}", test.display());
-    println!(
-        "cargo:rustc-env=DOCKPOST_GRAPH_PROVIDER={}",
-        graph.display()
-    );
-    let (manifest, component) = dist_addon("dockpost.jmap", &out);
-    println!(
-        "cargo:rustc-env=DOCKPOST_JMAP_MANIFEST={}",
-        manifest.display()
-    );
-    println!(
-        "cargo:rustc-env=DOCKPOST_JMAP_PROVIDER={}",
-        component.display()
-    );
+    for (id, name) in [("dockpost.jmap", "JMAP"), ("dockpost.graph", "GRAPH")] {
+        let (manifest, component) = dist_addon(id, &out);
+        println!(
+            "cargo:rustc-env=DOCKPOST_{name}_MANIFEST={}",
+            manifest.display()
+        );
+        println!(
+            "cargo:rustc-env=DOCKPOST_{name}_PROVIDER={}",
+            component.display()
+        );
+    }
     for path in [
         "../dockpost-test-provider",
-        "../dockpost-graph-provider",
         "../dockpost-jmap/src",
         "../dockpost-model/src",
         "../../wit",

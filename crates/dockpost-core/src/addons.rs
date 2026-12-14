@@ -80,14 +80,14 @@ pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
 pub(crate) use tasks_bindings::exports::dockpost::provider::tasks_store as tasks;
 
-// Dockpost's own providers for development builds and tests: JMAP as `npm run build` fetched
-// it (see build.rs), Graph as built with this crate.
+// Dockpost's own providers for development builds and tests, as `npm run build` fetched them
+// (see build.rs).
 #[cfg(debug_assertions)]
 const JMAP_MANIFEST: &str = include_str!(env!("DOCKPOST_JMAP_MANIFEST"));
 #[cfg(debug_assertions)]
 const JMAP_COMPONENT: &[u8] = include_bytes!(env!("DOCKPOST_JMAP_PROVIDER"));
 #[cfg(debug_assertions)]
-const GRAPH_MANIFEST: &str = include_str!("../../dockpost-graph-provider/addon.toml");
+const GRAPH_MANIFEST: &str = include_str!(env!("DOCKPOST_GRAPH_MANIFEST"));
 #[cfg(debug_assertions)]
 const GRAPH_COMPONENT: &[u8] = include_bytes!(env!("DOCKPOST_GRAPH_PROVIDER"));
 

@@ -145,17 +145,11 @@ fn title(m: &Manifest) -> String {
 
 impl Addons {
     /// Adds Dockpost's own add-ons as `npm run build` fetched them, packages or local builds,
-    /// and the Graph provider the core builds, as if installed: the providers among them are
-    /// those the core loads with `with_dev_providers`. An installed package of the same ID
-    /// replaces one.
+    /// as if installed: the providers among them are those the core loads with
+    /// `with_dev_providers`. An installed package of the same ID replaces one.
     #[cfg(debug_assertions)]
     pub fn with_dev_addons(self) -> Result<Self, String> {
         let mut entries = Vec::new();
-        entries.push(Entry {
-            manifest: Manifest::parse(include_str!("../../dockpost-graph-provider/addon.toml"))
-                .map_err(|e| e.to_string())?,
-            files: Arc::default(),
-        });
         for (path, bytes) in dev::FILES.iter().filter(|(p, _)| p.ends_with(".zip")) {
             let package = Package::read(bytes).map_err(|e| format!("{path}: {e}"))?;
             entries.push(Entry {
