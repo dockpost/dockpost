@@ -107,6 +107,18 @@ fn sanitize(html: &str, remote_allowed: bool, blocked: &Arc<AtomicBool>) -> Stri
         .to_string()
 }
 
+/// A message body the user wrote, cleaned for sending: formatting, lists, quotes and links
+/// stay; scripts, styles, forms, frames and images, which could reach out, go.
+pub(crate) fn outgoing(html: &str) -> String {
+    ammonia::Builder::default()
+        .rm_tags(["img"])
+        .url_schemes(HashSet::from(["http", "https", "mailto"]))
+        .url_relative(ammonia::UrlRelative::Deny)
+        .link_rel(Some("noopener noreferrer"))
+        .clean(html)
+        .to_string()
+}
+
 /// Routes a link through the shell, which shows its real target before opening it.
 fn link(origin: &str, href: &str) -> Option<String> {
     let url = Url::parse(href).ok()?;
@@ -194,6 +206,37 @@ mod tests {
         "<style>@import url(https://evil.example/x.css); body{background:url(//evil.example/t)}</style>",
         "<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\"></noscript>",
     ];
+
+    #[test]
+    fn a_written_message_keeps_its_formatting_and_nothing_that_reaches_out() {
+        let written = "<p><b>Bold</b> <i>italic</i></p><blockquote>quoted</blockquote><ul><li>one</li></ul>\
+                       <a href=\"https://example.com\">link</a>";
+        let cleaned = outgoing(written);
+        for kept in [
+            "<b>Bold</b>",
+            "<i>italic</i>",
+            "<blockquote>quoted</blockquote>",
+            "<li>one</li>",
+            "href=\"https://example.com\"",
+        ] {
+            assert!(cleaned.contains(kept), "lost {kept}: {cleaned}");
+        }
+        for input in HOSTILE {
+            let html = outgoing(input).to_lowercase();
+            for banned in [
+                "<script",
+                "onerror",
+                "javascript:",
+                "<iframe",
+                "<form",
+                "<img",
+                "<style",
+                "url(",
+            ] {
+                assert!(!html.contains(banned), "{input:?} kept {banned:?}: {html}");
+            }
+        }
+    }
 
     #[test]
     fn hostile_messages_lose_every_way_to_run_code_or_submit() {

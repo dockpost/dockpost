@@ -7,8 +7,22 @@
 //! Its calendar keeps events in its own database and expands recurring ones the way a
 //! server would: every occurrence `<series>/<n>`, one day, week, month (30 days) or year
 //! (365 days) apart.
+//!
+//! A saved draft's id tells which way it came: `text` through `mail-store`, `html:<body>`
+//! through `mail-html`.
 
-wit_bindgen::generate!({ world: "mail-and-calendar-provider", path: "../../wit" });
+wit_bindgen::generate!({
+    inline: "
+        package test:provider;
+        world test {
+            include dockpost:provider/mail-and-calendar-provider@1.1.0;
+            export dockpost:provider/mail-html@1.1.0;
+        }
+    ",
+    path: "../../wit",
+    world: "test:provider/test",
+    generate_all,
+});
 
 use dockpost::provider::{database, http};
 use exports::dockpost::provider::account::{self, SignedIn};
@@ -111,7 +125,7 @@ impl store::Guest for Test {
     }
 
     fn save_draft(_: Account, _: store::Outgoing) -> Result<String, Error> {
-        Ok(String::new())
+        Ok("text".to_owned())
     }
 
     fn submit(_: Account, _: store::Outgoing) -> Result<(), Error> {
@@ -132,6 +146,16 @@ impl store::Guest for Test {
 }
 
 const DAY: i64 = 86_400_000;
+
+impl exports::dockpost::provider::mail_html::Guest for Test {
+    fn save_draft(_: Account, _: store::Outgoing, html: String) -> Result<String, Error> {
+        Ok(format!("html:{html}"))
+    }
+
+    fn submit(_: Account, _: store::Outgoing, _: String) -> Result<(), Error> {
+        Ok(())
+    }
+}
 
 impl calendar::Guest for Test {
     fn sync(

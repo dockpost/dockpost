@@ -91,6 +91,8 @@ is the current set without the source, plus the archive.
 
 `({ account, draft?, message }): Promise<{ id }>` · `mail:write`. Keeps a draft on this
 device at once and saves it to the server when reachable. Pass `draft` to update one.
+`message.html` (since `mail.store` 1.1) is the formatted body, with `message.text` as its
+plain-text alternative; the core keeps only formatting, lists, quotes and links of it.
 
 ### mail.discardDraft()
 

@@ -90,13 +90,19 @@ export interface Recipient {
   email: string;
 }
 
-/** A text message being written. */
+/** A message being written. */
 export interface OutgoingMessage {
   to: Recipient[];
   cc?: Recipient[];
   bcc?: Recipient[];
   subject: string;
+  /** The plain text; with `html`, its plain-text alternative. */
   text: string;
+  /**
+   * The formatted body, sanitized by the core: formatting, lists, quotes and links. Providers
+   * that cannot send HTML send `text` alone. Since `mail.store` 1.1.
+   */
+  html?: string | null;
   /** The email this one answers, for the thread headers. */
   replyToEmail?: string | null;
 }
