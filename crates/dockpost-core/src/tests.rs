@@ -1302,7 +1302,7 @@ async fn a_draft_changed_elsewhere_keeps_both_versions() {
 }
 
 #[tokio::test]
-async fn an_html_draft_is_kept_sanitized_and_a_text_only_provider_saves_its_text() {
+async fn an_html_draft_is_kept_sanitized_and_the_jmap_provider_saves_both_bodies() {
     let saved = jmap(&[serde_json::json!(["Email/set", {
         "accountId": "A13824", "oldState": "1", "newState": "2", "created": created("new", "m1")
     }])]);
@@ -1337,10 +1337,13 @@ async fn an_html_draft_is_kept_sanitized_and_a_text_only_provider_saves_its_text
         kept.message
     );
     assert!(!kept.message.contains("script") && !kept.message.contains("t.example"));
-    // The pinned JMAP provider speaks provider 1.0, so the server gets the text.
     let bodies = core.http.bodies.lock().unwrap();
-    assert!(bodies.last().unwrap().contains("Hello Joe"));
-    assert!(!bodies.last().unwrap().contains("<b>"));
+    let saved = bodies.last().unwrap();
+    assert!(
+        saved.contains("Hello Joe") && saved.contains("htmlBody"),
+        "{saved}"
+    );
+    assert!(saved.contains("<p><b>Hello</b> Joe</p>"), "{saved}");
 }
 
 #[tokio::test]
@@ -2103,6 +2106,33 @@ async fn saves_a_draft_on_graph_and_drops_the_one_it_replaces() {
             .any(|(key, _)| key == &format!("POST {GRAPH}/me/messages/AAMkOld/permanentDelete"))
     );
     assert!(graph.body("AAMkGone").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_html_draft_reaches_graph_as_an_html_body() {
+    let server = graph_server().route(
+        &format!("POST {GRAPH}/me/messages"),
+        201,
+        None,
+        r#"{"id":"AAMkNew"}"#,
+    );
+    let (core, account) = graph_account(server).await;
+    let mut graph = core
+        .provider("dockpost.graph")
+        .unwrap()
+        .start(core.http.clone(), &account)
+        .await
+        .unwrap();
+
+    graph
+        .save_draft(&graph_outgoing(None, None), Some("<b>Noon</b> works"))
+        .await
+        .unwrap();
+
+    let bodies = core.http.bodies.lock().unwrap();
+    let created = bodies.last().unwrap();
+    assert!(created.contains(r#""contentType":"html""#), "{created}");
+    assert!(created.contains("<b>Noon</b> works"), "{created}");
 }
 
 #[tokio::test]
