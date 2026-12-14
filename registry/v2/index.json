@@ -87,7 +87,7 @@
       "name": "Outlook.com",
       "description": "Sign in to an Outlook.com account through Microsoft Graph: mail, calendars and To Do tasks.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
-      "source": "https://github.com/dockpost/dockpost/tree/main/crates/dockpost-graph-provider",
+      "source": "https://github.com/dockpost/dockoutlook",
       "recommended": true,
       "versions": [
         {

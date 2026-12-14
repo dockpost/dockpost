@@ -137,9 +137,8 @@ impl<T: Transport> Core<T> {
         }
     }
 
-    /// Adds the JMAP provider as `npm run build` fetched it and the Graph provider as built
-    /// with this crate, for development builds and tests; an installed package of the same
-    /// ID replaces one.
+    /// Adds the JMAP and Graph providers as `npm run build` fetched them, for development
+    /// builds and tests; an installed package of the same ID replaces one.
     #[cfg(debug_assertions)]
     pub fn with_dev_providers(self) -> Result<Self, Error> {
         self.providers

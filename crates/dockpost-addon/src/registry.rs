@@ -329,13 +329,6 @@ mod tests {
     }
 
     #[test]
-    fn the_graph_provider_names_the_project_key() {
-        let manifest = include_str!("../../dockpost-graph-provider/addon.toml");
-        let m = crate::Manifest::parse(manifest).unwrap();
-        assert_eq!(m.key.as_deref(), Some(PROJECT_KEY));
-    }
-
-    #[test]
     fn the_app_skips_what_it_cannot_read() {
         let pk = key().pk.to_base64();
         let sha = "a".repeat(64);

@@ -52,6 +52,7 @@ signed yet ([#35](https://github.com/dockpost/dockpost/issues/35)), so each syst
 | `crates/dockpost-jmap` | Sans-IO JMAP client for mail: session discovery, requests with result references, mailboxes, email summaries and `/changes` for incremental sync, and the mapping to the model |
 | `crates/dockpost-core` | The core: accounts, credentials in the OS keychain, OAuth, sync, and the add-on host that runs provider components in wasmtime |
 | [`dockpost/dockjmap`](https://github.com/dockpost/dockjmap) | The JMAP provider, `dockpost.jmap`, in a repository of its own; development builds and the core's tests load the version `scripts/build-addons.js` pins |
+| [`dockpost/dockoutlook`](https://github.com/dockpost/dockoutlook) | The Outlook.com provider, `dockpost.graph`, through Microsoft Graph, pinned the same way |
 | `crates/dockpost-test-provider` | A deliberately misbehaving provider component for the add-on host's limit tests |
 | `wit/` | The contract between the core and provider components, as WIT interfaces (`dockpost:provider`) |
 | `packages/sdk` | `@dockpost/sdk`, what add-on views use to reach the core: typed calls, events and design tokens over a MessagePort |
@@ -99,9 +100,9 @@ npm run tauri dev       # the app with live reload for the shell
 Released builds contain no add-ons: they install from the registry
 ([ADR 10](docs/decisions/0010-every-add-on-installs-from-the-registry.md)). Development
 builds (`npm run tauri dev`, the end-to-end tests, `cargo test`) load Dockpost's own
-add-ons, unless an installed package of the same ID replaces one: the Graph provider as
-built here, the others as the released packages `scripts/build-addons.js` pins, which
-`npm run build` fetches into `dist-addons/` (run it before `cargo test`). To try a local
+add-ons, unless an installed package of the same ID replaces one: the released packages
+`scripts/build-addons.js` pins, which `npm run build` fetches into `dist-addons/` (run it
+before `cargo test`). To try a local
 build of one instead, point `DOCKPOST_LOCAL_ADDONS` at its `dist/` (several separated by
 commas) for `npm run tauri dev` or `npm run build`:
 
@@ -192,23 +193,10 @@ git push origin crates-v0.1.0
 ```
 
 Dockpost's own add-ons are released one at a time through the registry
-([ADR 10](docs/decisions/0010-every-add-on-installs-from-the-registry.md)), by
-`.github/workflows/addon-release.yml` from a tag of the add-on's name, `v` and the version in
-its `addon.toml`: `graph` for the provider in `crates/`. The others release from their own
-repositories.
-
-1. Set `version` in the add-on's `addon.toml` and commit it.
-2. Tag the commit and push the tag:
-
-   ```sh
-   git tag graph-v0.2.0
-   git push origin graph-v0.2.0
-   ```
-
-3. The workflow packs the add-on with `scripts/pack-addon.sh`, signs it with the project's
-   key from the Actions secret `ADDON_SIGNING_KEY` and publishes the package as a release
-   that is not marked latest. Its summary shows the version's registry entry: add it to
-   `registry/v2/index.json` in a pull request.
+([ADR 10](docs/decisions/0010-every-add-on-installs-from-the-registry.md)), each from its own
+repository: a tag there publishes the signed package, and its entry in
+`registry/v2/index.json` here lists it. To have development builds and tests use the new
+version, raise its pin in `scripts/build-addons.js` in the same pull request.
 
 ## Licence
 

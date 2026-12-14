@@ -18,6 +18,7 @@ const PINNED = {
   "dockpost.calendar": "0.1.0",
   "dockpost.tasks": "0.1.0",
   "dockpost.jmap": "0.1.0",
+  "dockpost.graph": "0.1.0",
 };
 // A local build of one, such as DOCKPOST_LOCAL_ADDONS=../dockcalendar/dist, replaces its package.
 for (const dir of (process.env.DOCKPOST_LOCAL_ADDONS ?? "").split(",").filter(Boolean)) {
