@@ -5,7 +5,7 @@
       "name": "Mail",
       "description": "Folders, message list and reading pane: write, reply, keep drafts and archive with undo.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
-      "source": "https://github.com/dockpost/dockpost/tree/main/addons/mail-classic",
+      "source": "https://github.com/dockpost/dockmail",
       "recommended": true,
       "versions": [
         {
