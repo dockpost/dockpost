@@ -8,12 +8,12 @@ covers, what counts as a breaking change, and how new features arrive.
 
 | Contract | Version | Covers |
 |---|---|---|
-| `mail.store` | 1.1.0 | What views get for mail: the SDK's `mail` calls, the `mail.synced` event, and the permissions that guard them. 1.1 brought `mail.sync()` and `loadRemote` in `mail.message()`. A view states the versions it needs in `requires`. |
+| `mail.store` | 1.1.0 | What views get for mail: the SDK's `mail` calls, the `mail.synced` event, and the permissions that guard them. 1.1 brought `mail.sync()`, `loadRemote` in `mail.message()` and `html` in `OutgoingMessage`. A view states the versions it needs in `requires`. |
 | `calendar.store`, `tasks.store` | 1.0.0 | The same for calendars and tasks: the `calendar` and `tasks` calls and their `*.synced` events. |
 | `@dockpost/sdk` | 1.3.0 | Everything else a view uses: `connect`, `language`, `storage`, `shell`, `actions`, the other events, the design tokens, `DockpostError` and its codes, and the sandbox. The npm packages `@dockpost/sdk` and `@dockpost/components` carry this version; a package patch release such as 1.0.1 changes no contract. |
-| `dockpost:provider` | 1.0.0 | The provider interface in [`wit/provider.wit`](../../wit/provider.wit): its worlds, the interfaces the core provides (`http`, `database`) and those a provider exports. |
+| `dockpost:provider` | 1.1.0 | The provider interface in [`wit/provider.wit`](../../wit/provider.wit): its worlds, the interfaces the core provides (`http`, `database`) and those a provider exports. 1.1 brought `mail-html` ([ADR 11](../decisions/0011-html-messages-reach-providers-through-a-new-interface.md)). |
 | `addon.toml` | the app's | The manifest format and the permission names. |
-| `dockpost-model`, `dockpost-jmap` | 0.1.0 | Rust libraries on crates.io that providers may build on: the mail model and a sans-IO JMAP client. Both carry the same version and follow Cargo's semver, under which a 0.x minor release such as 0.2.0 may break. They are not a contract with the app: a provider's component carries what it uses. |
+| `dockpost-model`, `dockpost-jmap` | 0.2.0 | Rust libraries on crates.io that providers may build on: the mail model and a sans-IO JMAP client. Both carry the same version and follow Cargo's semver, under which a 0.x minor release such as 0.2.0 may break. They are not a contract with the app: a provider's component carries what it uses. |
 
 Dockpost refuses an add-on whose `requires` names a contract or a version range it
 does not serve. A provider's contract version is in its component, which names the

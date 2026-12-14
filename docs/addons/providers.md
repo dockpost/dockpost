@@ -28,9 +28,28 @@ matches the contracts the provider serves:
 | `tasks-provider` | `account`, `tasks-store` | `tasks.store` |
 | `mail-and-calendar-provider` | `account`, `mail-store`, `calendar-store` | both |
 | `groupware-provider` | all four | all three |
+| `mail-html-provider` | `account`, `mail-store`, `mail-html` | `mail.store` |
 
 Every world imports `http` and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
+
+A mail provider that can send HTML also exports `mail-html` (since 1.1). To add it to a
+world that serves more, write the world inline:
+
+```rust
+wit_bindgen::generate!({
+    inline: "
+        package example:provider;
+        world provider {
+            include dockpost:provider/groupware-provider@1.1.0;
+            export dockpost:provider/mail-html@1.1.0;
+        }
+    ",
+    path: "wit",
+    world: "example:provider/provider",
+    generate_all,
+});
+```
 
 ## Set up the crate
 
@@ -214,6 +233,12 @@ A missing item in `remove` is not an error. IDs must be unique within the accoun
 stable across syncs, or the views lose track of what the user selected. A store the
 server serves read-only, such as a holiday calendar, returns `failed` from every write. `mail-store.submit` must be idempotent by
 `message-id`: a retry after a lost answer must not send twice.
+
+A message with an HTML body comes to `mail-html.save-draft` and `mail-html.submit`
+instead, if the provider exports them, with the same `outgoing` record and the body,
+already sanitized. `outgoing.text` is its plain-text alternative: send both, as
+`multipart/alternative` where the server builds the MIME message. A provider without
+`mail-html` gets the text alone.
 
 ### Errors
 

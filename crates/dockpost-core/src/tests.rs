@@ -1302,6 +1302,71 @@ async fn a_draft_changed_elsewhere_keeps_both_versions() {
 }
 
 #[tokio::test]
+async fn an_html_draft_is_kept_sanitized_and_a_text_only_provider_saves_its_text() {
+    let saved = jmap(&[serde_json::json!(["Email/set", {
+        "accountId": "A13824", "oldState": "1", "newState": "2", "created": created("new", "m1")
+    }])]);
+    let server = server("sync.example.com")
+        .route(API, 200, None, &compose_context())
+        .route(API, 200, None, &saved);
+    let (core, id) = synced_account(server).await;
+    let writer = addon(r#"["mail:write"]"#);
+    let mut message = draft_message();
+    message["html"] =
+        "<p><b>Hello</b> Joe</p><script>alert(1)</script><img src=\"https://t.example/p.gif\">"
+            .into();
+
+    let draft = core
+        .addon_call(
+            &writer,
+            "mail.saveDraft",
+            serde_json::json!({ "account": id.0, "message": message }),
+        )
+        .await
+        .unwrap();
+
+    let kept = core
+        .cache()
+        .draft(&id, draft["id"].as_str().unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(kept.saved);
+    assert!(
+        kept.message.contains("<p><b>Hello</b> Joe</p>"),
+        "{}",
+        kept.message
+    );
+    assert!(!kept.message.contains("script") && !kept.message.contains("t.example"));
+    // The pinned JMAP provider speaks provider 1.0, so the server gets the text.
+    let bodies = core.http.bodies.lock().unwrap();
+    assert!(bodies.last().unwrap().contains("Hello Joe"));
+    assert!(!bodies.last().unwrap().contains("<b>"));
+}
+
+#[tokio::test]
+async fn an_html_body_goes_to_a_provider_that_sends_html() {
+    let (mut instance, _provider) = misbehaving("plain").await;
+    let message = addons::Outgoing {
+        message_id: "draft-1@example.com".to_owned(),
+        from: None,
+        to: Vec::new(),
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        subject: "Hi".to_owned(),
+        text: "Hi".to_owned(),
+        reply_to_email: None,
+        draft: None,
+    };
+    let html = instance
+        .save_draft(&message, Some("<b>Hi</b>"))
+        .await
+        .unwrap();
+    let text = instance.save_draft(&message, None).await.unwrap();
+    assert_eq!(html, "html:<b>Hi</b>");
+    assert_eq!(text, "text");
+}
+
+#[tokio::test]
 async fn a_refused_message_waits_in_the_outbox_until_the_user_edits_it() {
     let refused = jmap(&[
         serde_json::json!(["Email/set", { "accountId": "A13824", "oldState": "1", "newState": "2",
@@ -1986,8 +2051,8 @@ async fn sends_a_reply_through_graph_exactly_once() {
         .unwrap();
     let message = graph_outgoing(Some("AAMkOld"), Some("AAMk1"));
 
-    graph.submit(&message).await.unwrap();
-    graph.submit(&message).await.unwrap();
+    graph.submit(&message, None).await.unwrap();
+    graph.submit(&message, None).await.unwrap();
 
     let sends = core
         .http
@@ -2026,7 +2091,7 @@ async fn saves_a_draft_on_graph_and_drops_the_one_it_replaces() {
         .unwrap();
 
     let id = graph
-        .save_draft(&graph_outgoing(Some("AAMkOld"), None))
+        .save_draft(&graph_outgoing(Some("AAMkOld"), None), None)
         .await
         .unwrap();
 

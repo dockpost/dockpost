@@ -15,7 +15,7 @@ pub struct Identity {
     pub email: String,
 }
 
-/// A text message to create, as a draft or for sending.
+/// A message to create, as a draft or for sending: text, or HTML with its text alternative.
 #[derive(Debug, Clone, Default)]
 pub struct Draft {
     /// Without angle brackets.
@@ -26,6 +26,8 @@ pub struct Draft {
     pub bcc: Vec<EmailAddress>,
     pub subject: String,
     pub text: String,
+    /// The HTML body; `text` is then its plain-text alternative.
+    pub html: Option<String>,
     pub in_reply_to: Vec<String>,
     pub references: Vec<String>,
 }
@@ -95,13 +97,28 @@ impl Draft {
         }
         email.insert("subject".into(), json!(self.subject));
         email.insert(
-            "bodyValues".into(),
-            json!({ "body": { "value": self.text } }),
-        );
-        email.insert(
             "textBody".into(),
             json!([{ "partId": "body", "type": "text/plain" }]),
         );
+        // Both bodies make the server build multipart/alternative (RFC 8621, section 4.6).
+        match &self.html {
+            Some(html) => {
+                email.insert(
+                    "bodyValues".into(),
+                    json!({ "body": { "value": self.text }, "html": { "value": html } }),
+                );
+                email.insert(
+                    "htmlBody".into(),
+                    json!([{ "partId": "html", "type": "text/html" }]),
+                );
+            }
+            None => {
+                email.insert(
+                    "bodyValues".into(),
+                    json!({ "body": { "value": self.text } }),
+                );
+            }
+        }
         Value::Object(email)
     }
 }
@@ -236,6 +253,21 @@ mod tests {
         assert_eq!(email["keywords"]["$draft"], true);
         assert_eq!(email["bodyValues"]["body"]["value"], "Hi");
         assert!(email.get("cc").is_none());
+    }
+
+    #[test]
+    fn an_html_message_carries_both_bodies() {
+        let draft = Draft {
+            text: "Hi".into(),
+            html: Some("<b>Hi</b>".into()),
+            ..Draft::default()
+        };
+        let email = draft.to_email("drafts-id");
+        assert_eq!(email["bodyValues"]["body"]["value"], "Hi");
+        assert_eq!(email["bodyValues"]["html"]["value"], "<b>Hi</b>");
+        assert_eq!(email["htmlBody"][0]["type"], "text/html");
+        assert_eq!(email["textBody"][0]["type"], "text/plain");
+        assert!(Draft::default().to_email("d").get("htmlBody").is_none());
     }
 
     #[test]

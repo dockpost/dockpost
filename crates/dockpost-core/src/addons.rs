@@ -14,7 +14,7 @@ use dockpost_model::{
     Task, TaskList, Timestamp,
 };
 use url::{Origin, Url};
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::component::{Component, HasSelf, InstancePre, Linker, ResourceTable};
 use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
@@ -23,7 +23,7 @@ use crate::{Credentials, Error, credentials, ensure_secure};
 
 mod bindings {
     wasmtime::component::bindgen!({
-        world: "mail-provider",
+        world: "mail-html-provider",
         path: "../../wit",
         imports: { default: async },
         exports: { default: async },
@@ -76,6 +76,7 @@ mod tasks_bindings {
 
 pub(crate) use account_bindings::exports::dockpost::provider::account;
 use bindings::dockpost::provider::{database, http};
+use bindings::exports::dockpost::provider::mail_html as html;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
 pub(crate) use tasks_bindings::exports::dockpost::provider::tasks_store as tasks;
@@ -198,6 +199,14 @@ fn addon(error: impl std::fmt::Display) -> Error {
     Error::Addon(error.to_string())
 }
 
+/// A mail provider's component, ready to instantiate: `mail-store`, and `mail-html` if it
+/// exports it.
+struct MailPre<T: Transport> {
+    pre: InstancePre<HostState<T>>,
+    store: store::GuestIndices,
+    html: Option<html::GuestIndices>,
+}
+
 /// A loaded provider add-on, ready to sign accounts in and serve them.
 pub(crate) struct Provider<T: Transport> {
     /// The add-on ID accounts it serves are stored under.
@@ -205,7 +214,7 @@ pub(crate) struct Provider<T: Transport> {
     pub(crate) account: Option<dockpost_addon::AccountEntry>,
     signs_in: account_bindings::AccountProviderPre<HostState<T>>,
     /// Only for providers of `mail.store`.
-    mail: Option<bindings::MailProviderPre<HostState<T>>>,
+    mail: Option<MailPre<T>>,
     /// Only for providers of `calendar.store`.
     calendar: Option<calendar_bindings::CalendarProviderPre<HostState<T>>>,
     /// Only for providers of `tasks.store`.
@@ -286,7 +295,14 @@ impl<T: Transport> Provider<T> {
                 .transpose()
                 .map_err(addon)?,
             mail: serves_mail
-                .then(|| bindings::MailProviderPre::new(pre))
+                .then(|| -> wasmtime::Result<_> {
+                    Ok(MailPre {
+                        store: store::GuestIndices::new(&pre)?,
+                        // Since provider 1.1; older components send text only.
+                        html: html::GuestIndices::new(&pre).ok(),
+                        pre,
+                    })
+                })
                 .transpose()
                 .map_err(addon)?,
             data: Arc::default(),
@@ -367,10 +383,18 @@ impl<T: Transport> Provider<T> {
             .as_ref()
             .ok_or_else(|| Error::Addon(format!("{} serves no mail", self.id)))?;
         let mut store = self.account_store(http, account).await?;
-        let bindings = within(self.limits, pre.instantiate_async(&mut store)).await?;
+        let instance = within(self.limits, pre.pre.instantiate_async(&mut store)).await?;
+        let mail = pre.store.load(&mut store, &instance).map_err(addon)?;
+        let html = pre
+            .html
+            .as_ref()
+            .map(|html| html.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
-            bindings,
+            mail,
+            html,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -663,7 +687,9 @@ fn add_wasi_basics<T: WasiView>(linker: &mut Linker<T>) -> wasmtime::Result<()> 
 /// One running provider instance for one account.
 pub(crate) struct Instance<T: Transport> {
     store: Store<HostState<T>>,
-    bindings: bindings::MailProvider,
+    mail: store::Guest,
+    /// Only for providers that send HTML.
+    html: Option<html::Guest>,
     account: store::Account,
     limits: Limits,
 }
@@ -673,14 +699,14 @@ pub(crate) use store::{Changes, EmailUpdate, MessageBody, Outgoing, States};
 impl<T: Transport> Instance<T> {
     pub(crate) async fn sync(&mut self, states: &States) -> Result<Changes, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.dockpost_provider_mail_store();
+        let store = &self.mail;
         let call = store.call_sync(&mut self.store, &self.account, states);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn push_url(&mut self) -> Result<Option<Url>, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.dockpost_provider_mail_store();
+        let store = &self.mail;
         let call = store.call_push_url(&mut self.store, &self.account);
         let url = within(self.limits, call).await??;
         url.map(|url| Url::parse(&url).map_err(|_| Error::InvalidServer(url)))
@@ -689,42 +715,71 @@ impl<T: Transport> Instance<T> {
 
     pub(crate) async fn is_change(&mut self, event: &str, data: &str) -> Result<bool, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.dockpost_provider_mail_store();
+        let store = &self.mail;
         let call = store.call_is_change(&mut self.store, &self.account, event, data);
         within(self.limits, call).await
     }
 
     pub(crate) async fn body(&mut self, email: &str) -> Result<Option<MessageBody>, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.dockpost_provider_mail_store();
+        let store = &self.mail;
         let call = store.call_body(&mut self.store, &self.account, email);
         Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn update(&mut self, email: &str, update: &EmailUpdate) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.dockpost_provider_mail_store();
+        let store = &self.mail;
         let call = store.call_update(&mut self.store, &self.account, email, update);
         Ok(within(self.limits, call).await??)
     }
 
-    pub(crate) async fn save_draft(&mut self, message: &Outgoing) -> Result<String, Error> {
+    /// Saves a draft; its `html` goes along if the provider sends HTML, else the text alone.
+    pub(crate) async fn save_draft(
+        &mut self,
+        message: &Outgoing,
+        html: Option<&str>,
+    ) -> Result<String, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.dockpost_provider_mail_store();
-        let call = store.call_save_draft(&mut self.store, &self.account, message);
-        Ok(within(self.limits, call).await??)
+        Ok(match (html, &self.html) {
+            (Some(body), Some(sends_html)) => {
+                let call =
+                    sends_html.call_save_draft(&mut self.store, &self.account, message, body);
+                within(self.limits, call).await??
+            }
+            _ => {
+                let call = self
+                    .mail
+                    .call_save_draft(&mut self.store, &self.account, message);
+                within(self.limits, call).await??
+            }
+        })
     }
 
-    pub(crate) async fn submit(&mut self, message: &Outgoing) -> Result<(), Error> {
+    /// Sends a message; its `html` goes along if the provider sends HTML, else the text alone.
+    pub(crate) async fn submit(
+        &mut self,
+        message: &Outgoing,
+        html: Option<&str>,
+    ) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.dockpost_provider_mail_store();
-        let call = store.call_submit(&mut self.store, &self.account, message);
-        Ok(within(self.limits, call).await??)
+        match (html, &self.html) {
+            (Some(body), Some(sends_html)) => {
+                let call = sends_html.call_submit(&mut self.store, &self.account, message, body);
+                Ok(within(self.limits, call).await??)
+            }
+            _ => {
+                let call = self
+                    .mail
+                    .call_submit(&mut self.store, &self.account, message);
+                Ok(within(self.limits, call).await??)
+            }
+        }
     }
 
     pub(crate) async fn remove(&mut self, email: &str) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let store = self.bindings.dockpost_provider_mail_store();
+        let store = &self.mail;
         let call = store.call_remove(&mut self.store, &self.account, email);
         Ok(within(self.limits, call).await??)
     }

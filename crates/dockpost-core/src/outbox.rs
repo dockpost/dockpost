@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::addons::{EmailUpdate, Outgoing, store};
 use crate::http::Transport;
-use crate::{Core, Error, ErrorInfo, oauth};
+use crate::{Core, Error, ErrorInfo, oauth, render};
 
 const UPDATE: &str = "update";
 const SEND: &str = "send";
@@ -29,6 +29,9 @@ pub struct Message {
     pub subject: String,
     #[serde(default)]
     pub text: String,
+    /// The formatted body, with `text` as its plain-text alternative. Sanitized on saving.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
     /// The email this one answers.
     #[serde(default)]
     pub reply_to_email: Option<String>,
@@ -148,9 +151,10 @@ impl<T: Transport> Core<T> {
         &self,
         id: &AccountId,
         draft: Option<String>,
-        message: Message,
+        mut message: Message,
     ) -> Result<String, Error> {
         self.account(id)?;
+        message.html = message.html.as_deref().map(render::outgoing);
         let draft = {
             let cache = self.cache();
             let existing =
@@ -315,12 +319,13 @@ impl<T: Transport> Core<T> {
 
         for draft in drafts {
             let message: Message = from_json(&draft.message);
+            let html = message.html.clone();
             let outgoing = outgoing(
                 &draft_message_id(&draft, &account.name),
                 message,
                 draft.remote_id.clone(),
             );
-            match provider.save_draft(&outgoing).await {
+            match provider.save_draft(&outgoing, html.as_deref()).await {
                 Ok(remote) => {
                     self.cache()
                         .draft_saved(id, &draft.id, draft.updated_at_ms, &remote)?
@@ -352,12 +357,12 @@ impl<T: Transport> Core<T> {
                 }
                 SEND => {
                     let sending: Sending = from_json(&entry.payload);
+                    let html = sending.message.html.clone();
                     provider
-                        .submit(&outgoing(
-                            &sending.message_id,
-                            sending.message,
-                            sending.draft,
-                        ))
+                        .submit(
+                            &outgoing(&sending.message_id, sending.message, sending.draft),
+                            html.as_deref(),
+                        )
                         .await
                 }
                 REMOVE => provider.remove(&from_json::<String>(&entry.payload)).await,
