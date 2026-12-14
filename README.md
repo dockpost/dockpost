@@ -145,6 +145,9 @@ WebKitWebDriver (`webkit2gtk-driver`), `xvfb-run` and `gnome-keyring`:
 npm run e2e
 ```
 
+They stay off the desktop in a Wayland session too. `DOCKPOST_E2E_FILES=e2e/mail.test.mjs`
+runs one file.
+
 The mail scenarios run only when `DOCKPOST_E2E_STALWART=1` is set and the
 Stalwart test server above is up. CI runs the Stalwart and end-to-end jobs on every
 pull request and push to `main`, with the mail scenarios on.
