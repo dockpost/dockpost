@@ -29,20 +29,23 @@ matches the contracts the provider serves:
 | `mail-and-calendar-provider` | `account`, `mail-store`, `calendar-store` | both |
 | `groupware-provider` | all four | all three |
 | `mail-html-provider` | `account`, `mail-store`, `mail-html` | `mail.store` |
+| `mail-attachments-provider` | `account`, `mail-store`, `mail-attachments` | `mail.store` |
 
 Every world imports `http` and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
 
-A mail provider that can send HTML also exports `mail-html` (since 1.1). To add it to a
-world that serves more, write the world inline:
+A mail provider that can send HTML also exports `mail-html` (since 1.1); one that serves
+attachments exports `mail-attachments` (since 1.2). To add them to a world that serves
+more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.1.0;
-            export dockpost:provider/mail-html@1.1.0;
+            include dockpost:provider/groupware-provider@1.2.0;
+            export dockpost:provider/mail-html@1.2.0;
+            export dockpost:provider/mail-attachments@1.2.0;
         }
     ",
     path: "wit",
@@ -239,6 +242,11 @@ instead, if the provider exports them, with the same `outgoing` record and the b
 already sanitized. `outgoing.text` is its plain-text alternative: send both, as
 `multipart/alternative` where the server builds the MIME message. A provider without
 `mail-html` gets the text alone.
+
+`mail-attachments.attachments` lists an email's attachments; it returns no bytes. Each
+names a `url` on the account's origin, such as a JMAP download URL, and the core
+downloads the file from there itself, with the account's credentials, when the user
+saves it. The `id` must stay the same for the same attachment between calls.
 
 ### Errors
 

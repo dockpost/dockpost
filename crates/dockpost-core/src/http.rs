@@ -66,6 +66,21 @@ pub trait Transport: Send + Sync + 'static {
         request: HttpRequest,
     ) -> impl Future<Output = Result<HttpResponse, HttpError>> + Send;
 
+    /// Downloads a file, such as an attachment: its status and at most `limit` bytes.
+    fn fetch(
+        &self,
+        request: HttpRequest,
+        limit: usize,
+    ) -> impl Future<Output = Result<(u16, Vec<u8>), HttpError>> + Send {
+        async move {
+            let response = self.send(request).await?;
+            if response.body.len() > limit {
+                return Err(HttpError(format!("larger than {limit} bytes")));
+            }
+            Ok((response.status, response.body.into_bytes()))
+        }
+    }
+
     /// Opens a long-lived response, such as an EventSource stream, and hands each
     /// line to `on_line` as it arrives. Returns the HTTP status once the stream ends.
     fn listen(
@@ -104,6 +119,25 @@ impl ReqwestTransport {
 }
 
 impl Transport for ReqwestTransport {
+    async fn fetch(&self, request: HttpRequest, limit: usize) -> Result<(u16, Vec<u8>), HttpError> {
+        let error = |e: reqwest::Error| HttpError(e.to_string());
+        // The stream client: a large file may take longer than one request's timeout.
+        let mut builder = self.stream_client.get(request.url);
+        if let Some(authorization) = request.authorization {
+            builder = builder.header(reqwest::header::AUTHORIZATION, authorization);
+        }
+        let mut response = builder.send().await.map_err(error)?;
+        let status = response.status().as_u16();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(error)? {
+            bytes.extend_from_slice(&chunk);
+            if bytes.len() > limit {
+                return Err(HttpError(format!("larger than {limit} bytes")));
+            }
+        }
+        Ok((status, bytes))
+    }
+
     async fn listen(
         &self,
         request: HttpRequest,

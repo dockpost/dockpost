@@ -280,6 +280,13 @@ async fn addon_call(
         }
         return Ok(serde_json::Value::Null);
     }
+    if method == "mail.saveAttachment" {
+        // The view learns the file's name, not where it is; the file manager shows it.
+        let path = std::path::PathBuf::from(result["path"].as_str().unwrap_or_default());
+        let _ = app.opener().reveal_item_in_dir(&path);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        return Ok(serde_json::json!({ "name": name }));
+    }
     Ok(result)
 }
 
@@ -525,6 +532,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(debug_assertions)]
     let (core, addons) = (core.with_dev_providers()?, addons.with_dev_addons()?);
     let core = core.with_addon_data(&dir.join("addons"), key);
+    // Without XDG user folders Linux names no downloads folder; ~/Downloads is the usual one.
+    let downloads = (app.path().download_dir())
+        .or_else(|_| app.path().home_dir().map(|home| home.join("Downloads")));
+    let core = match downloads {
+        Ok(downloads) => core.with_downloads(downloads),
+        Err(_) => core,
+    };
     let (addons, packages) = addons.with_installed(&dir.join("addons").join("packages"));
     for package in packages.iter().filter(|p| p.component().is_some()) {
         if let Err(e) = core.install_provider(package) {
