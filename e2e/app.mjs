@@ -2,6 +2,7 @@
 // session; scripts/e2e.sh sets up the display, D-Bus and keyring around it.
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,11 +13,26 @@ export { By, until };
 const app = process.env.DOCKPOST_E2E_APP;
 export const fixtures = process.env.DOCKPOST_E2E_FIXTURES ?? "";
 
+/** A TCP port no one listens on right now. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 /** A fresh app: empty data and settings, nothing installed, no accounts; its first-run setup skipped unless `setup` is set. */
 export async function launch({ setup = false } = {}) {
   if (!app) throw new Error("run the end-to-end tests through scripts/e2e.sh");
   const profile = mkdtempSync(join(tmpdir(), "dockpost-e2e-"));
-  const driver = spawn("tauri-driver", ["--port", "4444"], {
+  // Free ports, not the defaults: a driver left over from another run would take the
+  // session and start the app outside this test session, on the user's desktop.
+  const [port, nativePort] = [await freePort(), await freePort()];
+  const driver = spawn("tauri-driver", ["--port", String(port), "--native-port", String(nativePort)], {
     env: {
       ...process.env,
       XDG_DATA_HOME: join(profile, "data"),
@@ -38,7 +54,7 @@ export async function launch({ setup = false } = {}) {
   while (!session) {
     // An app that fails to start leaves the request hanging, so each attempt is bounded.
     const attempt = new Builder()
-      .usingServer("http://127.0.0.1:4444/")
+      .usingServer(`http://127.0.0.1:${port}/`)
       .withCapabilities({ browserName: "wry", "tauri:options": { application: app } })
       .build();
     const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("the app did not start")), 20_000));
