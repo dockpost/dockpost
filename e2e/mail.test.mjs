@@ -415,8 +415,8 @@ test("a formatted message goes out with an HTML body and its plain-text alternat
     await editor.sendKeys("hello ");
     await form.findElement(By.css('button[aria-label="Bold"]')).click();
     await editor.sendKeys("world");
-    // Ctrl Enter: the previous scenario's toast may still cover the Send button.
-    await driver.actions().keyDown("\uE009").sendKeys("\uE007").keyUp("\uE009").perform();
+    // Clicked, not Ctrl Enter: the previous scenario's toast must not cover Send (#121).
+    await form.findElement(By.xpath('.//button[normalize-space(.)="Send"]')).click();
   });
   await driver.wait(async () => (await sentBodies(subject)) !== null, 20_000, "not on the server");
   const { html, text } = await sentBodies(subject);

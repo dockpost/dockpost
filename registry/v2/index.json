@@ -31,6 +31,18 @@
           ],
           "network": [],
           "verified": false
+        },
+        {
+          "version": "0.2.2",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.2.2/dockpost.mail-classic-0.2.2.zip",
+          "sha256": "f62300ce5cea201042806e6a78369fb7449c683fa2a25f0fcb75add83eb19566",
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false
         }
       ]
     },
