@@ -69,7 +69,7 @@
       "name": "JMAP",
       "description": "Sign in to a JMAP server such as Stalwart: mail, calendars and tasks.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
-      "source": "https://github.com/dockpost/dockpost/tree/main/crates/dockpost-jmap-provider",
+      "source": "https://github.com/dockpost/dockjmap",
       "recommended": true,
       "versions": [
         {
