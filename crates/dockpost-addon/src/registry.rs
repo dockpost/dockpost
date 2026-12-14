@@ -329,14 +329,10 @@ mod tests {
     }
 
     #[test]
-    fn dockpost_add_ons_name_the_project_key() {
-        for manifest in [
-            include_str!("../../dockpost-jmap-provider/addon.toml"),
-            include_str!("../../dockpost-graph-provider/addon.toml"),
-        ] {
-            let m = crate::Manifest::parse(manifest).unwrap();
-            assert_eq!(m.key.as_deref(), Some(PROJECT_KEY), "{}", m.id.as_str());
-        }
+    fn the_graph_provider_names_the_project_key() {
+        let manifest = include_str!("../../dockpost-graph-provider/addon.toml");
+        let m = crate::Manifest::parse(manifest).unwrap();
+        assert_eq!(m.key.as_deref(), Some(PROJECT_KEY));
     }
 
     #[test]

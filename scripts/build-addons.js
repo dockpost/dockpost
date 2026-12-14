@@ -1,5 +1,5 @@
-// Fetches Dockpost's own views, which live in repositories of their own, as packages into
-// dist-addons/<id>.zip, which development builds load.
+// Fetches Dockpost's own add-ons that live in repositories of their own as packages into
+// dist-addons/<id>.zip, which development builds and the core's tests load.
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,12 @@ rmSync(next, { recursive: true, force: true });
 mkdirSync(next);
 
 // The version of each that development builds and tests run; registry/v2/index.json says where each package is and what it must hash to.
-const PINNED = { "dockpost.mail-classic": "0.1.0", "dockpost.calendar": "0.1.0", "dockpost.tasks": "0.1.0" };
+const PINNED = {
+  "dockpost.mail-classic": "0.1.0",
+  "dockpost.calendar": "0.1.0",
+  "dockpost.tasks": "0.1.0",
+  "dockpost.jmap": "0.1.0",
+};
 // A local build of one, such as DOCKPOST_LOCAL_ADDONS=../dockcalendar/dist, replaces its package.
 for (const dir of (process.env.DOCKPOST_LOCAL_ADDONS ?? "").split(",").filter(Boolean)) {
   const id = /^id\s*=\s*"([^"]+)"/m.exec(readFileSync(`${dir}/addon.toml`, "utf8"))?.[1];
