@@ -359,8 +359,11 @@ impl Addons {
             .collect()
     }
 
+    /// The views by ID: the rail's order until the user arranges it, the same on every start
+    /// whatever order the packages were installed or are listed in.
     pub fn views(&self) -> Vec<AddonView> {
-        self.entries()
+        let mut views: Vec<AddonView> = self
+            .entries()
             .iter()
             .map(|e| &e.manifest)
             .filter(|m| {
@@ -387,7 +390,9 @@ impl Addons {
                 languages: m.languages.iter().map(|l| l.as_str().to_owned()).collect(),
                 actions: m.contributes.actions.clone(),
             })
-            .collect()
+            .collect();
+        views.sort_by(|a, b| a.id.cmp(&b.id));
+        views
     }
 }
 
@@ -669,6 +674,22 @@ mod tests {
 
         assert!(matches!(unsigned, Err(e) if e.code == "invalid-package"));
         assert!(matches!(other, Err(e) if e.code == "invalid-package"));
+    }
+
+    #[test]
+    fn lists_views_by_id_whatever_the_install_order() {
+        let dir = std::env::temp_dir().join(format!("dockpost-order-{}", std::process::id()));
+        let (addons, _) = Addons::default().with_installed(&dir);
+        for id in ["org.example.zebra", "org.example.apple"] {
+            let bytes = package_of(id, "1.0.0", "[]");
+            let (package, _) = addons.inspect(&bytes).unwrap();
+            addons.install(&package, &bytes).unwrap();
+        }
+
+        let ids: Vec<_> = addons.views().into_iter().map(|v| v.id).collect();
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(ids, ["org.example.apple", "org.example.zebra"]);
     }
 
     #[test]
