@@ -118,6 +118,8 @@ pub struct Core<T: Transport> {
     providers: RwLock<Vec<Arc<addons::Provider<T>>>>,
     /// Where provider databases live, and their key; without it they live in memory.
     addon_data: Option<(PathBuf, [u8; 32])>,
+    /// Where saved attachments go; without it they cannot be saved.
+    downloads: Option<PathBuf>,
     /// Rendered messages by the unguessable token in their URL, newest last.
     pages: Mutex<VecDeque<(String, render::Rendered)>>,
     /// One outbox replay at a time, so nothing is sent or changed twice.
@@ -132,6 +134,7 @@ impl<T: Transport> Core<T> {
             http: Arc::new(http),
             providers: RwLock::default(),
             addon_data: None,
+            downloads: None,
             pages: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
         }
@@ -163,6 +166,12 @@ impl<T: Transport> Core<T> {
             provider.keep_data_in(dir.join(format!("{}.db", provider.id)), key);
         }
         self.addon_data = Some((dir.to_owned(), key));
+        self
+    }
+
+    /// Saves attachments into `dir`, such as the user's downloads folder.
+    pub fn with_downloads(mut self, dir: PathBuf) -> Self {
+        self.downloads = Some(dir);
         self
     }
 

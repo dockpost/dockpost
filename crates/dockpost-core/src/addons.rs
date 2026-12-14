@@ -21,10 +21,18 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::http::{Body, HttpRequest, Method, Transport};
 use crate::{Credentials, Error, credentials, ensure_secure};
 
+/// Every mail interface a provider may export; the optional ones are loaded only if it does.
 mod bindings {
     wasmtime::component::bindgen!({
-        world: "mail-html-provider",
+        inline: "
+            package dockpost:host;
+            world mail {
+                include dockpost:provider/mail-html-provider@1.2.0;
+                export dockpost:provider/mail-attachments@1.2.0;
+            }
+        ",
         path: "../../wit",
+        world: "dockpost:host/mail",
         imports: { default: async },
         exports: { default: async },
     });
@@ -76,6 +84,7 @@ mod tasks_bindings {
 
 pub(crate) use account_bindings::exports::dockpost::provider::account;
 use bindings::dockpost::provider::{database, http};
+use bindings::exports::dockpost::provider::mail_attachments as files;
 use bindings::exports::dockpost::provider::mail_html as html;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
@@ -205,6 +214,7 @@ struct MailPre<T: Transport> {
     pre: InstancePre<HostState<T>>,
     store: store::GuestIndices,
     html: Option<html::GuestIndices>,
+    files: Option<files::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -300,6 +310,8 @@ impl<T: Transport> Provider<T> {
                         store: store::GuestIndices::new(&pre)?,
                         // Since provider 1.1; older components send text only.
                         html: html::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.2.
+                        files: files::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -391,10 +403,17 @@ impl<T: Transport> Provider<T> {
             .map(|html| html.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let files = pre
+            .files
+            .as_ref()
+            .map(|files| files.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
             html,
+            files,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -690,10 +709,13 @@ pub(crate) struct Instance<T: Transport> {
     mail: store::Guest,
     /// Only for providers that send HTML.
     html: Option<html::Guest>,
+    /// Only for providers that serve attachments.
+    files: Option<files::Guest>,
     account: store::Account,
     limits: Limits,
 }
 
+pub(crate) use files::Attachment;
 pub(crate) use store::{Changes, EmailUpdate, MessageBody, Outgoing, States};
 
 impl<T: Transport> Instance<T> {
@@ -775,6 +797,16 @@ impl<T: Transport> Instance<T> {
                 Ok(within(self.limits, call).await??)
             }
         }
+    }
+
+    /// The email's attachments; none if the provider serves no attachments.
+    pub(crate) async fn attachments(&mut self, email: &str) -> Result<Vec<Attachment>, Error> {
+        let Some(files) = &self.files else {
+            return Ok(Vec::new());
+        };
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = files.call_attachments(&mut self.store, &self.account, email);
+        Ok(within(self.limits, call).await??)
     }
 
     pub(crate) async fn remove(&mut self, email: &str) -> Result<(), Error> {

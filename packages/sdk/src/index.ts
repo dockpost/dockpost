@@ -78,6 +78,17 @@ export interface RenderedMessage {
   remoteAllowed: boolean;
 }
 
+/** A file attached to an email. Since `mail.store` 1.2. */
+export interface Attachment {
+  id: string;
+  /** The file name the sender gave, if any. */
+  name: string | null;
+  /** Such as `application/pdf`. */
+  type: string;
+  /** In bytes. */
+  size: number;
+}
+
 /** Changes to one email; leave out what stays as it is. Moving replaces `mailboxes`. */
 export interface EmailUpdate extends EmailRef {
   mailboxes?: string[];
@@ -293,6 +304,17 @@ export interface Dockpost {
      */
     message(ref: EmailRef, options?: { loadRemote?: boolean }): Promise<RenderedMessage | null>;
     /**
+     * The email's attachments; empty if it has none or its provider serves none. Since
+     * `mail.store` 1.2. Needs `mail:read`.
+     */
+    attachments(ref: EmailRef): Promise<Attachment[]>;
+    /**
+     * Saves one attachment in the user's downloads folder and shows it there. Resolves to the
+     * file's name, which differs from the attachment's if a file of that name was there
+     * already. Since `mail.store` 1.2. Needs `mail:read`.
+     */
+    saveAttachment(ref: EmailRef, attachment: string): Promise<{ name: string }>;
+    /**
      * Syncs one account, or all, at once; `mail.synced` events follow. Since `mail.store` 1.1.
      * Needs `mail:read`.
      */
@@ -474,6 +496,8 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       mailboxes: (account) => call("mail.mailboxes", { account }),
       emails: (page) => call("mail.emails", page),
       message: (ref, options) => call("mail.message", options?.loadRemote ? { ...ref, loadRemote: true } : ref),
+      attachments: (ref) => call("mail.attachments", ref),
+      saveAttachment: (ref, attachment) => call("mail.saveAttachment", { ...ref, attachment }),
       sync: (account) => call("mail.sync", account ? { account } : {}),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),

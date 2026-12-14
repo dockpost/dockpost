@@ -1,6 +1,8 @@
 //! The core functions add-on views may call through the SDK. Every call is
 //! checked against the permissions in the calling add-on's manifest.
 
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use dockpost_addon::{Manifest, Permission};
@@ -8,8 +10,10 @@ use dockpost_model::{AccountId, Address, Email, Mailbox};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::addons::EmailUpdate;
-use crate::http::Transport;
+use url::Url;
+
+use crate::addons::{Attachment, EmailUpdate};
+use crate::http::{HttpRequest, Method, Transport};
 use crate::outbox::Message;
 use crate::render::{self, Rendered};
 use crate::{Core, Error, oauth};
@@ -22,6 +26,8 @@ const MAX_RENDERED: usize = 32;
 const MAX_KEYS: u64 = 1000;
 const MAX_STORED_BYTES: u64 = 1 << 20;
 const MAX_KEY_LENGTH: usize = 200;
+/// The largest attachment Dockpost downloads.
+const MAX_ATTACHMENT: usize = 256 << 20;
 
 impl<T: Transport> Core<T> {
     /// Runs `method` for the add-on `manifest` describes, if its permissions allow it.
@@ -100,6 +106,31 @@ impl<T: Transport> Core<T> {
                         "remoteAllowed": page.remote_allowed,
                     })
                 }))
+            }
+            "mail.attachments" => {
+                let params: EmailParams = parse(method, params)?;
+                let attachments = self
+                    .attachments(&AccountId(params.account), &params.email)
+                    .await?;
+                to_json(attachments.into_iter().map(|a| {
+                    serde_json::json!({
+                        "id": a.id,
+                        "name": a.name,
+                        "type": a.media_type,
+                        "size": a.size,
+                    })
+                }))
+            }
+            "mail.saveAttachment" => {
+                let params: AttachmentParams = parse(method, params)?;
+                let path = self
+                    .save_attachment(
+                        &AccountId(params.account),
+                        &params.email,
+                        &params.attachment,
+                    )
+                    .await?;
+                Ok(serde_json::json!({ "path": path }))
             }
             "mail.update" => {
                 let params: UpdateParams = parse(method, params)?;
@@ -224,6 +255,56 @@ impl<T: Transport> Core<T> {
         Ok(Some((token, page)))
     }
 
+    async fn attachments(&self, id: &AccountId, email: &str) -> Result<Vec<Attachment>, Error> {
+        let account = self.account(id)?;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start(self.http.clone(), &account)
+            .await?;
+        provider.attachments(email).await
+    }
+
+    /// Downloads one attachment into the downloads folder, under a name no other file has
+    /// there, and returns its path.
+    async fn save_attachment(
+        &self,
+        id: &AccountId,
+        email: &str,
+        attachment: &str,
+    ) -> Result<PathBuf, Error> {
+        let dir = self.downloads.clone().ok_or_else(|| {
+            Error::NotPermitted("this Dockpost has no downloads folder".to_owned())
+        })?;
+        let account = self.account(id)?;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start(self.http.clone(), &account)
+            .await?;
+        let found = provider
+            .attachments(email)
+            .await?
+            .into_iter()
+            .find(|a| a.id == attachment)
+            .ok_or_else(|| {
+                Error::InvalidParams(format!("mail.saveAttachment: no attachment {attachment}"))
+            })?;
+        let url = Url::parse(&found.url).map_err(|_| Error::InvalidServer(found.url.clone()))?;
+        let request = HttpRequest {
+            method: Method::Get,
+            authorization: provider.authorization(&url)?,
+            url,
+            headers: Vec::new(),
+            body: None,
+        };
+        let (status, bytes) = self.http.fetch(request, MAX_ATTACHMENT).await?;
+        if status != 200 {
+            return Err(Error::HttpStatus(status));
+        }
+        std::fs::create_dir_all(&dir).map_err(|e| Error::Addon(e.to_string()))?;
+        save_new(&dir, &file_name(found.name.as_deref()), &bytes)
+            .map_err(|e| Error::Addon(format!("cannot save the attachment: {e}")))
+    }
+
     /// Keeps `value` under the add-on's `key`; `null` removes it.
     fn store(&self, addon: &str, key: &str, value: &Value) -> Result<(), Error> {
         let invalid = |reason: String| Err(Error::InvalidParams(format!("storage.set: {reason}")));
@@ -256,11 +337,61 @@ impl<T: Transport> Core<T> {
     }
 }
 
+/// A file name from the one the sender gave: no folders, nothing hidden, never empty.
+fn file_name(name: Option<&str>) -> String {
+    let name = name.unwrap_or_default();
+    let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !r#":*?"<>|"#.contains(*c))
+        .collect();
+    let name = name.trim().trim_start_matches('.').trim();
+    if name.is_empty() {
+        "attachment".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Writes `bytes` to `dir/name`, or to `name (2)`, `name (3)` … if that is taken.
+fn save_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
+        _ => (name, String::new()),
+    };
+    for n in 1.. {
+        let path = match n {
+            1 => dir.join(name),
+            n => dir.join(format!("{stem} ({n}){extension}")),
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(bytes)?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => {}
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("the loop returns")
+}
+
 /// The permission `method` needs: none for an add-on's own storage.
 fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
     Ok(match method {
-        "mail.accounts" | "mail.mailboxes" | "mail.emails" | "mail.message" | "mail.drafts"
-        | "mail.outbox" | "mail.sync" => Some(Permission::MailRead),
+        "mail.accounts"
+        | "mail.mailboxes"
+        | "mail.emails"
+        | "mail.message"
+        | "mail.attachments"
+        | "mail.saveAttachment"
+        | "mail.drafts"
+        | "mail.outbox"
+        | "mail.sync" => Some(Permission::MailRead),
         "mail.update"
         | "mail.allowRemoteContent"
         | "mail.saveDraft"
@@ -297,6 +428,14 @@ struct AccountParams {
 struct EmailParams {
     account: String,
     email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AttachmentParams {
+    account: String,
+    email: String,
+    attachment: String,
 }
 
 #[derive(Deserialize)]
@@ -470,5 +609,19 @@ impl From<Email> for EmailView {
             size: e.size,
             has_attachment: e.has_attachment,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_name;
+
+    #[test]
+    fn a_file_name_cannot_leave_the_downloads_folder_or_hide() {
+        assert_eq!(file_name(Some("../../.bashrc")), "bashrc");
+        assert_eq!(file_name(Some("C:\\Users\\x\\run.bat")), "run.bat");
+        assert_eq!(file_name(Some("a<b>:c?.txt")), "abc.txt");
+        assert_eq!(file_name(Some("  ")), "attachment");
+        assert_eq!(file_name(None), "attachment");
     }
 }

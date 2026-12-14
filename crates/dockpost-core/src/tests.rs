@@ -2839,3 +2839,67 @@ async fn keeps_microsoft_to_do_tasks_through_graph() {
             .any(|(key, _)| key == &format!("DELETE {lists}/AAMkTasks/tasks/AAMkT1"))
     );
 }
+
+#[tokio::test]
+async fn an_attachment_is_saved_under_a_name_no_other_file_has() {
+    let dir = std::env::temp_dir().join(format!("dockpost-downloads-{}", std::process::id()));
+    let server = FakeServer::default()
+        .route("PROPFIND https://files.example.com/", 200, None, "Jane")
+        .route("GET https://files.example.com/files/m1", 200, None, "%PDF");
+    let core = core(server).with_downloads(dir.clone());
+    let manifest = "id = \"org.example.files\"\nversion = \"0.1.0\"\n\
+                    provides = [\"mail.store\"]\n\
+                    [contributes.account]\nsign-in = [\"password\"]";
+    let package = dockpost_addon::Package {
+        manifest: dockpost_addon::Manifest::parse(manifest).unwrap(),
+        files: [(dockpost_addon::COMPONENT.to_owned(), TEST_PROVIDER.to_vec())].into(),
+        signed: false,
+    };
+    core.install_provider(&package).unwrap();
+    let account = core
+        .add_account(
+            "org.example.files",
+            "files.example.com",
+            "jane",
+            Secret::new(PASSWORD),
+        )
+        .await
+        .unwrap();
+    let reader = addon(r#"["mail:read"]"#);
+    let save = |email: &str| serde_json::json!({ "account": account.id.0, "email": email, "attachment": "1" });
+
+    let listed = core
+        .addon_call(
+            &reader,
+            "mail.attachments",
+            serde_json::json!({ "account": account.id.0, "email": "m1" }),
+        )
+        .await
+        .unwrap();
+    let first = core
+        .addon_call(&reader, "mail.saveAttachment", save("m1"))
+        .await
+        .unwrap();
+    let second = core
+        .addon_call(&reader, "mail.saveAttachment", save("m1"))
+        .await
+        .unwrap();
+    let elsewhere = core
+        .addon_call(&reader, "mail.saveAttachment", save("elsewhere"))
+        .await;
+    let without = core
+        .addon_call(&addon("[]"), "mail.saveAttachment", save("m1"))
+        .await;
+
+    assert_eq!(
+        listed,
+        serde_json::json!([{ "id": "1", "name": "report.pdf", "type": "application/pdf", "size": 4 }]),
+        "the view never sees where the file is"
+    );
+    assert_eq!(first["path"], dir.join("report.pdf").to_str().unwrap());
+    assert_eq!(second["path"], dir.join("report (2).pdf").to_str().unwrap());
+    assert_eq!(std::fs::read(dir.join("report (2).pdf")).unwrap(), b"%PDF");
+    assert!(matches!(elsewhere, Err(Error::NotPermitted(_))));
+    assert!(matches!(without, Err(Error::NotPermitted(_))));
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -10,13 +10,17 @@
 //!
 //! A saved draft's id tells which way it came: `text` through `mail-store`, `html:<body>`
 //! through `mail-html`.
+//!
+//! Every email has one attachment, `report.pdf`, at `<server>/files/<email>`; the email
+//! `elsewhere` names a URL on another origin instead.
 
 wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.1.0;
-            export dockpost:provider/mail-html@1.1.0;
+            include dockpost:provider/mail-and-calendar-provider@1.2.0;
+            export dockpost:provider/mail-html@1.2.0;
+            export dockpost:provider/mail-attachments@1.2.0;
         }
     ",
     path: "../../wit",
@@ -154,6 +158,27 @@ impl exports::dockpost::provider::mail_html::Guest for Test {
 
     fn submit(_: Account, _: store::Outgoing, _: String) -> Result<(), Error> {
         Ok(())
+    }
+}
+
+impl exports::dockpost::provider::mail_attachments::Guest for Test {
+    fn attachments(
+        account: Account,
+        email: String,
+    ) -> Result<Vec<exports::dockpost::provider::mail_attachments::Attachment>, Error> {
+        let url = match email.as_str() {
+            "elsewhere" => "https://elsewhere.example/report.pdf".to_owned(),
+            _ => format!("{}/files/{email}", account.server.trim_end_matches('/')),
+        };
+        Ok(vec![
+            exports::dockpost::provider::mail_attachments::Attachment {
+                id: "1".to_owned(),
+                name: Some("report.pdf".to_owned()),
+                media_type: "application/pdf".to_owned(),
+                size: 4,
+                url,
+            },
+        ])
     }
 }
 

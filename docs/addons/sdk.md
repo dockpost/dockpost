@@ -66,6 +66,21 @@ Mail of every account that offers it. Each call needs the permission shown.
 no longer has the message. `loadRemote: true` loads its remote images this once, without
 trusting the sender (since `mail.store` 1.1).
 
+### mail.attachments()
+
+`(ref: EmailRef): Promise<Attachment[]>` · `mail:read`. Since `mail.store` 1.2. The
+email's attachments, each `{ id, name, type, size }`: `name` is the file name the sender
+gave, or null; `type` a media type such as `application/pdf`; `size` in bytes. Empty if
+the email has none or its provider serves no attachments.
+
+### mail.saveAttachment()
+
+`(ref: EmailRef, attachment: string): Promise<{ name }>` · `mail:read`. Since
+`mail.store` 1.2. Saves the attachment with that `id` in the user's downloads folder and
+shows it in the file manager. Resolves to the saved file's name: a file of the same
+name is never replaced, so it can differ from the attachment's. The view never learns
+where the folder is.
+
 ### mail.sync()
 
 `(account?: string): Promise<void>` · `mail:read`. Since `mail.store` 1.1. Syncs one
