@@ -113,6 +113,57 @@ async function foldersOfSeeded() {
 
 const listed = () => driver.findElements(By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${SUBJECT}")]`));
 
+/** Whether the server keeps the seeded message as read. */
+async function seenOfSeeded() {
+  const [, { list: [email] }] = await jmap([
+    ["Email/query", { filter: { subject: SUBJECT } }],
+    ["Email/get", { "#ids": { resultOf: "0", name: "Email/query", path: "/ids" }, properties: ["keywords"] }],
+  ]);
+  return Boolean(email.keywords?.$seen);
+}
+
+/** Puts a message from someone else into the Inbox, with a text or an HTML body. */
+async function deliver({ subject, text, html }) {
+  const [{ list }] = await jmap([["Mailbox/get", {}]]);
+  const inbox = list.find((m) => m.role === "inbox").id;
+  const type = html ? "text/html" : "text/plain";
+  const [created] = await jmap([
+    [
+      "Email/set",
+      {
+        create: {
+          m: {
+            mailboxIds: { [inbox]: true },
+            from: [{ name: "Sam Sender", email: "sam@example.org" }],
+            to: [{ email: USER }],
+            subject,
+            [html ? "htmlBody" : "textBody"]: [{ partId: "1", type }],
+            bodyValues: { 1: { value: html ?? text } },
+          },
+        },
+      },
+    ],
+  ]);
+  assert.ok(created.created?.m, JSON.stringify(created));
+}
+
+/** The HTML and text bodies of the message with `subject`, or null while there is none. */
+async function sentBodies(subject) {
+  const [, { list }] = await jmap([
+    ["Email/query", { filter: { subject } }],
+    ["Email/get", {
+      "#ids": { resultOf: "0", name: "Email/query", path: "/ids" },
+      properties: ["htmlBody", "textBody", "bodyValues"],
+      fetchHTMLBodyValues: true,
+      fetchTextBodyValues: true,
+    }],
+  ]);
+  const email = list[0];
+  if (!email) return null;
+  const value = (parts, type) => email.bodyValues[parts.find((p) => p.type === type)?.partId]?.value ?? "";
+  return { html: value(email.htmlBody, "text/html"), text: value(email.textBody, "text/plain") };
+}
+
 before(async () => {
   if (skip) return;
   await seed();
@@ -267,7 +318,7 @@ test("opening a message while writing one keeps the new one as a draft and shows
     await driver.findElement(By.xpath('//nav//button[contains(@class, "folder")][.//span[@title="Inbox"]]')).click();
     await waitFor(async () => (await listed()).length === 1, 30_000);
     await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
-    await driver.wait(until.elementLocated(By.css("form.compose")), 10_000).findElement(By.css("textarea")).sendKeys("Not finished yet");
+    await driver.wait(until.elementLocated(By.css("form.compose")), 10_000).findElement(By.css(".editor")).sendKeys("Not finished yet");
     await (await listed())[0].findElement(By.css("button")).click();
     await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === SUBJECT);
     assert.equal((await driver.findElements(By.css("form.compose"))).length, 0, "the compose form stays");
@@ -280,7 +331,7 @@ test("a message being written moves into a window of its own and back", { skip }
   await inView("Mail", async () => {
     await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
-    await form.findElement(By.css("textarea")).sendKeys("written in two windows");
+    await form.findElement(By.css(".editor")).sendKeys("written in two windows");
     await form.findElement(By.xpath('.//button[normalize-space(.)="New window"]')).click();
     await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
   });
@@ -288,16 +339,87 @@ test("a message being written moves into a window of its own and back", { skip }
   await driver.switchTo().window((await driver.getAllWindowHandles()).find((h) => h !== main));
   try {
     await driver.switchTo().frame(await driver.wait(until.elementLocated(By.css('iframe[title="Mail"]')), 10_000));
-    const text = await driver.wait(until.elementLocated(By.css("form.compose textarea")), 10_000);
-    assert.equal(await text.getProperty("value"), "written in two windows");
+    const text = await driver.wait(until.elementLocated(By.css("form.compose .editor")), 10_000);
+    await waitFor(async () => (await text.getText()) === "written in two windows");
     await driver.findElement(By.xpath('//form//button[normalize-space(.)="Back to main window"]')).click();
   } finally {
     await driver.switchTo().window(main);
   }
   await driver.wait(async () => (await driver.getAllWindowHandles()).length === 1, 10_000, "the compose window stays open");
   await inView("Mail", async () => {
-    const text = await driver.wait(until.elementLocated(By.css("form.compose textarea")), 10_000, "not back in the main window");
-    assert.equal(await text.getProperty("value"), "written in two windows");
+    const text = await driver.wait(until.elementLocated(By.css("form.compose .editor")), 10_000, "not back in the main window");
+    await waitFor(async () => (await text.getText()) === "written in two windows");
     await driver.findElement(By.xpath('//form//button[normalize-space(.)="Discard"]')).click();
   });
+});
+
+test("Mark as unread marks the open message unread on the server, and Mark as read again", { skip }, async () => {
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//nav//button[contains(@class, "folder")][.//span[@title="Inbox"]]')).click();
+    await waitFor(async () => (await listed()).length === 1, 30_000);
+    await (await listed())[0].findElement(By.css("button")).click();
+    await waitFor(async () => (await seenOfSeeded()) === true);
+    await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Mark as unread"]')), 10_000).click();
+    await waitFor(async () => (await seenOfSeeded()) === false);
+    await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Mark as read"]')), 10_000).click();
+    await waitFor(async () => (await seenOfSeeded()) === true);
+  });
+});
+
+test("Sync now fetches a message that just arrived", { skip }, async () => {
+  const subject = `Arrived just now ${Date.now()}`;
+  await deliver({ subject, text: "Hello again" });
+  await inView("Mail", async () => {
+    const sync = By.xpath('//nav//button[normalize-space(.)="Sync now"]');
+    await driver.findElement(sync).click();
+    await waitFor(until.elementLocated(By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${subject}")]`)), 30_000);
+    await waitFor(until.elementLocated(sync));
+  });
+});
+
+test("Load this time shows a message's remote images once, without trusting the sender", { skip }, async () => {
+  const subject = `With a picture ${Date.now()}`;
+  await deliver({ subject, html: '<p>Look</p><img src="https://images.example.com/picture.png" alt="">' });
+  await inView("Mail", async () => {
+    const row = By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${subject}")]//button`);
+    await waitFor(until.elementLocated(row), 30_000);
+    await driver.findElement(row).click();
+    const once = By.xpath('//article//button[normalize-space(.)="Load this time"]');
+    await driver.wait(until.elementLocated(once), 10_000, "no remote content banner").click();
+    await waitFor(async () => (await driver.findElements(once)).length === 0);
+    // Another message and back: the sender is still not trusted.
+    await (await listed())[0].findElement(By.css("button")).click();
+    await driver.findElement(row).click();
+    await driver.wait(until.elementLocated(once), 10_000, "the sender became trusted");
+  });
+});
+
+test("a new message shows the account it is sent from", { skip }, async () => {
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    const from = await driver.wait(until.elementLocated(By.css("form.compose select")), 10_000);
+    await waitFor(async () => (await from.findElement(By.css("option:checked")).getText().catch(() => "")) === USER);
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Discard"]')).click();
+  });
+});
+
+test("a formatted message goes out with an HTML body and its plain-text alternative", { skip }, async () => {
+  const subject = `Formatted ${Date.now()}`;
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+    await form.findElement(By.xpath('.//label[span[normalize-space(.)="To"]]//input')).sendKeys(USER);
+    await form.findElement(By.xpath('.//label[span[normalize-space(.)="Subject"]]//input')).sendKeys(subject);
+    const editor = await form.findElement(By.css(".editor"));
+    await editor.click();
+    await editor.sendKeys("hello ");
+    await form.findElement(By.css('button[aria-label="Bold"]')).click();
+    await editor.sendKeys("world");
+    // Ctrl Enter: the previous scenario's toast may still cover the Send button.
+    await driver.actions().keyDown("\uE009").sendKeys("\uE007").keyUp("\uE009").perform();
+  });
+  await driver.wait(async () => (await sentBodies(subject)) !== null, 20_000, "not on the server");
+  const { html, text } = await sentBodies(subject);
+  assert.match(html, /<b>world<\/b>/);
+  assert.equal(text.trim(), "hello world");
 });

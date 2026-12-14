@@ -14,11 +14,11 @@ mkdirSync(next);
 
 // The version of each that development builds and tests run; registry/v2/index.json says where each package is and what it must hash to.
 const PINNED = {
-  "dockpost.mail-classic": "0.1.0",
+  "dockpost.mail-classic": "0.2.1",
   "dockpost.calendar": "0.1.0",
   "dockpost.tasks": "0.1.0",
-  "dockpost.jmap": "0.1.0",
-  "dockpost.graph": "0.1.0",
+  "dockpost.jmap": "0.2.0",
+  "dockpost.graph": "0.2.0",
 };
 // A local build of one, such as DOCKPOST_LOCAL_ADDONS=../dockcalendar/dist, replaces its package.
 for (const dir of (process.env.DOCKPOST_LOCAL_ADDONS ?? "").split(",").filter(Boolean)) {
