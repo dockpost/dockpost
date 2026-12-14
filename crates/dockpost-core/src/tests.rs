@@ -988,6 +988,8 @@ async fn renders_a_message_safely_and_loads_images_once_the_sender_is_trusted() 
     let server = server("sync.example.com")
         .route(API, 200, None, &first)
         .route(API, 200, None, &message)
+        .route(API, 200, None, &message)
+        .route(API, 200, None, &message)
         .route(API, 200, None, &message);
     let (core, id) = synced_account(server).await;
     core.sync_account(&id).await.unwrap();
@@ -1008,6 +1010,20 @@ async fn renders_a_message_safely_and_loads_images_once_the_sender_is_trusted() 
     assert!(!page.html.contains("<script") && !page.html.contains("t.example"));
     assert!(core.rendered("guessed").is_none());
 
+    // Loading this once shows the images, and trusts nobody.
+    let mut once = params.clone();
+    once["loadRemote"] = true.into();
+    let loaded = core
+        .addon_call(&reader, "mail.message", once)
+        .await
+        .unwrap();
+    assert_eq!(loaded["remoteAllowed"], true);
+    let again = core
+        .addon_call(&reader, "mail.message", params.clone())
+        .await
+        .unwrap();
+    assert_eq!(again["remoteBlocked"], true);
+
     core.addon_call(&reader, "mail.allowRemoteContent", params.clone())
         .await
         .unwrap();
@@ -1017,6 +1033,36 @@ async fn renders_a_message_safely_and_loads_images_once_the_sender_is_trusted() 
         .unwrap();
     assert_eq!(trusted["remoteBlocked"], false);
     assert_eq!(trusted["remoteAllowed"], true);
+}
+
+#[tokio::test]
+async fn sync_names_the_accounts_to_sync_now() {
+    let (core, id) = synced_account(server("sync.example.com")).await;
+    let reader = addon(r#"["mail:read"]"#);
+    let all = core
+        .addon_call(&reader, "mail.sync", serde_json::json!({}))
+        .await
+        .unwrap();
+    assert_eq!(all, serde_json::json!([id.0]));
+    let one = core
+        .addon_call(&reader, "mail.sync", serde_json::json!({ "account": id.0 }))
+        .await
+        .unwrap();
+    assert_eq!(one, serde_json::json!([id.0]));
+    let unknown = core
+        .addon_call(
+            &reader,
+            "mail.sync",
+            serde_json::json!({ "account": "nope" }),
+        )
+        .await;
+    assert!(unknown.is_err());
+    let nobody = addon("[]");
+    assert!(
+        core.addon_call(&nobody, "mail.sync", serde_json::json!({}))
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

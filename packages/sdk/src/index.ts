@@ -281,8 +281,16 @@ export interface Dockpost {
     mailboxes(account: string): Promise<Mailbox[]>;
     /** One page of a mailbox, newest first. */
     emails(page: EmailPage): Promise<Email[]>;
-    /** The message body, sanitized; null if the server no longer has it. Needs `mail:read`. */
-    message(ref: EmailRef): Promise<RenderedMessage | null>;
+    /**
+     * The message body, sanitized; null if the server no longer has it. `loadRemote` loads its
+     * remote images this once, trusting nobody (since `mail.store` 1.1). Needs `mail:read`.
+     */
+    message(ref: EmailRef, options?: { loadRemote?: boolean }): Promise<RenderedMessage | null>;
+    /**
+     * Syncs one account, or all, at once; `mail.synced` events follow. Since `mail.store` 1.1.
+     * Needs `mail:read`.
+     */
+    sync(account?: string): Promise<void>;
     /** Loads remote images in this sender's messages from now on. Needs `mail:write`. */
     allowRemoteContent(ref: EmailRef): Promise<void>;
     /** Moves an email or sets its flags, on the server and in the cache. Needs `mail:write`. */
@@ -459,7 +467,8 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       accounts: () => call("mail.accounts"),
       mailboxes: (account) => call("mail.mailboxes", { account }),
       emails: (page) => call("mail.emails", page),
-      message: (ref) => call("mail.message", ref),
+      message: (ref, options) => call("mail.message", options?.loadRemote ? { ...ref, loadRemote: true } : ref),
+      sync: (account) => call("mail.sync", account ? { account } : {}),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),
       drafts: (account) => call("mail.drafts", { account }),

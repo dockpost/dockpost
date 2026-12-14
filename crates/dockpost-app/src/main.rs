@@ -257,6 +257,7 @@ fn list_addon_views(addons: State<'_, addons::Addons>) -> Vec<addons::AddonView>
 /// A core function called by an add-on view; the core checks the add-on's permissions.
 #[tauri::command]
 async fn addon_call(
+    app: AppHandle,
     core: State<'_, AppCore>,
     addons: State<'_, addons::Addons>,
     addon: String,
@@ -270,7 +271,16 @@ async fn addon_call(
             &[("addon", &addon)],
         )
     })?;
-    Ok(core.addon_call(&manifest, &method, params).await?)
+    let result = core.addon_call(&manifest, &method, params).await?;
+    if method == "mail.sync" {
+        // A fresh watcher syncs at once, without the retry delay, and tells every window.
+        let ids: Vec<String> = serde_json::from_value(result).unwrap_or_default();
+        for id in ids {
+            watch(&app, AccountId(id));
+        }
+        return Ok(serde_json::Value::Null);
+    }
+    Ok(result)
 }
 
 /// A package file's bytes, sent as the raw request body.
