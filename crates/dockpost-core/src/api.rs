@@ -71,10 +71,27 @@ impl<T: Transport> Core<T> {
                 )?;
                 to_json(emails.into_iter().map(EmailView::from))
             }
+            "mail.sync" => {
+                // The app restarts the accounts' watchers, which sync at once and report as usual.
+                let params: SyncParams = parse(method, params)?;
+                match params.account {
+                    Some(id) => to_json(std::iter::once(self.account(&AccountId(id))?.id.0)),
+                    None => to_json(
+                        self.accounts()?
+                            .into_iter()
+                            .filter(|a| a.uses("mail.store"))
+                            .map(|a| a.id.0),
+                    ),
+                }
+            }
             "mail.message" => {
-                let params: EmailParams = parse(method, params)?;
+                let params: MessageParams = parse(method, params)?;
                 let message = self
-                    .message(&AccountId(params.account), &params.email)
+                    .message(
+                        &AccountId(params.account),
+                        &params.email,
+                        params.load_remote,
+                    )
                     .await?;
                 Ok(message.map_or(Value::Null, |(token, page)| {
                     serde_json::json!({
@@ -182,12 +199,14 @@ impl<T: Transport> Core<T> {
         &self,
         id: &AccountId,
         email: &str,
+        load_remote: bool,
     ) -> Result<Option<(String, Rendered)>, Error> {
         let account = self.account(id)?;
-        let remote_allowed = match self.sender(id, email)? {
-            Some(sender) => self.cache().remote_content_allowed(id, &sender)?,
-            None => false,
-        };
+        let remote_allowed = load_remote
+            || match self.sender(id, email)? {
+                Some(sender) => self.cache().remote_content_allowed(id, &sender)?,
+                None => false,
+            };
         let mut provider = self
             .provider(&account.provider)?
             .start(self.http.clone(), &account)
@@ -241,7 +260,7 @@ impl<T: Transport> Core<T> {
 fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
     Ok(match method {
         "mail.accounts" | "mail.mailboxes" | "mail.emails" | "mail.message" | "mail.drafts"
-        | "mail.outbox" => Some(Permission::MailRead),
+        | "mail.outbox" | "mail.sync" => Some(Permission::MailRead),
         "mail.update"
         | "mail.allowRemoteContent"
         | "mail.saveDraft"
@@ -278,6 +297,23 @@ struct AccountParams {
 struct EmailParams {
     account: String,
     email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncParams {
+    #[serde(default)]
+    account: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct MessageParams {
+    account: String,
+    email: String,
+    /// Loads remote images in this one rendering, without trusting the sender.
+    #[serde(default)]
+    load_remote: bool,
 }
 
 #[derive(Deserialize)]

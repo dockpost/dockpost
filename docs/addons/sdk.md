@@ -60,9 +60,17 @@ Mail of every account that offers it. Each call needs the permission shown.
 
 ### mail.message()
 
-`(ref: EmailRef): Promise<RenderedMessage | null>` · `mail:read`. The message rendered
-and sanitized. Load its `url` into an iframe with `sandbox=""`. `remoteBlocked` says
-that remote images were left out. Null if the server no longer has the message.
+`(ref: EmailRef, options?: { loadRemote? }): Promise<RenderedMessage | null>` ·
+`mail:read`. The message rendered and sanitized. Load its `url` into an iframe with
+`sandbox=""`. `remoteBlocked` says that remote images were left out. Null if the server
+no longer has the message. `loadRemote: true` loads its remote images this once, without
+trusting the sender (since `mail.store` 1.1).
+
+### mail.sync()
+
+`(account?: string): Promise<void>` · `mail:read`. Since `mail.store` 1.1. Syncs one
+account, or every account with mail, at once instead of waiting for the server's next
+change. Resolves when the sync has started; `mail.synced` events follow.
 
 ### mail.allowRemoteContent()
 
