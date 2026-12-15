@@ -2903,3 +2903,48 @@ async fn an_attachment_is_saved_under_a_name_no_other_file_has() {
     assert!(matches!(without, Err(Error::NotPermitted(_))));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn outlook_attachments_are_listed_and_saved_but_attached_messages_are_not() {
+    let dir = std::env::temp_dir().join(format!("dockpost-graph-files-{}", std::process::id()));
+    let message = format!("{GRAPH}/me/messages/AAMk1/attachments");
+    let listed = serde_json::json!({ "value": [
+        { "@odata.type": "#microsoft.graph.fileAttachment", "id": "AAMkAtt=",
+          "name": "minutes.pdf", "contentType": "application/pdf", "size": 4 },
+        { "@odata.type": "#microsoft.graph.itemAttachment", "id": "AAMkItem",
+          "name": "Fwd: lunch", "contentType": null, "size": 900 }
+    ]});
+    let server = graph_server()
+        .route(&format!("GET {message}"), 200, None, &listed.to_string())
+        .route(
+            &format!("GET {message}/AAMkAtt%3D/$value"),
+            200,
+            None,
+            "%PDF",
+        );
+    let (core, account) = graph_account(server).await;
+    let core = core.with_downloads(dir.clone());
+    let reader = addon(r#"["mail:read"]"#);
+    let email = serde_json::json!({ "account": account.id.0, "email": "AAMk1" });
+
+    let attachments = core
+        .addon_call(&reader, "mail.attachments", email.clone())
+        .await
+        .unwrap();
+    let saved = core
+        .addon_call(
+            &reader,
+            "mail.saveAttachment",
+            serde_json::json!({ "account": account.id.0, "email": "AAMk1", "attachment": "AAMkAtt=" }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        attachments,
+        serde_json::json!([{ "id": "AAMkAtt=", "name": "minutes.pdf", "type": "application/pdf", "size": 4 }])
+    );
+    assert_eq!(saved["path"], dir.join("minutes.pdf").to_str().unwrap());
+    assert_eq!(std::fs::read(dir.join("minutes.pdf")).unwrap(), b"%PDF");
+    std::fs::remove_dir_all(dir).unwrap();
+}
