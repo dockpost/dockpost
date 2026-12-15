@@ -43,6 +43,18 @@
           ],
           "network": [],
           "verified": false
+        },
+        {
+          "version": "0.3.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.3.0/dockpost.mail-classic-0.3.0.zip",
+          "sha256": "d80e941eece9040b2b50d11fc7512d27e30b52fce107a4e01de1e40d663d801a",
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false
         }
       ]
     },
@@ -111,6 +123,14 @@
           "permissions": [],
           "network": [],
           "verified": false
+        },
+        {
+          "version": "0.3.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.3.0/dockpost.jmap-0.3.0.zip",
+          "sha256": "e9a311b22b296b02cfdf70bfb91e6d85a264968238fe55e653052daba977bda0",
+          "permissions": [],
+          "network": [],
+          "verified": false
         }
       ]
     },
@@ -134,6 +154,14 @@
           "version": "0.2.0",
           "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.2.0/dockpost.graph-0.2.0.zip",
           "sha256": "d1e80fee495fd6923fa1dd7b76eafb956a295a63d4ac8a7b0c77a022309bcb7a",
+          "permissions": [],
+          "network": [],
+          "verified": false
+        },
+        {
+          "version": "0.3.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.3.0/dockpost.graph-0.3.0.zip",
+          "sha256": "86e4d2070474e0711154a7efbab30e54346a849443d9c8ec39fd6d52d62d4e96",
           "permissions": [],
           "network": [],
           "verified": false

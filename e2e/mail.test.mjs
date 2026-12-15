@@ -1,5 +1,7 @@
 // Against the server scripts/stalwart-test-server.sh starts; skipped unless DOCKPOST_E2E_STALWART is set.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { By, launch, until } from "./app.mjs";
@@ -123,7 +125,20 @@ async function seenOfSeeded() {
 }
 
 /** Puts a message from someone else into the Inbox, with a text or an HTML body. */
-async function deliver({ subject, text, html }) {
+/** Uploads `text` as a blob and returns its ID. */
+async function upload(text) {
+  const auth = { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}` };
+  const session = await (await fetch(`${SERVER}/.well-known/jmap`, { headers: auth })).json();
+  const account = session.primaryAccounts["urn:ietf:params:jmap:mail"];
+  const response = await fetch(session.uploadUrl.replace("{accountId}", account), {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "text/plain" },
+    body: text,
+  });
+  return (await response.json()).blobId;
+}
+
+async function deliver({ subject, text, html, attachment }) {
   const [{ list }] = await jmap([["Mailbox/get", {}]]);
   const inbox = list.find((m) => m.role === "inbox").id;
   const type = html ? "text/html" : "text/plain";
@@ -139,6 +154,9 @@ async function deliver({ subject, text, html }) {
             subject,
             [html ? "htmlBody" : "textBody"]: [{ partId: "1", type }],
             bodyValues: { 1: { value: html ?? text } },
+            ...(attachment && {
+              attachments: [{ blobId: await upload(attachment.text), type: "text/plain", name: attachment.name, disposition: "attachment" }],
+            }),
           },
         },
       },
@@ -422,4 +440,19 @@ test("a formatted message goes out with an HTML body and its plain-text alternat
   const { html, text } = await sentBodies(subject);
   assert.match(html, /<b>world<\/b>/);
   assert.equal(text.trim(), "hello world");
+});
+
+test("an attachment is saved to the downloads folder", { skip }, async () => {
+  const subject = `With a file ${Date.now()}`;
+  const name = `notes-${Date.now()}.txt`;
+  await deliver({ subject, text: "See the file.", attachment: { name, text: "the notes" } });
+  await inView("Mail", async () => {
+    const row = By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${subject}")]//button`);
+    await waitFor(until.elementLocated(row), 30_000);
+    await driver.findElement(row).click();
+    const file = By.xpath(`//section[@aria-label="Attachments"]//button[contains(., "${name}")]`);
+    await driver.wait(until.elementLocated(file), 10_000, "no attachment shown").click();
+    await waitFor(until.elementLocated(By.xpath(`//*[@role="status"][contains(., "Saved to Downloads as ${name}")]`)));
+  });
+  assert.equal(readFileSync(join(process.env.HOME, "Downloads", name), "utf8"), "the notes");
 });
