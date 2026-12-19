@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-addon"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "minisign",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "apple-native-keyring-store",
  "dockpost-addon",
@@ -1195,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-cache"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dockpost-model",
  "rusqlite",
@@ -1204,7 +1204,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ammonia",
  "base64 0.23.1",
@@ -1247,7 +1247,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-package"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dockpost-addon",
  "flate2",
@@ -1259,7 +1259,7 @@ dependencies = [
 
 [[package]]
 name = "dockpost-test-provider"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "wit-bindgen 0.64.0",
 ]
