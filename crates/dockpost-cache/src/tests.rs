@@ -439,6 +439,52 @@ fn keeps_drafts_and_knows_when_the_server_copy_is_current() {
 }
 
 #[test]
+fn files_move_with_their_message_and_go_with_it() {
+    let cache = cache_with_account();
+    let account = account_id();
+    for id in ["d1", "d2"] {
+        cache
+            .put_draft(&Draft {
+                id: id.to_owned(),
+                account: account.clone(),
+                message: "{}".to_owned(),
+                remote_id: None,
+                saved: false,
+                updated_at_ms: 1,
+            })
+            .unwrap();
+    }
+    let names = |holder| -> Vec<String> {
+        let files = cache.files(holder).unwrap();
+        files.into_iter().map(|f| f.name).collect()
+    };
+    let (d1, d2) = (Holder::Draft(&account, "d1"), Holder::Draft(&account, "d2"));
+    cache
+        .add_file(&account, "d1", "a.txt", "text/plain", b"0123456789")
+        .unwrap();
+    cache
+        .add_file(&account, "d1", "b.txt", "text/plain", b"")
+        .unwrap();
+    let files = cache.files(d1).unwrap();
+
+    assert_eq!(files[0].size, 10);
+    assert_eq!(cache.file_bytes(files[0].id, 2, 5).unwrap(), b"234");
+    assert_eq!(cache.file_bytes(files[1].id, 0, 0).unwrap(), b"");
+
+    cache.remove_file(&account, "d2", files[1].id).unwrap();
+    assert_eq!(names(d1), ["a.txt", "b.txt"], "only its own draft's");
+    cache.remove_file(&account, "d1", files[1].id).unwrap();
+    cache.move_files(d1, d2).unwrap();
+    let entry = cache.enqueue(&account, "send", "{}").unwrap();
+    cache.move_files(d2, Holder::Outbox(entry)).unwrap();
+    cache.remove_draft(&account, "d1").unwrap();
+    cache.remove_draft(&account, "d2").unwrap();
+    assert_eq!(names(Holder::Outbox(entry)), ["a.txt"]);
+    cache.dequeue(entry).unwrap();
+    assert!(cache.file_bytes(files[0].id, 0, 1).is_err(), "it is gone");
+}
+
+#[test]
 fn replays_the_outbox_in_order_and_parks_refused_entries() {
     let cache = cache_with_account();
     let first = cache.enqueue(&account_id(), "update", "1").unwrap();

@@ -53,6 +53,8 @@ impl Error {
             Error::InvalidParams(_) => "invalid-params",
             Error::Addon(_) => "addon",
             Error::AddonInUse(_) => "addon-in-use",
+            Error::FilesUnsupported => "files-unsupported",
+            Error::FilesTooLarge(_) => "files-too-large",
         }
     }
 
@@ -71,6 +73,7 @@ impl Error {
             Error::UnknownMethod(method) | Error::InvalidParams(method) => {
                 ("method", method.clone())
             }
+            Error::FilesTooLarge(limit) => ("limit", limit.to_string()),
             Error::Http(e) => ("detail", e.to_string()),
             Error::Cache(e) => ("detail", e.to_string()),
             Error::Jmap(e) => ("detail", e.to_string()),
@@ -80,7 +83,10 @@ impl Error {
             | Error::NotPermitted(d)
             | Error::Provider(d)
             | Error::Addon(d) => ("detail", d.clone()),
-            Error::Unauthorized | Error::NothingOffered | Error::MissingCredentials => {
+            Error::Unauthorized
+            | Error::NothingOffered
+            | Error::MissingCredentials
+            | Error::FilesUnsupported => {
                 return Vec::new();
             }
         };

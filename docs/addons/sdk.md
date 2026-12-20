@@ -101,6 +101,7 @@ is the current set without the source, plus the archive.
 ### mail.drafts()
 
 `(account: string): Promise<Draft[]>` · `mail:read`. Drafts on this device, newest first.
+Each lists its `files` (since `mail.store` 1.3).
 
 ### mail.saveDraft()
 
@@ -113,6 +114,22 @@ plain-text alternative; the core keeps only formatting, lists, quotes and links 
 
 `({ account, draft }): Promise<void>` · `mail:write`. Removes a draft here and on the
 server.
+
+### mail.attach()
+
+`({ account, draft, from }): Promise<DraftFile[]>` · `mail:write`. Since `mail.store` 1.3.
+Adds files to a saved draft and resolves to all its files, each `{ id, name, type, size }`.
+`from: "dialog"` lets the user choose them; nothing changes if they cancel.
+`from: { account, draft }` takes over another draft's files, for when the user switches
+the sender: do it before discarding that draft. The view never learns a file's path or
+content. Fails with `files-unsupported` if the account's provider cannot send files, and
+with `files-too-large` above 50 MB a message. Files are uploaded when the message is sent:
+a draft's copy on the server has none, so tell the user that they stay on this device.
+
+### mail.detach()
+
+`({ account, draft, file }): Promise<DraftFile[]>` · `mail:write`. Since `mail.store` 1.3.
+Removes the file with that `id` from a draft and resolves to the ones left.
 
 ### mail.send()
 

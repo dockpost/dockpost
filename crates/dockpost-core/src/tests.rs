@@ -43,9 +43,12 @@ impl FakeServer {
     fn respond(&self, request: HttpRequest) -> HttpResponse {
         let key = format!("{} {}", request.method.as_str(), request.url);
         self.headers.lock().unwrap().push(request.headers.clone());
-        if let Some(Body::Json(body) | Body::Form(body)) = &request.body {
-            self.bodies.lock().unwrap().push(body.clone());
-        }
+        let body = match &request.body {
+            Some(Body::Json(body) | Body::Form(body)) => Some(body.clone()),
+            Some(Body::Upload(bytes)) => Some(String::from_utf8_lossy(bytes).into_owned()),
+            None => None,
+        };
+        self.bodies.lock().unwrap().extend(body);
         self.log
             .lock()
             .unwrap()
@@ -2902,6 +2905,243 @@ async fn an_attachment_is_saved_under_a_name_no_other_file_has() {
     assert!(matches!(elsewhere, Err(Error::NotPermitted(_))));
     assert!(matches!(without, Err(Error::NotPermitted(_))));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// An account of the test provider with a draft that has a recipient, and a folder for files.
+async fn account_with_draft(
+    name: &str,
+    server: FakeServer,
+) -> (Core<FakeServer>, AccountId, String, std::path::PathBuf) {
+    let host = format!("{name}.example.com");
+    let dir = std::env::temp_dir().join(format!("dockpost-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let core = core(server.route(&format!("PROPFIND https://{host}/"), 200, None, "Jane"));
+    let manifest = "id = \"org.example.files\"\nversion = \"0.1.0\"\n\
+                    provides = [\"mail.store\"]\n\
+                    [contributes.account]\nsign-in = [\"password\"]";
+    let package = dockpost_addon::Package {
+        manifest: dockpost_addon::Manifest::parse(manifest).unwrap(),
+        files: [(dockpost_addon::COMPONENT.to_owned(), TEST_PROVIDER.to_vec())].into(),
+        signed: false,
+    };
+    core.install_provider(&package).unwrap();
+    let account = core
+        .add_account("org.example.files", &host, "jane", Secret::new(PASSWORD))
+        .await
+        .unwrap();
+    let draft = core
+        .addon_call(
+            &addon(r#"["mail:write"]"#),
+            "mail.saveDraft",
+            serde_json::json!({ "account": account.id.0, "message": draft_message() }),
+        )
+        .await
+        .unwrap();
+    let draft = draft["id"].as_str().unwrap().to_owned();
+    (core, account.id, draft, dir)
+}
+
+fn written(dir: &std::path::Path, name: &str, content: &str) -> std::path::PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, content).unwrap();
+    path
+}
+
+#[tokio::test]
+async fn files_wait_with_their_message_and_are_uploaded_as_the_provider_says() {
+    let upload = "POST https://upload.example.com/upload";
+    let server = FakeServer::default()
+        .route(upload, 0, None, "")
+        .route(upload, 507, None, "")
+        .route(upload, 200, None, "");
+    let (core, id, draft, dir) = account_with_draft("upload", server).await;
+    let sender = addon(r#"["mail:read", "mail:write", "mail:send"]"#);
+    let of_draft = serde_json::json!({ "account": id.0, "draft": draft });
+    let account = serde_json::json!({ "account": id.0 });
+    let paths = [
+        written(&dir, "a.txt", "one"),
+        written(&dir, "b.bin9", "two"),
+    ];
+    core.attach_files(&id, &draft, &paths).await.unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let drafts = core
+        .addon_call(&sender, "mail.drafts", account.clone())
+        .await
+        .unwrap();
+    let offline = core
+        .addon_call(&sender, "mail.send", of_draft.clone())
+        .await
+        .unwrap();
+    let refused = core.flush(&id).await.unwrap();
+    let outbox = core.outbox(&id).unwrap();
+    core.resolve(&id, outbox[0].id, true).await.unwrap();
+    let back = core.cache().drafts(&id).unwrap().remove(0).id;
+    let kept = core.draft_files(&id, &back).unwrap().len();
+    let sent = core
+        .addon_call(
+            &sender,
+            "mail.send",
+            serde_json::json!({ "account": id.0, "draft": back }),
+        )
+        .await
+        .unwrap();
+
+    let files = &drafts[0]["files"];
+    assert_eq!(files[0]["name"], "a.txt");
+    assert_eq!(files[0]["type"], "text/plain");
+    assert_eq!(files[0]["size"], 3);
+    assert_eq!(files[1]["type"], "application/octet-stream");
+    assert_eq!(offline["queued"], true, "a lost connection keeps it");
+    assert!(matches!(&refused[0], Error::Provider(reason) if reason.contains("507")));
+    assert_eq!(kept, 2, "editing a refused message keeps its files");
+    assert_eq!(sent["queued"], false);
+    let bodies = core.http.bodies.lock().unwrap();
+    assert_eq!(
+        bodies[bodies.len() - 2..],
+        ["a.txt|one|b25l", "b.bin9|two|dHdv"]
+    );
+    let headers = core.http.headers.lock().unwrap();
+    assert_eq!(
+        headers[headers.len() - 2],
+        [("content-type".to_owned(), "text/plain".to_owned())]
+    );
+    assert!(
+        core.http.requests().last().unwrap().1.is_some(),
+        "the account's origin gets its credentials"
+    );
+}
+
+#[tokio::test]
+async fn an_upload_stays_within_what_the_provider_may_do() {
+    let server =
+        FakeServer::default().route("POST https://bounds.example.com/upload", 200, None, "");
+    let (core, id, draft, dir) = account_with_draft("bounds", server).await;
+    let sender = addon(r#"["mail:read", "mail:write", "mail:send"]"#);
+    let mut reasons = Vec::new();
+    for name in ["elsewhere", "beyond", "endless"] {
+        let message = serde_json::json!({ "account": id.0, "message": draft_message() });
+        let saved = core
+            .addon_call(&sender, "mail.saveDraft", message)
+            .await
+            .unwrap();
+        let draft = saved["id"].as_str().unwrap();
+        let path = written(&dir, name, "x");
+        core.attach_files(&id, draft, &[path]).await.unwrap();
+        let error = core
+            .addon_call(
+                &sender,
+                "mail.send",
+                serde_json::json!({ "account": id.0, "draft": draft }),
+            )
+            .await
+            .unwrap_err();
+        assert!(!error.is_temporary(), "{error}");
+        reasons.push(error.to_string());
+    }
+    // Sparse: it takes no room on the disk.
+    let large = dir.join("large");
+    let file = std::fs::File::create(&large).unwrap();
+    file.set_len(50_000_001).unwrap();
+    let small = written(&dir, "small", "x");
+    let too_large = core.attach_files(&id, &draft, &[small, large]).await;
+
+    assert!(reasons[0].contains("may not reach"), "{}", reasons[0]);
+    assert!(reasons[1].contains("bytes no file has"), "{}", reasons[1]);
+    assert!(reasons[2].contains("more than 1000"), "{}", reasons[2]);
+    assert!(matches!(too_large, Err(Error::FilesTooLarge(50))));
+    assert!(core.draft_files(&id, &draft).unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn files_move_between_drafts_but_not_to_an_account_that_cannot_send_them() {
+    let (core, id, draft, dir) = account_with_draft("move", FakeServer::default()).await;
+    let writer = addon(r#"["mail:write"]"#);
+    let call = |method: &'static str, params| core.addon_call(&writer, method, params);
+    core.attach_files(&id, &draft, &[written(&dir, "a.txt", "one")])
+        .await
+        .unwrap();
+    let message = serde_json::json!({ "account": id.0, "message": draft_message() });
+    let other = call("mail.saveDraft", message).await.unwrap()["id"].clone();
+    let from = serde_json::json!({ "account": id.0, "draft": draft });
+
+    // Its provider is from before 1.3.
+    let older = AccountId("older".to_owned());
+    core.cache()
+        .upsert_account(&Account {
+            id: older.clone(),
+            provider: "org.example.older".to_owned(),
+            remote_id: "o".to_owned(),
+            name: "older".to_owned(),
+            server: "https://older.example.com/".to_owned(),
+            contracts: Vec::new(),
+        })
+        .unwrap();
+    core.providers
+        .write()
+        .unwrap()
+        .push(std::sync::Arc::new(older_provider()));
+    core.cache()
+        .put_draft(&dockpost_cache::Draft {
+            id: "o1".to_owned(),
+            account: older.clone(),
+            message: draft_message().to_string(),
+            remote_id: None,
+            saved: true,
+            updated_at_ms: 1,
+        })
+        .unwrap();
+    let refused = call(
+        "mail.attach",
+        serde_json::json!({ "account": "older", "draft": "o1", "from": from }),
+    )
+    .await;
+    let dialog = call(
+        "mail.attach",
+        serde_json::json!({ "account": "older", "draft": "o1", "from": "dialog" }),
+    )
+    .await;
+    let still = core.draft_files(&id, &draft).unwrap().len();
+
+    let moved = call(
+        "mail.attach",
+        serde_json::json!({ "account": id.0, "draft": other, "from": from }),
+    )
+    .await
+    .unwrap();
+    let left = core.draft_files(&id, &draft).unwrap().len();
+    let detached = call(
+        "mail.detach",
+        serde_json::json!({ "account": id.0, "draft": other, "file": moved[0]["id"] }),
+    )
+    .await
+    .unwrap();
+    let reader = core
+        .addon_call(
+            &addon(r#"["mail:read"]"#),
+            "mail.attach",
+            serde_json::json!({ "account": id.0, "draft": other, "from": "dialog" }),
+        )
+        .await;
+
+    assert!(matches!(refused, Err(Error::FilesUnsupported)));
+    assert!(matches!(dialog, Err(Error::FilesUnsupported)));
+    assert_eq!((still, left), (1, 0));
+    assert_eq!(moved[0]["name"], "a.txt");
+    assert_eq!(detached, serde_json::json!([]));
+    assert!(matches!(reader, Err(Error::NotPermitted(_))));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A provider whose `mail-files` does not count, as if built before provider 1.3.
+fn older_provider() -> addons::Provider<FakeServer> {
+    let component = wasmtime::component::Component::new(addons::engine(), TEST_PROVIDER).unwrap();
+    let manifest = "id = \"org.example.older\"\nversion = \"0.1.0\"\nprovides = [\"mail.store\"]";
+    let mut provider =
+        addons::Provider::load(manifest, &component, addons::Limits::PROVIDER).unwrap();
+    provider.forget_sending();
+    provider
 }
 
 #[tokio::test]

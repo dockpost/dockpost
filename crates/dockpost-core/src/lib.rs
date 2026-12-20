@@ -90,6 +90,10 @@ pub enum Error {
     Addon(String),
     #[error("accounts still use {0}; remove them first")]
     AddonInUse(String),
+    #[error("this account's provider cannot send files")]
+    FilesUnsupported,
+    #[error("a message holds at most {0} MB of files")]
+    FilesTooLarge(u64),
 }
 
 impl From<keyring_core::Error> for Error {

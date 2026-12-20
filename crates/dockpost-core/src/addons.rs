@@ -27,8 +27,9 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.2.0;
-                export dockpost:provider/mail-attachments@1.2.0;
+                include dockpost:provider/mail-html-provider@1.3.0;
+                export dockpost:provider/mail-attachments@1.3.0;
+                export dockpost:provider/mail-files@1.3.0;
             }
         ",
         path: "../../wit",
@@ -85,6 +86,7 @@ mod tasks_bindings {
 pub(crate) use account_bindings::exports::dockpost::provider::account;
 use bindings::dockpost::provider::{database, http};
 use bindings::exports::dockpost::provider::mail_attachments as files;
+use bindings::exports::dockpost::provider::mail_files as sending;
 use bindings::exports::dockpost::provider::mail_html as html;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
@@ -103,6 +105,9 @@ const GRAPH_COMPONENT: &[u8] = include_bytes!(env!("DOCKPOST_GRAPH_PROVIDER"));
 
 /// The largest response body handed to a component.
 const MAX_RESPONSE: usize = 64 << 20;
+/// The most uploads one message takes, and the largest body of one.
+const MAX_UPLOADS: usize = 1000;
+const MAX_UPLOAD: u64 = 100 << 20;
 
 pub(crate) fn engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -215,6 +220,7 @@ struct MailPre<T: Transport> {
     store: store::GuestIndices,
     html: Option<html::GuestIndices>,
     files: Option<files::GuestIndices>,
+    sending: Option<sending::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -312,6 +318,8 @@ impl<T: Transport> Provider<T> {
                         html: html::GuestIndices::new(&pre).ok(),
                         // Since provider 1.2.
                         files: files::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.3.
+                        sending: sending::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -409,17 +417,37 @@ impl<T: Transport> Provider<T> {
             .map(|files| files.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let sending = pre
+            .sending
+            .as_ref()
+            .map(|sending| sending.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
             html,
             files,
+            sending,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
                 server: account.server.clone(),
             },
         })
+    }
+
+    /// Makes it a provider from before 1.3, whatever its component exports.
+    #[cfg(test)]
+    pub(crate) fn forget_sending(&mut self) {
+        if let Some(mail) = &mut self.mail {
+            mail.sending = None;
+        }
+    }
+
+    /// Whether messages with files can go out through it.
+    pub(crate) fn sends_files(&self) -> bool {
+        self.mail.as_ref().is_some_and(|m| m.sending.is_some())
     }
 
     /// Whether the provider serves calendars, whatever its accounts offer.
@@ -711,11 +739,14 @@ pub(crate) struct Instance<T: Transport> {
     html: Option<html::Guest>,
     /// Only for providers that serve attachments.
     files: Option<files::Guest>,
+    /// Only for providers that send files.
+    sending: Option<sending::Guest>,
     account: store::Account,
     limits: Limits,
 }
 
 pub(crate) use files::Attachment;
+pub(crate) use sending::File;
 pub(crate) use store::{Changes, EmailUpdate, MessageBody, Outgoing, States};
 
 impl<T: Transport> Instance<T> {
@@ -799,6 +830,60 @@ impl<T: Transport> Instance<T> {
         }
     }
 
+    /// Sends a message with files: makes the uploads the provider names, until it says the
+    /// message is sent. `read` returns bytes of the file at an index, from a start to an end.
+    pub(crate) async fn submit_files(
+        &mut self,
+        message: &Outgoing,
+        html: Option<&str>,
+        files: &[File],
+        read: impl Fn(usize, u64, u64) -> Result<Vec<u8>, Error>,
+    ) -> Result<(), Error> {
+        let Some(sending) = &self.sending else {
+            return Err(Error::FilesUnsupported);
+        };
+        let mut answer = None;
+        for _ in 0..MAX_UPLOADS {
+            self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+            let call = sending.call_submit(
+                &mut self.store,
+                &self.account,
+                message,
+                html,
+                files,
+                answer.as_ref(),
+            );
+            let upload = match within(self.limits, call).await?? {
+                sending::Step::Sent => return Ok(()),
+                sending::Step::Upload(upload) => upload,
+            };
+            let body = upload_body(&upload.body, files, &read)?;
+            let response = self
+                .store
+                .data_mut()
+                .request(
+                    Method::Other(upload.method),
+                    &upload.url,
+                    upload.headers,
+                    Some(Body::Upload(body)),
+                )
+                .await
+                .map_err(|e| match e {
+                    http::Error::NotPermitted(reason) => Error::NotPermitted(reason),
+                    http::Error::Failed(reason) => Error::Unreachable(reason),
+                })?;
+            answer = Some(sending::Answer {
+                state: upload.state,
+                status: response.status,
+                headers: response.headers,
+                body: response.body,
+            });
+        }
+        Err(Error::Provider(format!(
+            "the provider needs more than {MAX_UPLOADS} uploads for one message"
+        )))
+    }
+
     /// The email's attachments; none if the provider serves no attachments.
     pub(crate) async fn attachments(&mut self, email: &str) -> Result<Vec<Attachment>, Error> {
         let Some(files) = &self.files else {
@@ -824,6 +909,48 @@ impl<T: Transport> Instance<T> {
             Access::Public => Ok(None),
         }
     }
+}
+
+/// Puts an upload's body together from its parts.
+fn upload_body(
+    parts: &[sending::Part],
+    files: &[File],
+    read: impl Fn(usize, u64, u64) -> Result<Vec<u8>, Error>,
+) -> Result<Vec<u8>, Error> {
+    use base64::Engine as _;
+
+    let invalid = |reason: &str| Error::Provider(format!("the provider's upload {reason}"));
+    let mut total = 0_u64;
+    for part in parts {
+        total = total.saturating_add(match part {
+            sending::Part::Text(text) => text.len() as u64,
+            sending::Part::Bytes(range) | sending::Part::Base64(range) => {
+                let size = files.get(range.index as usize).map(|f| f.size);
+                if range.start > range.end || size.is_none_or(|size| range.end > size) {
+                    return Err(invalid("names bytes no file has"));
+                }
+                range.end - range.start
+            }
+        });
+    }
+    if total > MAX_UPLOAD {
+        return Err(invalid("is too large"));
+    }
+    let mut body = Vec::new();
+    for part in parts {
+        match part {
+            sending::Part::Text(text) => body.extend_from_slice(text.as_bytes()),
+            sending::Part::Bytes(r) => {
+                body.append(&mut read(r.index as usize, r.start, r.end)?);
+            }
+            sending::Part::Base64(r) => {
+                let bytes = read(r.index as usize, r.start, r.end)?;
+                let text = base64::engine::general_purpose::STANDARD.encode(bytes);
+                body.extend_from_slice(text.as_bytes());
+            }
+        }
+    }
+    Ok(body)
 }
 
 impl From<account::Error> for Error {
@@ -984,50 +1111,55 @@ impl<T: Transport> WasiView for HostState<T> {
 impl<T: Transport> HostState<T> {
     async fn forward(
         &mut self,
-        request: &http::Request,
+        method: &Method,
         url: &Url,
+        headers: &[(String, String)],
+        body: Option<Body>,
         access: &Access,
     ) -> Result<crate::HttpResponse, http::Error> {
-        let http = Arc::clone(&self.http);
         let request = HttpRequest {
-            method: match &request.method {
-                http::Method::Get => Method::Get,
-                http::Method::Post => Method::Post,
-                http::Method::Put => Method::Put,
-                http::Method::Patch => Method::Patch,
-                http::Method::Delete => Method::Delete,
-                http::Method::Other(method) => Method::Other(method.clone()),
-            },
+            method: method.clone(),
             url: url.clone(),
             authorization: (*access == Access::Account).then(|| self.credentials.authorization()),
-            headers: request.headers.clone(),
-            body: request.body.clone().map(Body::Json),
+            headers: headers.to_vec(),
+            body,
         };
+        let http = Arc::clone(&self.http);
         http.send(request)
             .await
             .map_err(|e| http::Error::Failed(e.to_string()))
     }
-}
 
-impl<T: Transport> http::Host for HostState<T> {
-    async fn send(&mut self, request: http::Request) -> Result<http::Response, http::Error> {
-        let url = Url::parse(&request.url)
-            .map_err(|_| http::Error::NotPermitted(format!("not a URL: {}", request.url)))?;
+    /// Makes a request the add-on asked for, if it may reach `url`, and renews an expired
+    /// token once.
+    async fn request(
+        &mut self,
+        method: Method,
+        url: &str,
+        headers: Vec<(String, String)>,
+        body: Option<Body>,
+    ) -> Result<http::Response, http::Error> {
+        let url =
+            Url::parse(url).map_err(|_| http::Error::NotPermitted(format!("not a URL: {url}")))?;
         let access = self.grant.check(&url).map_err(http::Error::NotPermitted)?;
-        if let Some((name, _)) = request.headers.iter().find(|(name, _)| core_header(name)) {
+        if let Some((name, _)) = headers.iter().find(|(name, _)| core_header(name)) {
             return Err(http::Error::NotPermitted(format!(
                 "the core sets the {name} header"
             )));
         }
-        let mut response = self.forward(&request, &url, &access).await?;
-        let rejected = matches!(response.status, 401 | 403);
-        let renewable = matches!(self.credentials, Credentials::OAuth { .. });
-        if access == Access::Account && rejected && renewable && !self.refreshed {
+        let renewable = access == Access::Account
+            && matches!(self.credentials, Credentials::OAuth { .. })
+            && !self.refreshed;
+        let again = if renewable { body.clone() } else { None };
+        let mut response = self.forward(&method, &url, &headers, body, &access).await?;
+        if renewable && matches!(response.status, 401 | 403) {
             self.refreshed = true;
             self.credentials = credentials(&*self.http, &self.account, true)
                 .await
                 .map_err(|e| http::Error::Failed(e.to_string()))?;
-            response = self.forward(&request, &url, &access).await?;
+            response = self
+                .forward(&method, &url, &headers, again, &access)
+                .await?;
         }
         if response.body.len() > MAX_RESPONSE {
             return Err(http::Error::NotPermitted(format!(
@@ -1040,6 +1172,22 @@ impl<T: Transport> http::Host for HostState<T> {
             headers: response.headers,
             body: response.body,
         })
+    }
+}
+
+impl<T: Transport> http::Host for HostState<T> {
+    async fn send(&mut self, request: http::Request) -> Result<http::Response, http::Error> {
+        let method = match request.method {
+            http::Method::Get => Method::Get,
+            http::Method::Post => Method::Post,
+            http::Method::Put => Method::Put,
+            http::Method::Patch => Method::Patch,
+            http::Method::Delete => Method::Delete,
+            http::Method::Other(method) => Method::Other(method),
+        };
+        let body = request.body.map(Body::Json);
+        self.request(method, &request.url, request.headers, body)
+            .await
     }
 }
 

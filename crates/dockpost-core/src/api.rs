@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use dockpost_addon::{Manifest, Permission};
+use dockpost_cache::{DraftFile, Holder};
 use dockpost_model::{AccountId, Address, Email, Mailbox};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -145,15 +146,39 @@ impl<T: Transport> Core<T> {
             }
             "mail.drafts" => {
                 let params: AccountParams = parse(method, params)?;
-                let drafts = self.cache().drafts(&AccountId(params.account))?;
-                to_json(drafts.into_iter().map(|d| {
-                    serde_json::json!({
+                let id = AccountId(params.account);
+                let cache = self.cache();
+                let drafts = cache.drafts(&id)?.into_iter().map(|d| {
+                    Ok(serde_json::json!({
                         "id": d.id,
                         "message": serde_json::from_str::<Value>(&d.message).unwrap_or(Value::Null),
                         "saved": d.saved,
                         "remoteId": d.remote_id,
-                    })
-                }))
+                        "files": file_views(cache.files(Holder::Draft(&id, &d.id))?),
+                    }))
+                });
+                to_json(drafts.collect::<Result<Vec<_>, Error>>()?.into_iter())
+            }
+            "mail.attach" => {
+                let params: AttachParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                match params.from {
+                    // The app opens the dialog, then calls `attach_files` and asks again.
+                    Source::Word(Word::Dialog) => {
+                        self.may_attach(&id, &params.draft)?;
+                    }
+                    Source::Draft(from) => self.hand_over_files(
+                        (&AccountId(from.account), &from.draft),
+                        (&id, &params.draft),
+                    )?,
+                }
+                Ok(file_views(self.draft_files(&id, &params.draft)?))
+            }
+            "mail.detach" => {
+                let params: DetachParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                self.cache().remove_file(&id, &params.draft, params.file)?;
+                Ok(file_views(self.draft_files(&id, &params.draft)?))
             }
             "mail.saveDraft" => {
                 let params: DraftParams = parse(method, params)?;
@@ -396,6 +421,8 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.allowRemoteContent"
         | "mail.saveDraft"
         | "mail.discardDraft"
+        | "mail.attach"
+        | "mail.detach"
         | "mail.editSend" => Some(Permission::MailWrite),
         "mail.send" | "mail.retrySend" => Some(Permission::MailSend),
         "calendar.calendars" | "calendar.events" => Some(Permission::CalendarRead),
@@ -407,6 +434,16 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         "storage.get" | "storage.set" => None,
         _ => return Err(Error::UnknownMethod(method.to_owned())),
     })
+}
+
+/// A draft's files as views see them: what they are, not where they came from.
+fn file_views(files: Vec<DraftFile>) -> Value {
+    files
+        .into_iter()
+        .map(|f| {
+            serde_json::json!({ "id": f.id, "name": f.name, "type": f.media_type, "size": f.size })
+        })
+        .collect()
 }
 
 fn parse<P: for<'de> Deserialize<'de>>(method: &str, params: Value) -> Result<P, Error> {
@@ -462,6 +499,36 @@ struct DraftParams {
     #[serde(default)]
     draft: Option<String>,
     message: Message,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AttachParams {
+    account: String,
+    draft: String,
+    from: Source,
+}
+
+/// Where attached files come from.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Source {
+    Word(Word),
+    Draft(DraftRef),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Word {
+    Dialog,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DetachParams {
+    account: String,
+    draft: String,
+    file: i64,
 }
 
 #[derive(Deserialize)]

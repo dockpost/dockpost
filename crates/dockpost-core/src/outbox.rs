@@ -3,17 +3,21 @@
 //! a retry after a lost answer never sends a message twice, because the provider
 //! sends idempotently by `Message-ID`.
 
-use dockpost_cache::{Draft, Queued};
+use std::path::PathBuf;
+
+use dockpost_cache::{Draft, DraftFile, Holder, Queued};
 use dockpost_model::AccountId;
 use serde::{Deserialize, Serialize};
 
-use crate::addons::{EmailUpdate, Outgoing, store};
+use crate::addons::{EmailUpdate, File, Instance, Outgoing, store};
 use crate::http::Transport;
 use crate::{Core, Error, ErrorInfo, oauth, render};
 
 const UPDATE: &str = "update";
 const SEND: &str = "send";
 const REMOVE: &str = "remove";
+/// The most files one message holds, in MB (ADR 13).
+const MAX_FILES_MB: u64 = 50;
 
 /// A message as views write it, and as drafts and the outbox keep it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +186,73 @@ impl<T: Transport> Core<T> {
         self.flush_now(id).await.map(|()| draft)
     }
 
+    /// The files attached to a draft, which must exist.
+    pub(crate) fn draft_files(&self, id: &AccountId, draft: &str) -> Result<Vec<DraftFile>, Error> {
+        let cache = self.cache();
+        if cache.draft(id, draft)?.is_none() {
+            return Err(Error::InvalidParams(format!("there is no draft {draft}")));
+        }
+        Ok(cache.files(Holder::Draft(id, draft))?)
+    }
+
+    /// The draft's files, if its account can send any at all: a message never loses its
+    /// files on the way.
+    pub(crate) fn may_attach(&self, id: &AccountId, draft: &str) -> Result<Vec<DraftFile>, Error> {
+        let account = self.account(id)?;
+        if !self.provider(&account.provider)?.sends_files() {
+            return Err(Error::FilesUnsupported);
+        }
+        self.draft_files(id, draft)
+    }
+
+    /// Copies the files the user chose into the draft: all of them, or none if they are too
+    /// large together.
+    pub async fn attach_files(
+        &self,
+        id: &AccountId,
+        draft: &str,
+        paths: &[PathBuf],
+    ) -> Result<(), Error> {
+        let unreadable = |path: &PathBuf, e: std::io::Error| {
+            Error::Addon(format!("cannot read {}: {e}", path.display()))
+        };
+        let mut total = size(&self.may_attach(id, draft)?);
+        for path in paths {
+            total += std::fs::metadata(path)
+                .map_err(|e| unreadable(path, e))?
+                .len();
+        }
+        fits(total)?;
+        let mut files = Vec::new();
+        for path in paths {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let media_type = mime_guess::from_path(path).first_or_octet_stream();
+            let content = std::fs::read(path).map_err(|e| unreadable(path, e))?;
+            files.push((name.into_owned(), media_type.to_string(), content));
+        }
+        let cache = self.cache();
+        for (name, media_type, content) in &files {
+            cache.add_file(id, draft, name, media_type, content)?;
+        }
+        Ok(())
+    }
+
+    /// Hands the files of one draft to another, such as when the user switches the sender.
+    pub(crate) fn hand_over_files(
+        &self,
+        (from_account, from): (&AccountId, &str),
+        (id, draft): (&AccountId, &str),
+    ) -> Result<(), Error> {
+        let files = self.draft_files(from_account, from)?;
+        if files.is_empty() || (from_account, from) == (id, draft) {
+            return Ok(());
+        }
+        fits(size(&files) + size(&self.may_attach(id, draft)?))?;
+        self.cache()
+            .move_files(Holder::Draft(from_account, from), Holder::Draft(id, draft))?;
+        Ok(())
+    }
+
     /// Drops a draft here and, once the server is reachable, there.
     pub(crate) async fn discard_draft(&self, id: &AccountId, draft: &str) -> Result<(), Error> {
         {
@@ -219,6 +290,7 @@ impl<T: Transport> Core<T> {
                 draft: stored.remote_id,
             };
             let entry = cache.enqueue(id, SEND, &to_json(&sending))?;
+            cache.move_files(Holder::Draft(id, draft), Holder::Outbox(entry))?;
             cache.remove_draft(id, draft)?;
             entry
         };
@@ -269,14 +341,16 @@ impl<T: Transport> Core<T> {
                 cache.retry(entry)?;
             } else {
                 let sending: Sending = from_json(&queued.payload);
-                cache.put_draft(&Draft {
+                let draft = Draft {
                     id: oauth::random_token()?,
                     account: id.clone(),
                     message: to_json(&sending.message),
                     remote_id: sending.draft,
                     saved: false,
                     updated_at_ms: now_ms(),
-                })?;
+                };
+                cache.put_draft(&draft)?;
+                cache.move_files(Holder::Outbox(entry), Holder::Draft(id, &draft.id))?;
                 cache.dequeue(entry)?;
             }
         }
@@ -356,13 +430,7 @@ impl<T: Transport> Core<T> {
                         })
                 }
                 SEND => {
-                    let sending: Sending = from_json(&entry.payload);
-                    let html = sending.message.html.clone();
-                    provider
-                        .submit(
-                            &outgoing(&sending.message_id, sending.message, sending.draft),
-                            html.as_deref(),
-                        )
+                    self.submit(&mut provider, entry.id, from_json(&entry.payload))
                         .await
                 }
                 REMOVE => provider.remove(&from_json::<String>(&entry.payload)).await,
@@ -396,6 +464,33 @@ impl<T: Transport> Core<T> {
         Ok(refusals)
     }
 
+    async fn submit(
+        &self,
+        provider: &mut Instance<T>,
+        entry: i64,
+        sending: Sending,
+    ) -> Result<(), Error> {
+        let html = sending.message.html.clone();
+        let message = outgoing(&sending.message_id, sending.message, sending.draft);
+        let held = self.cache().files(Holder::Outbox(entry))?;
+        if held.is_empty() {
+            return provider.submit(&message, html.as_deref()).await;
+        }
+        let files: Vec<File> = held
+            .iter()
+            .map(|f| File {
+                name: f.name.clone(),
+                media_type: f.media_type.clone(),
+                size: f.size,
+            })
+            .collect();
+        let read =
+            |index: usize, start, end| Ok(self.cache().file_bytes(held[index].id, start, end)?);
+        provider
+            .submit_files(&message, html.as_deref(), &files, read)
+            .await
+    }
+
     fn restore(&self, id: &AccountId, change: &Change) -> Result<(), Error> {
         let (Some(before), mut cache) = (&change.before, self.cache()) else {
             return Ok(());
@@ -414,6 +509,17 @@ impl<T: Transport> Core<T> {
         }
         Ok(())
     }
+}
+
+fn size(files: &[DraftFile]) -> u64 {
+    files.iter().map(|f| f.size).sum()
+}
+
+fn fits(bytes: u64) -> Result<(), Error> {
+    if bytes > MAX_FILES_MB * 1_000_000 {
+        return Err(Error::FilesTooLarge(MAX_FILES_MB));
+    }
+    Ok(())
 }
 
 /// A draft keeps one `Message-ID` across saves; sending gives the message a new one.
