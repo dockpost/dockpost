@@ -100,6 +100,7 @@
     }
   }
 
+  /** A listing this Dockpost can install a version of. */
   const listingOf = (id: string) => registry?.addons.find((l) => l.id === id && l.versions.length);
 
   function openSource(url: string) {
@@ -225,21 +226,30 @@
       <p class="muted">{t("registry.loading")}</p>
     {:else}
       <ul class="addons registry">
-        {#each registry.addons.filter((l) => l.versions.length) as listing (listing.id)}
-          {@const release = latestRelease(listing)}
+        {#each registry.addons as listing (listing.id)}
+          {@const release = listing.versions.length ? latestRelease(listing) : null}
           {@const installed = installedVersion(listing.id)}
           <li>
-            <button class="open" onclick={() => (details = listing.id)}>
-              <span class="name">
-                {listing.name} <span class="muted">{release.version}</span>
-                {#if release.verified}<span class="verified" title={t("registry.verifiedHelp")}>{t("registry.verified")}</span>{/if}
-              </span>
-              <span class="muted description">{listing.description}</span>
-            </button>
-            {#if installed && !isNewer(release.version, installed)}
-              <span class="muted">{t("registry.installed")}</span>
+            {#if release}
+              <button class="open" onclick={() => (details = listing.id)}>
+                <span class="name">
+                  {listing.name} <span class="muted">{release.version}</span>
+                  {#if release.verified}<span class="verified" title={t("registry.verifiedHelp")}>{t("registry.verified")}</span>{/if}
+                </span>
+                <span class="muted description">{listing.description}</span>
+              </button>
             {:else}
+              <div class="open">
+                <span class="name">{listing.name}</span>
+                <span class="muted description">{listing.description}</span>
+              </div>
+            {/if}
+            {#if installed && !(release && isNewer(release.version, installed))}
+              <span class="muted">{t("registry.installed")}</span>
+            {:else if release}
               {@render action(listing.id)}
+            {:else}
+              <span class="muted">{t("registry.needsNewer")}</span>
             {/if}
           </li>
         {:else}
@@ -339,7 +349,10 @@
     border-radius: 8px;
     cursor: pointer;
   }
-  .open:hover {
+  div.open {
+    cursor: default;
+  }
+  button.open:hover {
     background: var(--hover);
   }
   .open:focus-visible {

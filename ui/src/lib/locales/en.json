@@ -116,6 +116,7 @@
   "registry.verifiedHelp": "A Dockpost maintainer read this version's code",
   "registry.update": "Update to {version}",
   "registry.installed": "Installed",
+  "registry.needsNewer": "Needs a newer Dockpost",
   "error.registry": "The add-on registry failed ({detail})",
   "settings.updates": "Look for new versions at start",
   "update.title": "Update",

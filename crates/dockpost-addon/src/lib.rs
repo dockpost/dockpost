@@ -253,11 +253,26 @@ impl Capability {
 }
 
 /// A required contract with a semver range, written `mail.store ^1`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Requirement {
     pub capability: Capability,
     pub version: VersionReq,
+}
+
+impl Requirement {
+    /// Whether this Dockpost serves the contract in a version that fits.
+    pub fn is_met(&self) -> bool {
+        CONTRACTS.iter().any(|(name, version)| {
+            *name == self.capability.as_str() && self.version.matches(&contract_version(version))
+        })
+    }
+}
+
+impl From<Requirement> for String {
+    fn from(requirement: Requirement) -> Self {
+        requirement.to_string()
+    }
 }
 
 impl fmt::Display for Requirement {

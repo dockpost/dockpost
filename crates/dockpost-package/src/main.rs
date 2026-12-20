@@ -232,6 +232,7 @@ fn release(file: &Path, url: String) -> Result<String> {
         version: m.version,
         url,
         sha256: dockpost_addon::hex(&<sha2::Sha256 as sha2::Digest>::digest(&bytes)),
+        requires: m.requires,
         permissions: m.permissions,
         network: m.network,
         verified: false,

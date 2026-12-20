@@ -8,7 +8,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{AddonId, Host, Package, Permission};
+use crate::{AddonId, Host, Package, Permission, Requirement};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +42,9 @@ pub struct Release {
     pub url: String,
     /// The package file's SHA-256, in lowercase hex.
     pub sha256: String,
+    /// The contracts it needs, as in its manifest.
+    #[serde(default)]
+    pub requires: Vec<Requirement>,
     #[serde(default)]
     pub permissions: Vec<Permission>,
     #[serde(default)]
@@ -96,12 +99,16 @@ impl Index {
             if !ids.insert(id) {
                 return Err(invalid(format!("{id} is listed twice")));
             }
+            if listing.versions.is_empty() {
+                return Err(invalid(format!("{id} lists no version")));
+            }
         }
         Ok(index)
     }
 
     /// Reads the index as the app does: a listing it cannot read or that breaks a rule is
-    /// skipped, so an index written for a newer Dockpost still works.
+    /// skipped, so an index written for a newer Dockpost still works. Versions this Dockpost
+    /// cannot run are left out; a listing without any left needs a newer Dockpost.
     pub fn read(json: &str) -> Result<Self, RegistryError> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -115,7 +122,12 @@ impl Index {
         let addons = raw
             .addons
             .into_iter()
-            .filter_map(|v| serde_json::from_value::<Listing>(v).ok())
+            .filter_map(|mut v| {
+                v.get_mut("versions")?
+                    .as_array_mut()?
+                    .retain(|r| Release::deserialize(r).is_ok_and(|r| r.runs_here()));
+                serde_json::from_value::<Listing>(v).ok()
+            })
             .filter(|l| l.validate().is_ok() && ids.insert(l.id.as_str().to_owned()))
             .collect();
         Ok(Self {
@@ -168,6 +180,10 @@ impl Index {
                 .map(|h| h.as_str().to_owned())
                 .collect::<HashSet<_>>()
         };
+        let requires = |r: &[Requirement]| r.iter().map(|r| r.to_string()).collect::<HashSet<_>>();
+        if requires(&m.requires) != requires(&release.requires) {
+            return Err(mismatch("it requires other contracts"));
+        }
         if permissions(&m.permissions) != permissions(&release.permissions)
             || hosts(&m.network) != hosts(&release.network)
         {
@@ -177,7 +193,8 @@ impl Index {
     }
 
     /// What a change to the index does that needs a maintainer's eye: a changed key, or a
-    /// listed version that changed or went away. Only `verified` may change on a version.
+    /// listed version that changed or went away. Only `verified` may change on a version, and
+    /// one listed before entries had `requires` may gain it: [`Index::check`] compares it.
     pub fn changes_from(&self, previous: &Index) -> Vec<String> {
         let mut changes = Vec::new();
         for old in &previous.addons {
@@ -194,6 +211,11 @@ impl Index {
                 if kept.is_none_or(|r| {
                     Release {
                         verified: release.verified,
+                        requires: if release.requires.is_empty() {
+                            Vec::new()
+                        } else {
+                            r.requires.clone()
+                        },
                         ..r.clone()
                     } != *release
                 }) {
@@ -244,6 +266,12 @@ impl Listing {
         self.versions
             .iter()
             .max_by(|a, b| a.version.cmp(&b.version))
+    }
+}
+
+impl Release {
+    fn runs_here(&self) -> bool {
+        self.requires.iter().all(Requirement::is_met)
     }
 }
 
@@ -343,8 +371,63 @@ mod tests {
         assert_eq!(read.addons.len(), 1);
         assert_eq!(read.addons[0].id.as_str(), "org.example.notes");
 
-        let bad = index(&pk, &sha, r#"["mail:everything"]"#);
+        let bad = index("nope", &sha, "[]");
         assert!(Index::read(&bad).unwrap().addons.is_empty());
+    }
+
+    #[test]
+    fn the_app_leaves_out_versions_it_cannot_run() {
+        let pk = key().pk.to_base64();
+        let sha = "a".repeat(64);
+        let listed = |versions: &[(&str, &str)]| {
+            let entries: Vec<_> = versions
+                .iter()
+                .map(|(version, more)| {
+                    format!(
+                        r#"{{"version": "{version}", "url": "https://example.com/n.zip", "sha256": "{sha}", {more}}}"#
+                    )
+                })
+                .collect();
+            let json = format!(
+                r#"{{"addons": [{{"id": "org.example.notes", "name": "Notes", "description": "",
+                  "key": "{pk}", "source": "https://example.com", "versions": [{}]}}]}}"#,
+                entries.join(",")
+            );
+            let index = Index::read(&json).unwrap();
+            let versions = &index.listing("org.example.notes").unwrap().versions;
+            versions
+                .iter()
+                .map(|r| r.version.to_string())
+                .collect::<Vec<_>>()
+        };
+        let fits = ("1.0.0", r#""requires": ["mail.store ^1"]"#);
+        let newer_contract = ("1.1.0", r#""requires": ["mail.store ^1.99"]"#);
+        let unknown_contract = ("1.2.0", r#""requires": ["contacts.store ^1"]"#);
+        let unknown_permission = ("1.3.0", r#""permissions": ["mail:everything"]"#);
+        assert_eq!(
+            listed(&[fits, newer_contract, unknown_contract, unknown_permission]),
+            ["1.0.0"]
+        );
+        assert!(listed(&[newer_contract]).is_empty());
+    }
+
+    #[test]
+    fn an_entry_names_what_its_package_requires() {
+        let author = key();
+        let package = signed(&author, &author, b"<p>notes");
+        let json = index(
+            &author.pk.to_base64(),
+            &hex(&Sha256::digest(&package)),
+            "[]",
+        );
+        let claims = json.replace(r#""sha256""#, r#""requires": ["mail.store ^1"], "sha256""#);
+        let old = Index::parse(&json).unwrap();
+        let new = Index::parse(&claims).unwrap();
+        let v = Version::new(1, 0, 0);
+        assert!(new.check("org.example.notes", &v, &package).is_err());
+
+        assert!(new.changes_from(&old).is_empty(), "an old entry gains it");
+        assert_eq!(old.changes_from(&new).len(), 1, "it never goes away again");
     }
 
     #[test]
