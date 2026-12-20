@@ -125,6 +125,18 @@ export interface Draft {
   saved: boolean;
   /** Its copy among the server's emails, if saved. */
   remoteId: string | null;
+  /** The files attached to it, in the order they were added. Since `mail.store` 1.3. */
+  files: DraftFile[];
+}
+
+/** A file attached to a draft. Its content stays with the core. Since `mail.store` 1.3. */
+export interface DraftFile {
+  id: number;
+  name: string;
+  /** Such as `application/pdf`. */
+  type: string;
+  /** In bytes. */
+  size: number;
 }
 
 /** A message waiting to be sent. A `failed` one was refused and waits for the user. */
@@ -329,6 +341,15 @@ export interface Dockpost {
     saveDraft(params: { account: string; draft?: string; message: OutgoingMessage }): Promise<{ id: string }>;
     discardDraft(params: { account: string; draft: string }): Promise<void>;
     /**
+     * Adds files to a saved draft and resolves to all its files: `"dialog"` lets the user
+     * choose them, another draft hands over its own, such as when the sender changes. Fails
+     * with `files-unsupported` if the account cannot send files, and with `files-too-large`.
+     * Since `mail.store` 1.3. Needs `mail:write`.
+     */
+    attach(params: { account: string; draft: string; from: "dialog" | { account: string; draft: string } }): Promise<DraftFile[]>;
+    /** Removes a file from a draft and resolves to the ones left. Since `mail.store` 1.3. Needs `mail:write`. */
+    detach(params: { account: string; draft: string; file: number }): Promise<DraftFile[]>;
+    /**
      * Sends a draft; `queued` means it waits in the outbox, such as while offline, and goes
      * out exactly once when the server is back. Needs `mail:send`.
      */
@@ -504,6 +525,8 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       drafts: (account) => call("mail.drafts", { account }),
       saveDraft: (params) => call("mail.saveDraft", params),
       discardDraft: (params) => call("mail.discardDraft", params),
+      attach: (params) => call("mail.attach", params),
+      detach: (params) => call("mail.detach", params),
       send: (params) => call("mail.send", params),
       outbox: (account) => call("mail.outbox", { account }),
       retrySend: (params) => call("mail.retrySend", params),

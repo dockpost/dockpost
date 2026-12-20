@@ -30,10 +30,13 @@ impl Method {
 }
 
 /// No `Debug`: a form body can carry an authorization code or a refresh token.
+#[derive(Clone)]
 pub enum Body {
     Json(String),
     /// `application/x-www-form-urlencoded`, as OAuth token endpoints expect.
     Form(String),
+    /// Files on their way to the server; they get as long as a slow connection needs.
+    Upload(Vec<u8>),
 }
 
 /// An outgoing request. No `Debug`: the authorization header is a secret.
@@ -94,7 +97,12 @@ pub struct ReqwestTransport {
     client: reqwest::Client,
     /// No overall timeout, only between reads: the server pings well within it.
     stream_client: reqwest::Client,
+    /// No timeout of its own: each upload sets one that fits its size.
+    upload_client: reqwest::Client,
 }
+
+/// The slowest upload worth waiting for, in bytes a second.
+const SLOWEST_UPLOAD: u64 = 16 << 10;
 
 impl ReqwestTransport {
     pub fn new() -> Result<Self, HttpError> {
@@ -111,9 +119,16 @@ impl ReqwestTransport {
             .user_agent(concat!("Dockpost/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| HttpError(e.to_string()))?;
+        let upload_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(30))
+            .user_agent(concat!("Dockpost/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|e| HttpError(e.to_string()))?;
         Ok(Self {
             client,
             stream_client,
+            upload_client,
         })
     }
 }
@@ -174,7 +189,15 @@ impl Transport for ReqwestTransport {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         let method = reqwest::Method::from_bytes(request.method.as_str().as_bytes())
             .map_err(|_| HttpError(format!("not an HTTP method: {}", request.method.as_str())))?;
-        let mut builder = self.client.request(method, request.url);
+        let mut builder = match &request.body {
+            Some(Body::Upload(bytes)) => {
+                let seconds = 60 + bytes.len() as u64 / SLOWEST_UPLOAD;
+                self.upload_client
+                    .request(method, request.url)
+                    .timeout(Duration::from_secs(seconds))
+            }
+            _ => self.client.request(method, request.url),
+        };
         if let Some(authorization) = request.authorization {
             builder = builder.header(reqwest::header::AUTHORIZATION, authorization);
         }
@@ -186,8 +209,11 @@ impl Transport for ReqwestTransport {
             builder = builder.header(name, value);
         }
         let (content_type, body) = match request.body {
-            Some(Body::Json(body)) => ("application/json", Some(body)),
-            Some(Body::Form(body)) => ("application/x-www-form-urlencoded", Some(body)),
+            Some(Body::Json(body)) => ("application/json", Some(body.into_bytes())),
+            Some(Body::Form(body)) => {
+                ("application/x-www-form-urlencoded", Some(body.into_bytes()))
+            }
+            Some(Body::Upload(body)) => ("application/octet-stream", Some(body)),
             None => ("", None),
         };
         if let Some(body) = body {

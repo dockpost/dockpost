@@ -19,6 +19,7 @@ use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 type AppCore = Core<ReqwestTransport>;
@@ -258,6 +259,7 @@ fn list_addon_views(addons: State<'_, addons::Addons>) -> Vec<addons::AddonView>
 #[tauri::command]
 async fn addon_call(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     core: State<'_, AppCore>,
     addons: State<'_, addons::Addons>,
     addon: String,
@@ -271,6 +273,15 @@ async fn addon_call(
             &[("addon", &addon)],
         )
     })?;
+    if method == "mail.attach" && params["from"] == "dialog" {
+        // The first call checks that the view may attach to this draft, the second lists its files.
+        core.addon_call(&manifest, &method, params.clone()).await?;
+        let paths = pick_files(window).await;
+        let text = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
+        core.attach_files(&AccountId(text("account")), &text("draft"), &paths)
+            .await?;
+        return Ok(core.addon_call(&manifest, &method, params).await?);
+    }
     let result = core.addon_call(&manifest, &method, params).await?;
     if method == "mail.sync" {
         // A fresh watcher syncs at once, without the retry delay, and tells every window.
@@ -288,6 +299,19 @@ async fn addon_call(
         return Ok(serde_json::json!({ "name": name }));
     }
     Ok(result)
+}
+
+/// Lets the user choose files in the system's dialog; none if they cancel.
+async fn pick_files(window: tauri::WebviewWindow) -> Vec<std::path::PathBuf> {
+    let dialog = window.dialog().file().set_parent(&window);
+    tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_files())
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|file| file.into_path().ok())
+        .collect()
 }
 
 /// A package file's bytes, sent as the raw request body.
@@ -565,6 +589,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol(addons::SCHEME, |ctx, request| {

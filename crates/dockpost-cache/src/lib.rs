@@ -71,6 +71,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_account_contracts.sql"),
     include_str!("../migrations/0007_calendar.sql"),
     include_str!("../migrations/0008_tasks.sql"),
+    include_str!("../migrations/0009_draft_files.sql"),
 ];
 
 /// A message being written. `message` is the core's JSON; the cache does not read it.
@@ -84,6 +85,32 @@ pub struct Draft {
     /// The server's copy is the latest version.
     pub saved: bool,
     pub updated_at_ms: i64,
+}
+
+/// What holds attached files: a draft, or the outbox entry it became.
+#[derive(Debug, Clone, Copy)]
+pub enum Holder<'a> {
+    Draft(&'a AccountId, &'a str),
+    Outbox(i64),
+}
+
+impl Holder<'_> {
+    /// The `account`, `draft` and `outbox` columns that name it.
+    fn columns(&self) -> (Option<&str>, Option<&str>, Option<i64>) {
+        match self {
+            Self::Draft(account, draft) => (Some(&account.0), Some(draft), None),
+            Self::Outbox(entry) => (None, None, Some(*entry)),
+        }
+    }
+}
+
+/// A file attached to a message, without its content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftFile {
+    pub id: i64,
+    pub name: String,
+    pub media_type: String,
+    pub size: u64,
 }
 
 /// A change or message waiting for the server. `payload` is the core's JSON.
@@ -356,6 +383,79 @@ impl Cache {
         self.conn.execute(
             "DELETE FROM draft WHERE account = ?1 AND id = ?2",
             params![account.0, id],
+        )?;
+        Ok(())
+    }
+
+    /// Attaches a file to a draft.
+    pub fn add_file(
+        &self,
+        account: &AccountId,
+        draft: &str,
+        name: &str,
+        media_type: &str,
+        content: &[u8],
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO draft_file (account, draft, name, media_type, size, content)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                account.0,
+                draft,
+                name,
+                media_type,
+                content.len() as i64,
+                content
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The files attached to a message, in the order they were added.
+    pub fn files(&self, holder: Holder) -> Result<Vec<DraftFile>, Error> {
+        let (account, draft, outbox) = holder.columns();
+        let mut statement = self.conn.prepare(
+            "SELECT id, name, media_type, size FROM draft_file
+             WHERE (account = ?1 AND draft = ?2) OR outbox = ?3 ORDER BY id",
+        )?;
+        let rows = statement.query_map(params![account, draft, outbox], |row| {
+            Ok(DraftFile {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                media_type: row.get(2)?,
+                size: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Bytes `start` up to, not including, `end` of an attached file.
+    // `substr` of an empty blob is NULL.
+    pub fn file_bytes(&self, file: i64, start: u64, end: u64) -> Result<Vec<u8>, Error> {
+        Ok(self.conn.query_row(
+            "SELECT coalesce(substr(content, ?2 + 1, ?3), x'') FROM draft_file WHERE id = ?1",
+            params![file, start, end.saturating_sub(start)],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Hands every file of one message to another, such as a draft's to its outbox entry.
+    pub fn move_files(&self, from: Holder, to: Holder) -> Result<(), Error> {
+        let (account, draft, outbox) = from.columns();
+        let (to_account, to_draft, to_outbox) = to.columns();
+        self.conn.execute(
+            "UPDATE draft_file SET account = ?4, draft = ?5, outbox = ?6
+             WHERE (account = ?1 AND draft = ?2) OR outbox = ?3",
+            params![account, draft, outbox, to_account, to_draft, to_outbox],
+        )?;
+        Ok(())
+    }
+
+    /// Removes one file from a draft; a missing one is no error.
+    pub fn remove_file(&self, account: &AccountId, draft: &str, file: i64) -> Result<(), Error> {
+        self.conn.execute(
+            "DELETE FROM draft_file WHERE account = ?1 AND draft = ?2 AND id = ?3",
+            params![account.0, draft, file],
         )?;
         Ok(())
     }

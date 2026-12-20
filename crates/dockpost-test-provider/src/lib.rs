@@ -13,14 +13,19 @@
 //!
 //! Every email has one attachment, `report.pdf`, at `<server>/files/<email>`; the email
 //! `elsewhere` names a URL on another origin instead.
+//!
+//! A message with files uploads each to `<server>/upload`, as `<name>|<bytes>|<base64>`,
+//! then is sent. A file called `elsewhere` goes to another origin, `beyond` names bytes
+//! past its end, and `endless` is uploaded again and again.
 
 wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.2.0;
-            export dockpost:provider/mail-html@1.2.0;
-            export dockpost:provider/mail-attachments@1.2.0;
+            include dockpost:provider/mail-and-calendar-provider@1.3.0;
+            export dockpost:provider/mail-html@1.3.0;
+            export dockpost:provider/mail-attachments@1.3.0;
+            export dockpost:provider/mail-files@1.3.0;
         }
     ",
     path: "../../wit",
@@ -31,6 +36,7 @@ wit_bindgen::generate!({
 use dockpost::provider::{database, http};
 use exports::dockpost::provider::account::{self, SignedIn};
 use exports::dockpost::provider::calendar_store as calendar;
+use exports::dockpost::provider::mail_files as sending;
 use exports::dockpost::provider::mail_store::{self as store, Account, Changes, Error, States};
 
 struct Test;
@@ -179,6 +185,52 @@ impl exports::dockpost::provider::mail_attachments::Guest for Test {
                 url,
             },
         ])
+    }
+}
+
+impl sending::Guest for Test {
+    fn submit(
+        account: Account,
+        _: store::Outgoing,
+        _: Option<String>,
+        files: Vec<sending::File>,
+        answer: Option<sending::Answer>,
+    ) -> Result<sending::Step, Error> {
+        let mut index = 0;
+        if let Some(answer) = answer {
+            if answer.status != 200 {
+                return Err(Error::Failed(format!("HTTP {}", answer.status)));
+            }
+            index = answer.state.parse().unwrap_or(0);
+        }
+        let Some(file) = files.get(index) else {
+            return Ok(sending::Step::Sent);
+        };
+        let range = sending::Range {
+            index: index as u32,
+            start: 0,
+            end: file.size + u64::from(file.name == "beyond"),
+        };
+        let next = if file.name == "endless" {
+            index
+        } else {
+            index + 1
+        };
+        Ok(sending::Step::Upload(sending::Upload {
+            method: "POST".to_owned(),
+            url: match file.name.as_str() {
+                "elsewhere" => "https://elsewhere.example/upload".to_owned(),
+                _ => format!("{}/upload", account.server.trim_end_matches('/')),
+            },
+            headers: vec![("content-type".to_owned(), file.media_type.clone())],
+            body: vec![
+                sending::Part::Text(format!("{}|", file.name)),
+                sending::Part::Bytes(range),
+                sending::Part::Text("|".to_owned()),
+                sending::Part::Base64(range),
+            ],
+            state: next.to_string(),
+        }))
     }
 }
 
