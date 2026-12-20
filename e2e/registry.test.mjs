@@ -11,10 +11,10 @@ let app;
 let driver;
 let server;
 
-/** The index the app reads: Notes 1.0.0 and a verified 1.1.0 that asks to change tasks. */
 /** A key as `dockpost-package keygen` prints it, quoted for addon.toml. */
 const key = (name) => readFileSync(`${fixtures}/${name}.pub`, "utf8").trim().replaceAll('"', "");
 
+/** The index the app reads: Notes 1.0.0, a verified 1.1.0 that asks to change tasks, and a 2.0.0 for a newer Dockpost. */
 function index(base) {
   const entry = (name, verified) => ({
     ...JSON.parse(readFileSync(`${fixtures}/${name}.release.json`, "utf8")),
@@ -24,7 +24,8 @@ function index(base) {
   const notes = { id: "org.example.notes", name: "Notes", description: "Notes for the e2e tests.", key: key("author"), source: base };
   return {
     addons: [
-      { ...notes, versions: [entry("signed", false), entry("update", true)] },
+      { ...notes, versions: [entry("signed", false), entry("update", true), { ...entry("update", true), version: "2.0.0", requires: ["tasks.store ^99"] }] },
+      { ...notes, id: "org.example.later", name: "Later", versions: [{ ...entry("signed", false), requires: ["tasks.store ^99"] }] },
       // Points at a real package, but its checksum is not that package's.
       { ...notes, id: "org.example.broken", name: "Broken", versions: [{ ...entry("signed", false), sha256: "0".repeat(64) }] },
     ],
@@ -62,11 +63,17 @@ after(async () => {
 const row = (name) => driver.wait(until.elementLocated(By.xpath(`//ul[contains(@class, "registry")]/li[contains(., "${name}")]`)), 10_000);
 const consent = () => driver.wait(until.elementLocated(By.css(".consent")), 10_000);
 
-test("the registry lists the newest version, marked verified", async () => {
+test("the registry lists the newest version this Dockpost can run, marked verified", async () => {
   const notes = await row("Notes");
   assert.match(await notes.getText(), /1\.1\.0/);
   assert.match(await notes.getText(), /Verified/);
   assert.equal(await notes.findElement(By.css("button.action")).getText(), "Install");
+});
+
+test("an add-on only a newer Dockpost can run says so instead of offering to install", async () => {
+  const later = await row("Later");
+  assert.match(await later.getText(), /Needs a newer Dockpost/);
+  assert.equal((await later.findElements(By.css("button"))).length, 0);
 });
 
 test("after installing 1.0.0 from a file, the registry offers the update", async () => {

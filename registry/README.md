@@ -38,7 +38,7 @@ The registry lives in this repository; why it has not moved out:
      "description": "One line on what it does.",
      "key": "<the key from addon.toml>",
      "source": "https://example.com/notes",
-     "versions": [{ "version": "1.0.0", "url": "…", "sha256": "…", "permissions": [] }]
+     "versions": [{ "version": "1.0.0", "url": "…", "sha256": "…", "requires": [], "permissions": [] }]
    }
    ```
 
@@ -46,8 +46,9 @@ The registry lives in this repository; why it has not moved out:
    change: fix a version by listing a new one.
 
 CI downloads every listed package and checks that it is the file the entry
-names, signed by the listed key, and asks for exactly the listed permissions and
-hosts. The first listing of an ID pins its key.
+names, signed by the listed key, and has exactly the listed `requires`, permissions and
+hosts. Dockpost offers the newest version whose `requires` it serves, so an older
+Dockpost keeps the last version that runs on it. The first listing of an ID pins its key.
 
 ## Two index files
 
@@ -55,10 +56,10 @@ Dockpost 0.2 reads `index.json` and refuses the whole file if it lists one of
 Dockpost's own add-ons (IDs starting with `dockpost.`, signed with the project's key).
 Later versions read `v2/index.json`, which lists those too, and skip any entry they
 cannot read instead of failing. `index.json` is `v2/index.json` without Dockpost's own
-add-ons; CI checks that, and this command, run in `registry/`, writes it:
+add-ons and without `requires`, a field 0.2 does not know; CI checks that, and this command, run in `registry/`, writes it:
 
 ```sh
-jq '.addons |= map(select(.id | startswith("dockpost.") | not))' v2/index.json > index.json
+jq '.addons |= map(select(.id | startswith("dockpost.") | not) | del(.versions[].requires))' v2/index.json > index.json
 ```
 
 ## For maintainers

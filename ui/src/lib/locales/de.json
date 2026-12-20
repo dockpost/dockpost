@@ -116,6 +116,7 @@
   "registry.verifiedHelp": "Ein Dockpost-Maintainer hat den Code dieser Version gelesen",
   "registry.update": "Auf {version} aktualisieren",
   "registry.installed": "Installiert",
+  "registry.needsNewer": "Braucht ein neueres Dockpost",
   "error.registry": "Das Add-on-Verzeichnis hat einen Fehler gemeldet ({detail})",
   "settings.updates": "Beim Start nach neuen Versionen suchen",
   "update.title": "Update",

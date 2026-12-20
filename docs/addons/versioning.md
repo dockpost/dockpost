@@ -16,7 +16,8 @@ covers, what counts as a breaking change, and how new features arrive.
 | `dockpost-model`, `dockpost-jmap` | 0.2.0 | Rust libraries on crates.io that providers may build on: the mail model and a sans-IO JMAP client. Both carry the same version and follow Cargo's semver, under which a 0.x minor release such as 0.2.0 may break. They are not a contract with the app: a provider's component carries what it uses. |
 
 Dockpost refuses an add-on whose `requires` names a contract or a version range it
-does not serve. A provider's contract version is in its component, which names the
+does not serve, and the registry offers each Dockpost the newest version it can run
+(since 0.5; 0.3 and 0.4 always offer the newest). A provider's contract version is in its component, which names the
 `dockpost:provider` version it was built against.
 
 ## Breaking changes

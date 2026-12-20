@@ -143,6 +143,7 @@ export interface RegistryIndex {
     description: string;
     key: string;
     source: string;
+    /** The versions this Dockpost can run; none means the add-on needs a newer Dockpost. */
     versions: { version: string; permissions: string[]; network: string[]; verified: boolean }[];
     /** The first-run setup offers it, checked. */
     recommended: boolean;

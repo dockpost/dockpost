@@ -73,7 +73,7 @@ Unknown fields are refused, so are unknown permissions. The fields:
 | Field | What it does |
 |---|---|
 | `id` | Reverse DNS, such as `org.example.notes`: at least two dot-separated labels of lowercase letters, digits and `-`. IDs starting with `dockpost.` belong to Dockpost's own add-ons, signed with the project's key. |
-| `version` | Semantic versioning. The registry offers the highest listed version as an update. |
+| `version` | Semantic versioning. The registry offers the highest listed version whose `requires` the installed Dockpost serves. |
 | `key` | The author's Ed25519 public key in minisign format. A package whose signature does not verify against it is refused. See [Packaging and signing](#packaging-and-signing). |
 | `provides` | The contracts it fills. A name ending in `.view` makes it a view with a rail entry; the part before `.view` is yours to choose; `mail.view` is the view Dockpost opens at start. A provider names the stores it serves: `mail.store`, `calendar.store`, `tasks.store`. |
 | `requires` | The contracts it needs, with a semver range, such as `"calendar.store ^1"`: `mail.store`, `calendar.store` or `tasks.store`. Dockpost refuses an add-on whose range it does not serve. See [Versioning](versioning.md). |

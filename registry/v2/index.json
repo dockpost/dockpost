@@ -12,6 +12,9 @@
           "version": "0.1.0",
           "url": "https://github.com/dockpost/dockpost/releases/download/mail-classic-v0.1.0/dockpost.mail-classic-0.1.0.zip",
           "sha256": "39871b8932242e2411d72c8a2b12ad3521b45e79af2d3323955237bb38fba664",
+          "requires": [
+            "mail.store ^1"
+          ],
           "permissions": [
             "mail:read",
             "mail:write",
@@ -24,6 +27,9 @@
           "version": "0.2.1",
           "url": "https://github.com/dockpost/dockmail/releases/download/v0.2.1/dockpost.mail-classic-0.2.1.zip",
           "sha256": "71c3e0e23d0bc38898679433154db3fc58212d79d603d4449738830eb2fe851f",
+          "requires": [
+            "mail.store ^1.1"
+          ],
           "permissions": [
             "mail:read",
             "mail:write",
@@ -36,6 +42,9 @@
           "version": "0.2.2",
           "url": "https://github.com/dockpost/dockmail/releases/download/v0.2.2/dockpost.mail-classic-0.2.2.zip",
           "sha256": "f62300ce5cea201042806e6a78369fb7449c683fa2a25f0fcb75add83eb19566",
+          "requires": [
+            "mail.store ^1.1"
+          ],
           "permissions": [
             "mail:read",
             "mail:write",
@@ -48,6 +57,9 @@
           "version": "0.3.0",
           "url": "https://github.com/dockpost/dockmail/releases/download/v0.3.0/dockpost.mail-classic-0.3.0.zip",
           "sha256": "d80e941eece9040b2b50d11fc7512d27e30b52fce107a4e01de1e40d663d801a",
+          "requires": [
+            "mail.store ^1.2"
+          ],
           "permissions": [
             "mail:read",
             "mail:write",
@@ -70,6 +82,9 @@
           "version": "0.1.0",
           "url": "https://github.com/dockpost/dockpost/releases/download/calendar-v0.1.0/dockpost.calendar-0.1.0.zip",
           "sha256": "72006562d90b888a9a153f51d05991da53dc717ce368a0bfdf35f5c1f9351e5b",
+          "requires": [
+            "calendar.store ^1"
+          ],
           "permissions": [
             "calendar:read",
             "calendar:write"
@@ -91,6 +106,9 @@
           "version": "0.1.0",
           "url": "https://github.com/dockpost/dockpost/releases/download/tasks-v0.1.0/dockpost.tasks-0.1.0.zip",
           "sha256": "ba12ae0946dc325a3d2e814f43213beb05c6e4f492dcac93efe583df2a2eac36",
+          "requires": [
+            "tasks.store ^1"
+          ],
           "permissions": [
             "tasks:read",
             "tasks:write"
@@ -112,6 +130,7 @@
           "version": "0.1.0",
           "url": "https://github.com/dockpost/dockpost/releases/download/jmap-v0.1.0/dockpost.jmap-0.1.0.zip",
           "sha256": "7d21fde7dc51d211cadfd7b79b07afcbaedd1143db7ce11b87f504a017282310",
+          "requires": [],
           "permissions": [],
           "network": [],
           "verified": false
@@ -120,6 +139,7 @@
           "version": "0.2.0",
           "url": "https://github.com/dockpost/dockjmap/releases/download/v0.2.0/dockpost.jmap-0.2.0.zip",
           "sha256": "45081f32d8c292fce9f286d08537800f3e0ce95276c974603087debe88c6c54c",
+          "requires": [],
           "permissions": [],
           "network": [],
           "verified": false
@@ -128,6 +148,7 @@
           "version": "0.3.0",
           "url": "https://github.com/dockpost/dockjmap/releases/download/v0.3.0/dockpost.jmap-0.3.0.zip",
           "sha256": "e9a311b22b296b02cfdf70bfb91e6d85a264968238fe55e653052daba977bda0",
+          "requires": [],
           "permissions": [],
           "network": [],
           "verified": false
@@ -146,6 +167,7 @@
           "version": "0.1.0",
           "url": "https://github.com/dockpost/dockpost/releases/download/graph-v0.1.0/dockpost.graph-0.1.0.zip",
           "sha256": "cb76f7586b7f5fc1d92b31e7deaae8b307fd43ebfc686f60e29b7a2d9e05307f",
+          "requires": [],
           "permissions": [],
           "network": [],
           "verified": false
@@ -154,6 +176,7 @@
           "version": "0.2.0",
           "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.2.0/dockpost.graph-0.2.0.zip",
           "sha256": "d1e80fee495fd6923fa1dd7b76eafb956a295a63d4ac8a7b0c77a022309bcb7a",
+          "requires": [],
           "permissions": [],
           "network": [],
           "verified": false
@@ -162,6 +185,7 @@
           "version": "0.3.0",
           "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.3.0/dockpost.graph-0.3.0.zip",
           "sha256": "86e4d2070474e0711154a7efbab30e54346a849443d9c8ec39fd6d52d62d4e96",
+          "requires": [],
           "permissions": [],
           "network": [],
           "verified": false
@@ -179,6 +203,10 @@
           "version": "0.1.0",
           "url": "https://github.com/dockpost/dockpost/releases/download/today-v0.1.0/org.dockpost.today-0.1.0.zip",
           "sha256": "21bb85046e688c5b7df4b94a30669e5690fd6a5c2af3c90a4e72ebdd5de20e98",
+          "requires": [
+            "calendar.store ^1",
+            "tasks.store ^1"
+          ],
           "permissions": [
             "calendar:read",
             "tasks:read"
