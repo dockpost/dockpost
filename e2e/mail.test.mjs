@@ -326,6 +326,8 @@ test("a folder's menu opens it and starts editing the folders", { skip }, async 
     await driver.actions().contextClick(await driver.findElement(folder("Inbox"))).perform();
     await driver.wait(until.elementLocated(item("Edit folders")), 5_000).click();
     await waitFor(until.elementLocated(By.css("li.editing")));
+    // The folder list widens as editing starts and carries the button along: a click before it settles misses.
+    await waitFor(() => driver.executeScript("return document.querySelector('nav').getAnimations().length === 0"));
     await driver.findElement(By.css('button.edit[aria-pressed="true"]')).click();
     await waitFor(async () => (await driver.findElements(By.css("li.editing"))).length === 0);
   });
