@@ -1946,6 +1946,50 @@ async fn syncs_an_outlook_account_from_graph_deltas() {
 }
 
 #[tokio::test]
+async fn a_graph_change_without_the_message_keeps_its_subject_and_date() {
+    let link = |token: &str| {
+        format!("{GRAPH}/me/mailFolders/AQMkInbox/messages/delta?$deltatoken={token}")
+    };
+    // As Graph reports a message that was only opened, and one deleted right after.
+    let changes = serde_json::json!({
+        "value": [
+            { "id": "AAMk1", "parentFolderId": "AQMkInbox", "isRead": true },
+            { "id": "AAMkGone", "parentFolderId": "AQMkInbox", "isRead": true },
+        ],
+        "@odata.deltaLink": link("m5"),
+    });
+    let roles = r#"{"responses":[{"id":"inbox","status":200,"body":{"id":"AQMkInbox"}}]}"#;
+    let messages = serde_json::json!({ "responses": [
+        { "id": "1", "status": 404, "body": {} },
+        { "id": "0", "status": 200, "body": graph_message("AAMk1", "AQMkInbox", "Lunch?", true) },
+    ]});
+    let batch = format!("POST {GRAPH}/$batch");
+    let server = graph_server()
+        .route(&batch, 200, None, roles)
+        .route(&batch, 200, None, roles)
+        .route(&batch, 200, None, &messages.to_string())
+        .route(
+            &format!("GET {}", link("m4")),
+            200,
+            None,
+            &changes.to_string(),
+        );
+    let (core, account) = graph_account(server).await;
+    let id = &account.id;
+    core.sync_account(id).await.unwrap();
+    let before = core.cache().email(id, "AAMk1").unwrap().unwrap();
+    core.sync_account(id).await.unwrap();
+
+    core.sync_account(id).await.unwrap();
+
+    let after = core.cache().email(id, "AAMk1").unwrap().unwrap();
+    assert_eq!(after.subject, "Lunch?");
+    assert_eq!(after.received_at, before.received_at);
+    assert!(after.flags.seen);
+    assert_eq!(subject(&core, id, "AAMkGone"), None);
+}
+
+#[tokio::test]
 async fn an_attachment_graph_breaks_off_is_fetched_again_and_never_saved_cut() {
     let dir = std::env::temp_dir().join(format!("dockpost-cut-{}", std::process::id()));
     let message = format!("{GRAPH}/me/messages/AAMk1/attachments");
@@ -2107,6 +2151,117 @@ async fn sends_a_reply_through_graph_exactly_once() {
     let patch = bodies.iter().find(|b| b.contains("Noon works")).unwrap();
     assert!(patch.contains(r#""internetMessageId":"<c3f1@example.com>""#));
     assert!(patch.contains(r#""contentType":"text""#));
+}
+
+#[tokio::test]
+async fn sends_small_and_large_files_through_graph() {
+    let session = "https://outlook.office365.com/api/gv1.0/session?authtoken=t0k3n";
+    let attachments = format!("POST {GRAPH}/me/messages/AAMkNew/attachments");
+    let server = graph_server()
+        .route(
+            FIND_SENT,
+            200,
+            None,
+            r#"{"value":[{"id":"AAMkHalf","isDraft":true},{"id":"AAMkOld","isDraft":true}]}"#,
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages/AAMkHalf/permanentDelete"),
+            204,
+            None,
+            "",
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages"),
+            201,
+            None,
+            r#"{"id":"AAMkNew","isDraft":true}"#,
+        )
+        .route(&attachments, 201, None, "{}")
+        .route(
+            &format!("{attachments}/createUploadSession"),
+            201,
+            None,
+            &format!(r#"{{"uploadUrl":"{session}","nextExpectedRanges":["0-"]}}"#),
+        )
+        .route(
+            &format!("PUT {session}"),
+            200,
+            None,
+            r#"{"nextExpectedRanges":["3145728"]}"#,
+        )
+        .route(&format!("PUT {session}"), 201, None, "")
+        .route(
+            &format!("POST {GRAPH}/me/messages/AAMkNew/send"),
+            202,
+            None,
+            "",
+        )
+        .route(
+            &format!("POST {GRAPH}/me/messages/AAMkOld/permanentDelete"),
+            204,
+            None,
+            "",
+        );
+    let (core, account) = graph_account(server).await;
+    let mut graph = core
+        .provider("dockpost.graph")
+        .unwrap()
+        .start(core.http.clone(), &account)
+        .await
+        .unwrap();
+    let contents = [b"abc".to_vec(), vec![b'x'; 4_000_000]];
+    let files: Vec<_> = ["a \"quoted\" name}.txt", "large.bin"]
+        .iter()
+        .zip(&contents)
+        .map(|(name, content)| addons::File {
+            name: (*name).to_owned(),
+            media_type: "text/plain".to_owned(),
+            size: content.len() as u64,
+        })
+        .collect();
+    let read = |index: usize, start: u64, end: u64| {
+        Ok(contents[index][start as usize..end as usize].to_vec())
+    };
+    let message = graph_outgoing(Some("AAMkOld"), None);
+
+    graph
+        .submit_files(&message, None, &files, read)
+        .await
+        .unwrap();
+
+    let requests = core.http.requests();
+    let puts: Vec<_> = requests
+        .iter()
+        .filter(|(key, _)| key.starts_with("PUT "))
+        .collect();
+    assert_eq!(puts.len(), 2);
+    assert!(
+        puts.iter()
+            .all(|(_, authorization)| authorization.is_none()),
+        "the session's URL is all it needs"
+    );
+    let at = |end: &str| requests.iter().position(|(key, _)| key.ends_with(end));
+    assert!(at("AAMkHalf/permanentDelete") < at("/me/messages/AAMkNew/send"));
+    assert!(at("/createUploadSession") < at("/me/messages/AAMkNew/send"));
+    let bodies = core.http.bodies.lock().unwrap();
+    let small: serde_json::Value = bodies
+        .iter()
+        .find(|b| b.contains("contentBytes"))
+        .map(|b| serde_json::from_str(b).unwrap())
+        .unwrap();
+    assert_eq!(small["name"], "a \"quoted\" name}.txt");
+    assert_eq!(small["contentBytes"], "YWJj");
+    let headers = core.http.headers.lock().unwrap();
+    let ranges: Vec<_> = headers
+        .iter()
+        .flatten()
+        .filter(|(name, _)| name == "content-range")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(
+        ranges,
+        ["bytes 0-3145727/4000000", "bytes 3145728-3999999/4000000"]
+    );
 }
 
 #[tokio::test]

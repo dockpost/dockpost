@@ -198,6 +198,18 @@
           "permissions": [],
           "network": [],
           "verified": false
+        },
+        {
+          "version": "0.4.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.4.0/dockpost.graph-0.4.0.zip",
+          "sha256": "117f2edd1ddbf4798520a057389c55f0b94f309428a6100dc2ea9d9925f9e297",
+          "requires": [],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false
         }
       ]
     },
