@@ -217,6 +217,77 @@ async fn reads_writes_and_sends_on_a_real_server() {
 
 #[tokio::test]
 #[ignore = "needs a JMAP server: scripts/stalwart-test-server.sh"]
+async fn sends_files_through_a_real_server() {
+    let mut client = connect(r#"["mail:read", "mail:write", "mail:send"]"#).await;
+    let dir = std::env::temp_dir().join(format!("dockpost-files-{}", std::process::id()));
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    client.core = client.core.with_downloads(downloads);
+    client.sync().await;
+    let (inbox, drafts) = (client.folder("inbox").await, client.folder("drafts").await);
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let subject = format!("Files {stamp}");
+    // Every byte value, so a wrong encoding shows; far below what Stalwart takes an hour.
+    let large: Vec<u8> = (0..5_000_000_u32).map(|i| i as u8).collect();
+    let files = [("Übersicht 1.pdf", large), ("notes.txt", b"Hello".to_vec())];
+    let paths: Vec<_> = files
+        .iter()
+        .map(|(name, content)| {
+            let path = dir.join(name);
+            std::fs::write(&path, content).unwrap();
+            path
+        })
+        .collect();
+
+    let message = json!({ "to": [{ "email": USER }], "subject": subject,
+        "text": "See the files", "html": "<p>See the files</p>" });
+    let draft = client
+        .call("mail.saveDraft", json!({ "message": message }))
+        .await;
+    let account = dockpost_model::AccountId(client.account.clone());
+    client
+        .core
+        .attach_files(&account, draft["id"].as_str().unwrap(), &paths)
+        .await
+        .unwrap();
+    let sent = client
+        .call("mail.send", json!({ "draft": draft["id"] }))
+        .await;
+    assert_eq!(sent["queued"], false, "the server took it at once");
+
+    let received = client.arrival(&inbox, &subject).await;
+    let listed = client
+        .call("mail.attachments", json!({ "email": received["id"] }))
+        .await;
+    let listed = listed.as_array().unwrap();
+    assert_eq!(listed.len(), files.len(), "{listed:?}");
+    for (attachment, (name, content)) in listed.iter().zip(&files) {
+        assert_eq!(attachment["name"], *name);
+        let saved = client
+            .call(
+                "mail.saveAttachment",
+                json!({ "email": received["id"], "attachment": attachment["id"] }),
+            )
+            .await;
+        let path = saved["path"].as_str().unwrap_or_else(|| panic!("{saved}"));
+        assert!(std::fs::read(path).unwrap() == *content, "{name} changed");
+    }
+    assert!(
+        client
+            .emails(&drafts)
+            .await
+            .iter()
+            .all(|e| e["subject"] != subject),
+        "the saved draft is gone"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JMAP server: scripts/stalwart-test-server.sh"]
 async fn keeps_a_calendar_on_a_real_server() {
     let client = connect(r#"["calendar:read", "calendar:write"]"#).await;
     client.sync().await;

@@ -17,7 +17,7 @@ const PINNED = {
   "dockpost.mail-classic": "0.3.0",
   "dockpost.calendar": "0.1.0",
   "dockpost.tasks": "0.1.0",
-  "dockpost.jmap": "0.3.0",
+  "dockpost.jmap": "0.4.0",
   "dockpost.graph": "0.3.0",
 };
 // A local build of one, such as DOCKPOST_LOCAL_ADDONS=../dockcalendar/dist, replaces its package.
