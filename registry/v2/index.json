@@ -152,6 +152,15 @@
           "permissions": [],
           "network": [],
           "verified": false
+        },
+        {
+          "version": "0.4.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.4.0/dockpost.jmap-0.4.0.zip",
+          "sha256": "3eb429a8cd555df5e744378e82013b774836167d04bc3e92979e2f86c8feaa29",
+          "requires": [],
+          "permissions": [],
+          "network": [],
+          "verified": false
         }
       ]
     },
