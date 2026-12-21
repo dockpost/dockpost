@@ -993,7 +993,11 @@ enum Access {
 
 impl Grant {
     fn check(&self, url: &Url) -> Result<Access, String> {
-        let refused = || format!("the provider may not reach {url}");
+        let refused = || {
+            // Not the whole URL: it can carry a token, such as an upload session's.
+            let origin = url.origin().ascii_serialization();
+            format!("the provider may not reach {origin}")
+        };
         ensure_secure(url).map_err(|_| refused())?;
         if url.origin() == self.origin {
             return Ok(Access::Account);
@@ -1163,7 +1167,8 @@ impl<T: Transport> HostState<T> {
         }
         if response.body.len() > MAX_RESPONSE {
             return Err(http::Error::NotPermitted(format!(
-                "the response from {url} is larger than {} MiB",
+                "the response from {} is larger than {} MiB",
+                url.host_str().unwrap_or_default(),
                 MAX_RESPONSE >> 20
             )));
         }

@@ -219,7 +219,7 @@ impl sending::Guest for Test {
         Ok(sending::Step::Upload(sending::Upload {
             method: "POST".to_owned(),
             url: match file.name.as_str() {
-                "elsewhere" => "https://elsewhere.example/upload".to_owned(),
+                "elsewhere" => "https://elsewhere.example/upload?authtoken=t0k3n".to_owned(),
                 _ => format!("{}/upload", account.server.trim_end_matches('/')),
             },
             headers: vec![("content-type".to_owned(), file.media_type.clone())],
