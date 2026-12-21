@@ -29,6 +29,9 @@ const MAX_STORED_BYTES: u64 = 1 << 20;
 const MAX_KEY_LENGTH: usize = 200;
 /// The largest attachment Dockpost downloads.
 const MAX_ATTACHMENT: usize = 256 << 20;
+/// How much larger than its content a server may say a file is: Graph counts some
+/// hundred bytes of properties.
+const SIZE_SLACK: u64 = 4096;
 
 impl<T: Transport> Core<T> {
     /// Runs `method` for the add-on `manifest` describes, if its permissions allow it.
@@ -314,17 +317,32 @@ impl<T: Transport> Core<T> {
                 Error::InvalidParams(format!("mail.saveAttachment: no attachment {attachment}"))
             })?;
         let url = Url::parse(&found.url).map_err(|_| Error::InvalidServer(found.url.clone()))?;
-        let request = HttpRequest {
-            method: Method::Get,
-            authorization: provider.authorization(&url)?,
-            url,
-            headers: Vec::new(),
-            body: None,
+        let mut attempts = 0;
+        let bytes = loop {
+            let request = HttpRequest {
+                method: Method::Get,
+                authorization: provider.authorization(&url)?,
+                url: url.clone(),
+                headers: Vec::new(),
+                body: None,
+            };
+            let (status, bytes) = self.http.fetch(request, MAX_ATTACHMENT).await?;
+            if status != 200 {
+                return Err(Error::HttpStatus(status));
+            }
+            // Graph can break off a file it began with status 200 and append its error.
+            // ponytail: a cut within the last SIZE_SLACK bytes goes unnoticed; exact sizes
+            // from every provider would close that.
+            if bytes.len() as u64 + SIZE_SLACK >= found.size {
+                break bytes;
+            }
+            attempts += 1;
+            if attempts == 3 {
+                return Err(Error::Unreachable(
+                    "the server sent only a part of the file".to_owned(),
+                ));
+            }
         };
-        let (status, bytes) = self.http.fetch(request, MAX_ATTACHMENT).await?;
-        if status != 200 {
-            return Err(Error::HttpStatus(status));
-        }
         std::fs::create_dir_all(&dir).map_err(|e| Error::Addon(e.to_string()))?;
         save_new(&dir, &file_name(found.name.as_deref()), &bytes)
             .map_err(|e| Error::Addon(format!("cannot save the attachment: {e}")))

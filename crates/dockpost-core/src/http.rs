@@ -62,6 +62,14 @@ pub struct HttpResponse {
 #[error("{0}")]
 pub struct HttpError(pub String);
 
+/// Without the URL's query, which can carry a token, such as an upload session's.
+fn failure(mut error: reqwest::Error) -> HttpError {
+    if let Some(url) = error.url_mut() {
+        url.set_query(None);
+    }
+    HttpError(error.to_string())
+}
+
 /// Sends one request without following redirects; the core decides where credentials may go.
 pub trait Transport: Send + Sync + 'static {
     fn send(
@@ -111,20 +119,20 @@ impl ReqwestTransport {
             .timeout(Duration::from_secs(30))
             .user_agent(concat!("Dockpost/", env!("CARGO_PKG_VERSION")))
             .build()
-            .map_err(|e| HttpError(e.to_string()))?;
+            .map_err(failure)?;
         let stream_client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(30))
             .read_timeout(Duration::from_secs(180))
             .user_agent(concat!("Dockpost/", env!("CARGO_PKG_VERSION")))
             .build()
-            .map_err(|e| HttpError(e.to_string()))?;
+            .map_err(failure)?;
         let upload_client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(30))
             .user_agent(concat!("Dockpost/", env!("CARGO_PKG_VERSION")))
             .build()
-            .map_err(|e| HttpError(e.to_string()))?;
+            .map_err(failure)?;
         Ok(Self {
             client,
             stream_client,
@@ -135,7 +143,7 @@ impl ReqwestTransport {
 
 impl Transport for ReqwestTransport {
     async fn fetch(&self, request: HttpRequest, limit: usize) -> Result<(u16, Vec<u8>), HttpError> {
-        let error = |e: reqwest::Error| HttpError(e.to_string());
+        let error = failure;
         // The stream client: a large file may take longer than one request's timeout.
         let mut builder = self.stream_client.get(request.url);
         if let Some(authorization) = request.authorization {
@@ -165,17 +173,13 @@ impl Transport for ReqwestTransport {
         if let Some(authorization) = request.authorization {
             builder = builder.header(reqwest::header::AUTHORIZATION, authorization);
         }
-        let mut response = builder.send().await.map_err(|e| HttpError(e.to_string()))?;
+        let mut response = builder.send().await.map_err(failure)?;
         let status = response.status().as_u16();
         if status != 200 {
             return Ok(status);
         }
         let mut pending = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| HttpError(e.to_string()))?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(failure)? {
             pending.extend_from_slice(&chunk);
             while let Some(end) = pending.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = pending.drain(..=end).collect();
@@ -222,7 +226,7 @@ impl Transport for ReqwestTransport {
             }
             builder = builder.body(body);
         }
-        let response = builder.send().await.map_err(|e| HttpError(e.to_string()))?;
+        let response = builder.send().await.map_err(failure)?;
         let status = response.status().as_u16();
         let location = response
             .headers()
@@ -234,10 +238,7 @@ impl Transport for ReqwestTransport {
             .iter()
             .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_owned())))
             .collect();
-        let body = response
-            .text()
-            .await
-            .map_err(|e| HttpError(e.to_string()))?;
+        let body = response.text().await.map_err(failure)?;
         Ok(HttpResponse {
             status,
             location,
@@ -250,7 +251,7 @@ impl Transport for ReqwestTransport {
 /// Fetches a public file, such as the add-on registry's index or a package, with no
 /// credentials. Redirects are followed only to HTTPS; more than `limit` bytes is an error.
 pub async fn download(url: &str, limit: usize) -> Result<Vec<u8>, HttpError> {
-    let error = |e: reqwest::Error| HttpError(e.to_string());
+    let error = failure;
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() > 5 || attempt.url().scheme() != "https" {

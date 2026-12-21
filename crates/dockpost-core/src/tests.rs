@@ -1945,6 +1945,42 @@ async fn syncs_an_outlook_account_from_graph_deltas() {
     );
 }
 
+#[tokio::test]
+async fn an_attachment_graph_breaks_off_is_fetched_again_and_never_saved_cut() {
+    let dir = std::env::temp_dir().join(format!("dockpost-cut-{}", std::process::id()));
+    let message = format!("{GRAPH}/me/messages/AAMk1/attachments");
+    let file = |id: &str| {
+        serde_json::json!({ "@odata.type": "#microsoft.graph.fileAttachment", "id": id,
+            "name": format!("{id}.bin"), "contentType": "application/pdf", "size": 20_300 })
+    };
+    let listed = serde_json::json!({ "value": [file("once"), file("always")] }).to_string();
+    let whole = "x".repeat(20_000);
+    let cut = r#"xxx{"error":{"code":"InternalServerError","message":"Unable to read response"}}"#;
+    let server = graph_server()
+        .route(&format!("GET {message}"), 200, None, &listed)
+        .route(&format!("GET {message}/once/$value"), 200, None, cut)
+        .route(&format!("GET {message}/once/$value"), 200, None, &whole)
+        .route(&format!("GET {message}/always/$value"), 200, None, cut);
+    let (core, account) = graph_account(server).await;
+    let core = core.with_downloads(dir.clone());
+    let reader = addon(r#"["mail:read"]"#);
+    let save = |attachment: &str| {
+        let params = serde_json::json!({ "account": account.id.0, "email": "AAMk1", "attachment": attachment });
+        core.addon_call(&reader, "mail.saveAttachment", params)
+    };
+
+    save("once").await.unwrap();
+    let always = save("always").await;
+
+    assert_eq!(
+        std::fs::read(dir.join("once.bin")).unwrap(),
+        whole.as_bytes()
+    );
+    assert!(matches!(always, Err(Error::Unreachable(_))), "{always:?}");
+    assert!(!dir.join("always.bin").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A message to send from the Graph account.
 fn graph_outgoing(draft: Option<&str>, reply_to: Option<&str>) -> addons::Outgoing {
     addons::Outgoing {
@@ -3047,6 +3083,7 @@ async fn an_upload_stays_within_what_the_provider_may_do() {
     let too_large = core.attach_files(&id, &draft, &[small, large]).await;
 
     assert!(reasons[0].contains("may not reach"), "{}", reasons[0]);
+    assert!(!reasons[0].contains("t0k3n"), "{}", reasons[0]);
     assert!(reasons[1].contains("bytes no file has"), "{}", reasons[1]);
     assert!(reasons[2].contains("more than 1000"), "{}", reasons[2]);
     assert!(matches!(too_large, Err(Error::FilesTooLarge(50))));
