@@ -481,10 +481,11 @@ async function sentFiles(subject) {
 
 test("files stay with a draft, can be removed, and go out with the message", { skip }, async () => {
   const subject = `With files ${Date.now()}`;
-  const attached = async () => {
-    const names = await driver.findElements(By.css('form.compose ul[aria-label="Attachments"] .name'));
-    return Promise.all(names.map((n) => n.getAttribute("title")));
-  };
+  // Read in one go: the list may render again between finding a name and reading it.
+  const attached = () =>
+    driver.executeScript(
+      `return [...document.querySelectorAll('form.compose ul[aria-label="Attachments"] .name')].map((n) => n.title)`,
+    );
   await inView("Mail", async () => {
     await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
