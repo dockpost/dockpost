@@ -1,6 +1,6 @@
 // Against the server scripts/stalwart-test-server.sh starts; skipped unless DOCKPOST_E2E_STALWART is set.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -11,6 +11,7 @@ const USER = "jane@example.com";
 const PASSWORD = process.env.DOCKPOST_STALWART_PASSWORD ?? "dockpost-test";
 const SUBJECT = `Planning meeting ${Date.now()}`;
 const TASK = `Water the plants ${Date.now()}`;
+const PICKED = ["Übersicht.txt", "draft notes.txt"];
 const skip = !process.env.DOCKPOST_E2E_STALWART && "needs DOCKPOST_E2E_STALWART and the Stalwart test server";
 
 let app;
@@ -165,10 +166,21 @@ async function deliver({ subject, text, html, attachment }) {
   assert.ok(created.created?.m, JSON.stringify(created));
 }
 
-/** The HTML and text bodies of the message with `subject`, or null while there is none. */
+/** Finds the message with `subject` once it is out: a draft is not. */
+const sentWith = (subject) => ({ operator: "AND", conditions: [{ subject }, { notKeyword: "$draft" }] });
+
+/** Addresses the message in `form` to the test account. Set, not typed: WebKitWebDriver loses Shift after a while, and with it the @. */
+async function address(form, subject) {
+  for (const [label, value] of [["To", USER], ["Subject", subject]]) {
+    const input = await form.findElement(By.xpath(`.//label[span[normalize-space(.)="${label}"]]//input`));
+    await driver.executeScript("arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('input', { bubbles: true }))", input, value);
+  }
+}
+
+/** The HTML and text bodies of the sent message with `subject`, or null while there is none. */
 async function sentBodies(subject) {
   const [, { list }] = await jmap([
-    ["Email/query", { filter: { subject } }],
+    ["Email/query", { filter: sentWith(subject) }],
     ["Email/get", {
       "#ids": { resultOf: "0", name: "Email/query", path: "/ids" },
       properties: ["htmlBody", "textBody", "bodyValues"],
@@ -185,6 +197,9 @@ async function sentBodies(subject) {
 before(async () => {
   if (skip) return;
   await seed();
+  // What the file dialog would return.
+  process.env.DOCKPOST_PICK_FILES = PICKED.map((name) => join(process.env.HOME, name)).join(":");
+  for (const name of PICKED) writeFileSync(join(process.env.HOME, name), `content of ${name}`);
   app = await launch();
   driver = app.driver;
 });
@@ -428,8 +443,7 @@ test("a formatted message goes out with an HTML body and its plain-text alternat
   await inView("Mail", async () => {
     await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
-    await form.findElement(By.xpath('.//label[span[normalize-space(.)="To"]]//input')).sendKeys(USER);
-    await form.findElement(By.xpath('.//label[span[normalize-space(.)="Subject"]]//input')).sendKeys(subject);
+    await address(form, subject);
     const editor = await form.findElement(By.css(".editor"));
     await editor.click();
     await editor.sendKeys("hello ");
@@ -442,6 +456,59 @@ test("a formatted message goes out with an HTML body and its plain-text alternat
   const { html, text } = await sentBodies(subject);
   assert.match(html, /<b>world<\/b>/);
   assert.equal(text.trim(), "hello world");
+});
+
+/** The attachments of the sent message with `subject` as the server keeps them, name to content. */
+async function sentFiles(subject) {
+  const auth = { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}` };
+  const session = await (await fetch(`${SERVER}/.well-known/jmap`, { headers: auth })).json();
+  const [, { list }] = await jmap([
+    ["Email/query", { filter: sentWith(subject) }],
+    ["Email/get", { "#ids": { resultOf: "0", name: "Email/query", path: "/ids" }, properties: ["attachments"] }],
+  ]);
+  if (!list.length) return null;
+  const files = {};
+  for (const { blobId, name, type } of list[0].attachments) {
+    const url = session.downloadUrl
+      .replace("{accountId}", session.primaryAccounts["urn:ietf:params:jmap:mail"])
+      .replace("{blobId}", blobId)
+      .replace("{name}", "file")
+      .replace("{type}", encodeURIComponent(type));
+    files[name] = await (await fetch(url, { headers: auth })).text();
+  }
+  return files;
+}
+
+test("files stay with a draft, can be removed, and go out with the message", { skip }, async () => {
+  const subject = `With files ${Date.now()}`;
+  // Read in one go: the list may render again between finding a name and reading it.
+  const attached = () =>
+    driver.executeScript(
+      `return [...document.querySelectorAll('form.compose ul[aria-label="Attachments"] .name')].map((n) => n.title)`,
+    );
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+    await address(form, subject);
+    await form.findElement(By.css("button.attach")).click();
+    await waitFor(async () => (await attached()).join() === PICKED.join());
+
+    // Closed and opened again from the drafts, the files are still there.
+    await form.findElement(By.xpath('.//button[normalize-space(.)="Close"]')).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
+    await driver.findElement(By.xpath('//nav//button[contains(@class, "folder")][.//span[@title="Drafts"]]')).click();
+    const draft = By.xpath(`//ul[@aria-label="Drafts on this device"]//button[contains(., "${subject}")]`);
+    await driver.wait(until.elementLocated(draft), 10_000, "no local draft").click();
+    await waitFor(async () => (await attached()).length === PICKED.length);
+
+    await driver.findElement(By.css(`button[aria-label="Remove ${PICKED[1]}"]`)).click();
+    await waitFor(async () => (await attached()).join() === PICKED[0]);
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Send"]')).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0, 20_000);
+    await driver.findElement(By.xpath('//nav//button[contains(@class, "folder")][.//span[@title="Inbox"]]')).click();
+  });
+  await driver.wait(async () => (await sentFiles(subject)) !== null, 20_000, "not on the server");
+  assert.deepEqual(await sentFiles(subject), { [PICKED[0]]: `content of ${PICKED[0]}` });
 });
 
 test("an attachment is saved to the downloads folder", { skip }, async () => {

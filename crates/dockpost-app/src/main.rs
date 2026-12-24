@@ -303,6 +303,11 @@ async fn addon_call(
 
 /// Lets the user choose files in the system's dialog; none if they cancel.
 async fn pick_files(window: tauri::WebviewWindow) -> Vec<std::path::PathBuf> {
+    // The end-to-end tests cannot reach a system dialog; a release never reads this.
+    #[cfg(debug_assertions)]
+    if let Some(paths) = std::env::var_os("DOCKPOST_PICK_FILES") {
+        return std::env::split_paths(&paths).collect();
+    }
     let dialog = window.dialog().file().set_parent(&window);
     tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_files())
         .await

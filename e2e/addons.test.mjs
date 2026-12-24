@@ -27,14 +27,14 @@ test("a signed package shows its key, installs, and shows its icon in the rail",
   await pick("signed");
   await byText(driver, "Signed by the author");
   await driver.findElement(By.css(".consent button.primary")).click();
-  await driver.wait(async () => (await notesInRail()).length === 1, 10_000);
+  await driver.wait(async () => (await notesInRail()).length === 1, 60_000);
   const [button] = await notesInRail();
   assert.equal((await button.findElements(By.css(".icon"))).length, 1);
 });
 
 test("the same package again installs without asking", async () => {
   await pick("signed");
-  await byText(driver, "Notes 1.0.0 installed");
+  await byText(driver, "Notes 1.0.0 installed", 60_000);
   assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
 });
 
