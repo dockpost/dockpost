@@ -4,6 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
+import { Key } from "selenium-webdriver";
+
 import { By, launch, until } from "./app.mjs";
 
 const SERVER = "http://localhost:8080";
@@ -358,6 +360,53 @@ test("opening a message while writing one keeps the new one as a draft and shows
     await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === SUBJECT);
     assert.equal((await driver.findElements(By.css("form.compose"))).length, 0, "the compose form stays");
     await driver.wait(until.elementLocated(By.xpath('//*[normalize-space(.)="Draft saved"]')), 10_000, "no draft toast");
+  });
+});
+
+test("the cursor is where the user goes on writing: To, then Subject, and Cc once asked for", { skip }, async () => {
+  const type = (...keys) => driver.actions().sendKeys(...keys).perform();
+  await inView("Mail", async () => {
+    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+    const field = (label) => form.findElement(By.xpath(`.//label[span[normalize-space(.)="${label}"]]//input`));
+    const value = async (label) => (await field(label)).getAttribute("value");
+    await type("maria", Key.TAB, "workshop notes");
+    assert.deepEqual([await value("To"), await value("Subject")], ["maria", "workshop notes"]);
+    await form.findElement(By.xpath('.//button[normalize-space(.)="Cc"]')).click();
+    await type("alex");
+    assert.deepEqual([await value("To"), await value("Cc")], ["maria", "alex"]);
+
+    const editor = await form.findElement(By.css(".editor"));
+    await editor.sendKeys("website");
+    await driver.executeScript("getSelection().selectAllChildren(arguments[0])", editor);
+    await form.findElement(By.xpath('.//button[normalize-space(.)="Link"]')).click();
+    await type("example.com", Key.ENTER);
+    assert.equal(await editor.findElement(By.css("a")).getAttribute("href"), "https://example.com/");
+    await form.findElement(By.xpath('.//button[normalize-space(.)="Discard"]')).click();
+  });
+});
+
+test("a primary button stays readable under the mouse", { skip }, async () => {
+  await inView("Mail", async () => {
+    const button = await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]'));
+    const contrast = () =>
+      driver.executeScript(
+        `const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const luminance = (color) => {
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const style = getComputedStyle(arguments[0]);
+        const [dark, light] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => a - b);
+        return (light + 0.05) / (dark + 0.05);`,
+        button,
+      );
+    await driver.actions().move({ origin: button }).perform();
+    await driver.wait(async () => driver.executeScript("return arguments[0].matches(':hover')", button), 5_000);
+    await driver.sleep(500); // the colour fades in
+    assert.ok((await contrast()) >= 4.5, `contrast ${await contrast()}`);
   });
 });
 
