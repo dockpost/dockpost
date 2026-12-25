@@ -38,6 +38,9 @@
     background: var(--accent);
     color: var(--accent-ink);
   }
+  .primary:hover {
+    background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  }
   .quiet {
     border-color: transparent;
     background: transparent;
