@@ -478,9 +478,11 @@ core fetches the body through the provider and sanitizes the HTML with
 ammonia: scripts, event handlers, forms, frames, `<base>`, `<meta>` and
 `<link>` go, and so does every URL attribute except a link's `href` and an
 image's `src`. Each link is rewritten to `dockpost-message://localhost/link?to=…`.
-A click on it reaches the app, which answers 204, so the frame stays put. The
-shell then shows the real target, with a warning for internationalised
-(`xn--`) domains, and opens only `http`, `https` and `mailto` links. Remote
+The app cancels the navigation a click on it starts, so the frame stays put.
+On Windows Tauri does not report navigations of frames; there the request
+reaches the app, which answers 204. The shell then shows the real target, with
+a warning for internationalised (`xn--`) domains, and opens only `http`,
+`https` and `mailto` links. Remote
 images are removed unless the sender is trusted, and the view is told so it
 can offer to trust the sender (`mail.allowRemoteContent`, which needs
 `mail:write`). The rendered page is kept under a random token, and the app

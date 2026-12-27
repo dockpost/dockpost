@@ -478,6 +478,28 @@ test("Load this time shows a message's remote images once, without trusting the 
   });
 });
 
+test("a clicked link asks before it opens, and the message stays", { skip }, async () => {
+  const subject = `With a link ${Date.now()}`;
+  await deliver({ subject, html: '<p>Read on</p><a href="https://example.com/more">the article</a>' });
+  const inMessage = (body) =>
+    inView("Mail", async () => {
+      await driver.switchTo().frame(await driver.wait(until.elementLocated(By.css('iframe[title="Message body"]')), 10_000));
+      return body();
+    });
+  await inView("Mail", async () => {
+    const row = By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${subject}")]//button`);
+    await waitFor(until.elementLocated(row), 30_000);
+    await driver.findElement(row).click();
+    await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === subject);
+  });
+  await inMessage(async () => (await driver.wait(until.elementLocated(By.css("a")), 10_000, "no link in the message")).click());
+  const target = await driver.wait(until.elementLocated(By.css("dialog[open] .target")), 10_000, "no question about the link");
+  assert.equal(await target.getText(), "https://example.com/more");
+  await driver.findElement(By.xpath('//dialog[@open]//button[normalize-space(.)="Cancel"]')).click();
+  await driver.wait(async () => (await driver.findElements(By.css("dialog[open]"))).length === 0, 10_000, "the dialog stays open");
+  await inMessage(async () => assert.equal((await driver.findElements(By.css("a"))).length, 1, "the message is gone"));
+});
+
 test("a new message shows the account it is sent from", { skip }, async () => {
   await inView("Mail", async () => {
     await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
