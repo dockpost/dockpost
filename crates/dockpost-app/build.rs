@@ -24,6 +24,7 @@ fn main() {
         "list_addons",
         "registry_index",
         "registry_download",
+        "registry_image",
         "inspect_addon",
         "install_addon",
         "uninstall_addon",

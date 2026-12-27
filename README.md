@@ -7,13 +7,13 @@ deliberately small core. Everything a user sees, including the mail view
 itself, is an add-on that can be disabled, removed or replaced.
 
 > **Status:** before 1.0. Mail, calendars and tasks work with JMAP servers such as
-> Stalwart and with Outlook.com; add-ons install from files.
+> Stalwart and with Outlook.com; add-ons install from the store.
 
 Website: [dockpost.org](https://dockpost.org)
 
 ![The mail view: the top bar with search, a folder tree, an inbox and an open message](docs/screenshots/mail.png)
 
-<img src="docs/screenshots/calendar.png" alt="A week in the calendar view" width="45%"> <img src="docs/screenshots/tasks.png" alt="A task list" width="52%">
+<img src="docs/screenshots/calendar.png" alt="A week in the calendar view" width="49%"> <img src="docs/screenshots/tasks.png" alt="A task list" width="49%">
 
 ## Goals
 
@@ -71,7 +71,7 @@ permissions, the sandbox, a view's lifecycle, packaging and signing. Alongside i
 the [SDK reference](docs/addons/sdk.md) and [Writing a provider](docs/addons/providers.md).
 
 The Add-ons entry in the rail installs a package from a file, or from the add-on registry under
-*Available add-ons*. [`registry/`](registry) holds the registry's index and how
+*Available*. [`registry/`](registry) holds the registry's index and how
 to list an add-on there.
 
 Two examples go with the guide: [`examples/today`](examples/today), a view

@@ -71,7 +71,7 @@ pub struct AddonSummary {
     key_changed: bool,
 }
 
-/// An add-on in the add-ons sheet's list, with what its details page shows.
+/// An installed add-on, with what its page in the store shows.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledAddon {

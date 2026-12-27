@@ -4,7 +4,7 @@
   import { t, wanted } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
   import { type Group, type Hit, hits } from "./search";
-  import { deliver, shell } from "./shell.svelte";
+  import { deliver, shell, show as showView } from "./shell.svelte";
 
   /** A row of the results: a command, or something the search found. */
   interface Entry {
@@ -55,7 +55,7 @@
   });
 
   function show(hit: Hit) {
-    shell.active = hit.view;
+    showView(hit.view);
     deliver(hit.view, { kind: "event", name: "show", data: hit.show });
   }
 

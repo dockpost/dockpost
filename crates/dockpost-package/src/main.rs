@@ -236,6 +236,7 @@ fn release(file: &Path, url: String) -> Result<String> {
         permissions: m.permissions,
         network: m.network,
         verified: false,
+        changes: Vec::new(),
     };
     serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())
 }
@@ -255,6 +256,12 @@ fn check_index(file: &Path, previous: Option<&Path>) -> Result<()> {
         None => Vec::new(),
     };
     for listing in &index.addons {
+        for image in listing.screenshots.iter().flat_map(|s| s.files()) {
+            let png = std::fs::read(file.with_file_name(image)).unwrap_or_default();
+            if !png.starts_with(b"\x89PNG") || png.len() > 512 * 1024 {
+                problems.push(format!("{image} is not a PNG of at most 512 KiB"));
+            }
+        }
         for release in &listing.versions {
             let id = listing.id.as_str();
             // ponytail: curl does the downloading, which keeps HTTP out of this crate.

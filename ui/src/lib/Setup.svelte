@@ -19,10 +19,10 @@
   let installing = $state(false);
   let lacking = $state({ provider: false, mailView: false });
 
-  // The setup steps aside while a step's sheet is open, and comes back after it.
+  // The setup steps aside while a step's sheet or the store is open, and comes back after it.
   $effect(() => {
     if (!dialog) return;
-    const showing = shell.setup !== null && shell.sheet === null;
+    const showing = shell.setup !== null && shell.sheet === null && !shell.store;
     if (showing && !dialog.open) {
       dialog.showModal();
       listAccounts().then(
@@ -37,7 +37,7 @@
 
   // Each step reads what it shows when it comes up, also after a sheet it opened.
   $effect(() => {
-    if (shell.setup === null || shell.sheet !== null) return;
+    if (shell.setup === null || shell.sheet !== null || shell.store) return;
     if (step === "addons") untrack(() => void loadOffers());
     if (step === "accounts") {
       listAddons().then(
@@ -139,7 +139,7 @@
     {:else}
       <p class="muted" role="status">{t("setup.addons.none")}</p>
     {/if}
-    <button class="secondary" disabled={installing} onclick={() => (shell.sheet = "addons")}>{t("setup.addons.browse")}</button>
+    <button class="secondary" disabled={installing} onclick={() => (shell.store = true)}>{t("setup.addons.browse")}</button>
   {/if}
 
   <footer>

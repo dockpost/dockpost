@@ -2,7 +2,7 @@ import type { ShellMessage } from "@dockpost/sdk/protocol";
 
 import type { AddonView } from "./addons";
 import type { Command } from "./commands";
-import type { AvailableUpdate } from "./core";
+import type { AvailableUpdate, RegistryIndex } from "./core";
 
 /** An add-on's entry in the rail, the docking point for switching between add-ons. */
 export interface RailEntry {
@@ -17,7 +17,13 @@ export const shell = $state({
   active: null as string | null,
   commands: [] as Command[],
   paletteOpen: false,
-  sheet: null as "accounts" | "addons" | "settings" | null,
+  sheet: null as "accounts" | "settings" | null,
+  /** Whether the add-on store shows in place of the active view. */
+  store: false,
+  /** The registry's index as last read. */
+  registry: null as RegistryIndex | null,
+  /** How many installed add-ons have a newer version. */
+  addonUpdates: 0,
   /** The first-run setup's current step; null when it is not running. */
   setup: null as number | null,
   /** A newer release, once a check found one. */
@@ -28,6 +34,12 @@ export const shell = $state({
   /** Counts installs and uninstalls, so the views are listed again. */
   addonsChanged: 0,
 });
+
+/** Brings a view to the front, over the store too. */
+export function show(view: string | null): void {
+  shell.active = view;
+  shell.store = false;
+}
 
 export function registerCommand(command: Command): void {
   shell.commands = [...shell.commands.filter((c) => c.id !== command.id), command];

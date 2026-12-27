@@ -2,7 +2,6 @@
   import AccountsSheet from "./lib/AccountsSheet.svelte";
   import AddonFrame from "./lib/AddonFrame.svelte";
   import type { AddonView } from "./lib/addons";
-  import AddonsSheet from "./lib/AddonsSheet.svelte";
   import { badgeTotal } from "./lib/badges";
   import { shortcutLabel } from "./lib/commands";
   import { installFromRegistry, listAccounts, listAddons, listAddonViews, onWindowReturns, registryIndex, setBadge } from "./lib/core";
@@ -13,10 +12,13 @@
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
   import Setup from "./lib/Setup.svelte";
+  import Store from "./lib/Store.svelte";
+  import { storeItems } from "./lib/store";
   import { addonsChosen, FORMERLY_BUILT_IN, finishSetup, markAddonsChosen, moveFromBuiltIn, setupPending } from "./lib/setup";
   import TopBar from "./lib/TopBar.svelte";
   import UpdateNotice from "./lib/UpdateNotice.svelte";
-  import { deliver, notify, registerCommand, shell, unregisterCommands } from "./lib/shell.svelte";
+  import { updatesEnabled } from "./lib/updates";
+  import { deliver, notify, registerCommand, shell, show, unregisterCommands } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
 
@@ -39,7 +41,7 @@
             return t("command.open", { title: view.title });
           },
           run: () => {
-            shell.active = view.id;
+            show(view.id);
           },
         });
       }
@@ -56,6 +58,18 @@
     document.documentElement.lang = wanted();
   });
 
+  // The store's icon counts the add-ons with a newer version; looking them up follows the updates setting.
+  if (updatesEnabled(localStorage)) registryIndex().then((index) => (shell.registry = index), () => {});
+  $effect(() => {
+    void shell.addonsChanged;
+    const { registry } = shell;
+    if (!registry) return;
+    listAddons().then(
+      (installed) => (shell.addonUpdates = storeItems(installed, registry).filter((i) => i.update).length),
+      () => {},
+    );
+  });
+
   // The app's icon adds up the views that are still installed.
   $effect(() => {
     const installed = Object.entries(shell.badges).filter(([id]) => shell.views.some((v) => v.id === id));
@@ -64,7 +78,7 @@
 
   // A view closed a window of its own: the view here takes over what it handed back.
   onWindowReturns(({ view, data }) => {
-    shell.active = view;
+    show(view);
     deliver(view, { kind: "event", name: "windowClosed", data: { data } });
   }).catch(() => {});
 
@@ -116,19 +130,21 @@
   <Rail />
   <main data-dock="main">
     {#each views as view (`${view.id}@${view.version}`)}
-      <div class="view" hidden={shell.active !== view.id}><AddonFrame {view} /></div>
+      <div class="view" hidden={shell.store || shell.active !== view.id}><AddonFrame {view} /></div>
     {:else}
-      <div class="empty">
-        <div class="mark"><Logo size={56} /></div>
-        <h1>{t("empty.title")}</h1>
-        <p>{t("empty.before")} <kbd>{shortcut}</kbd> {t("empty.after")}</p>
-      </div>
+      {#if !shell.store}
+        <div class="empty">
+          <div class="mark"><Logo size={56} /></div>
+          <h1>{t("empty.title")}</h1>
+          <p>{t("empty.before")} <kbd>{shortcut}</kbd> {t("empty.after")}</p>
+        </div>
+      {/if}
     {/each}
+    {#if shell.store}<Store />{/if}
   </main>
 </div>
 
 <AccountsSheet />
-<AddonsSheet />
 <LinkDialog />
 <SettingsSheet />
 <UpdateNotice />

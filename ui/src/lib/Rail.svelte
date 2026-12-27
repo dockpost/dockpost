@@ -3,8 +3,9 @@
 
   import { badgeText } from "./badges";
   import { t } from "./i18n.svelte";
+  import { icon } from "./icon";
   import { inOrder, moveBefore, saveOrder } from "./order";
-  import { shell } from "./shell.svelte";
+  import { shell, show } from "./shell.svelte";
 
   let dragging: string | null = $state(null);
 
@@ -27,8 +28,6 @@
     void tick().then(() => button.focus());
   }
 
-  /** Sets the icon through the CSSOM, which the shell's CSP allows where a style attribute is not. */
-  const icon = (url: string) => (node: HTMLElement) => node.style.setProperty("--icon", `url("${encodeURI(url).replaceAll('"', "%22")}")`);
 </script>
 
 <nav class="rail" aria-label={t("rail.addons")}>
@@ -49,10 +48,10 @@
         ondragend={() => (dragging = null)}
       >
         <button
-          class:active={shell.active === entry.id}
-          aria-current={shell.active === entry.id ? "page" : undefined}
+          class:active={!shell.store && shell.active === entry.id}
+          aria-current={!shell.store && shell.active === entry.id ? "page" : undefined}
           title={entry.title}
-          onclick={() => (shell.active = entry.id)}
+          onclick={() => show(entry.id)}
           onkeydown={(e) => onkeydown(e, i)}
           aria-label={entry.title}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
@@ -70,10 +69,19 @@
     {/each}
   </ul>
 
-  <button title={t("rail.addonsSheet")} aria-label={t("rail.addonsSheet")} onclick={() => (shell.sheet = "addons")}>
+  <button
+    class:active={shell.store}
+    aria-current={shell.store ? "page" : undefined}
+    title={t("rail.addonsSheet")}
+    aria-label={t("rail.addonsSheet")}
+    onclick={() => (shell.store = true)}
+  >
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17h6M17 14v6" />
     </svg>
+    {#if shell.addonUpdates}
+      <span class="badge" aria-label={t("store.updates", { count: shell.addonUpdates })}>{badgeText(shell.addonUpdates)}</span>
+    {/if}
   </button>
   <button title={t("rail.accounts")} aria-label={t("rail.accounts")} onclick={() => (shell.sheet = "accounts")}>
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -106,6 +114,7 @@
     gap: 6px;
   }
   button {
+    position: relative;
     width: 40px;
     height: 40px;
     display: grid;
@@ -126,9 +135,6 @@
   button.active {
     background: var(--accent);
     color: var(--accent-ink);
-  }
-  li button {
-    position: relative;
   }
   .badge {
     position: absolute;

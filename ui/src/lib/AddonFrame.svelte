@@ -5,7 +5,7 @@
   import { badgeCount } from "./badges";
   import { addonCall, closeViewWindow, measureLog, onSyncEvents, openViewWindow } from "./core";
   import { t, viewLanguage, wanted } from "./i18n.svelte";
-  import { connected, deliver, registerCommand, shell, unregisterCommands } from "./shell.svelte";
+  import { connected, deliver, registerCommand, shell, unregisterCommands, show } from "./shell.svelte";
 
   /** `window` is the data a view window was opened with; the main window has none. */
   let { view, window: windowData }: { view: AddonView; window?: unknown } = $props();
@@ -52,7 +52,7 @@
         unregisterCommands(prefix);
         for (const { id, title, shortcut } of commands) {
           const run = () => {
-            shell.active = view.id;
+            show(view.id);
             send({ kind: "event", name: "command", data: { id } });
           };
           registerCommand({ id: prefix + id, title, shortcut, run });
@@ -82,7 +82,7 @@
       // The target is shown with the data, and saves only what the user confirms there.
       if (method === "actions.invoke") {
         const { addon: target, id, data } = checkedInvocation(shell.views, params);
-        shell.active = target;
+        show(target);
         deliver(target, { kind: "event", name: "action", data: { id, data } });
         return null;
       }

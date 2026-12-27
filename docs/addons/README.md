@@ -264,8 +264,8 @@ install from a file, after a warning.
 
 ## Installing and publishing
 
-In Dockpost, open Settings and choose *Install from file…*. The dialog shows what the
-add-on asks for. Installing a newer version replaces the old one; removing an add-on
+In Dockpost, open Add-ons in the rail and choose *Install from file…*. Its page shows what
+the add-on asks for. Installing a newer version replaces the old one; removing an add-on
 deletes its settings and data.
 
 To make an add-on available to everyone, list it in the registry. See

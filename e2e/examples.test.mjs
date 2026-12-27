@@ -26,11 +26,10 @@ async function find(locator, timeout = 10_000) {
 /** Installs a package from dist-examples/; `installed` is the toast that confirms it. */
 async function install(file, installed) {
   await driver.findElement(By.css('nav.rail button[title="Add-ons"]')).click();
-  await driver.findElement(By.css('dialog[open] input[type="file"]')).sendKeys(`${examples}${file}`);
+  await driver.findElement(By.css('.store input[type="file"]')).sendKeys(`${examples}${file}`);
   const consent = await driver.wait(until.elementLocated(By.css(".consent")), 10_000);
   await consent.findElement(By.css("button.primary")).click();
   await byText(driver, installed, 60_000);
-  await driver.findElement(By.css('dialog[open] button[aria-label="Close"]')).click();
 }
 
 test("the Today view installs and shows in the rail", async () => {

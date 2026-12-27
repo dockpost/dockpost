@@ -15,9 +15,9 @@ before(async () => {
 
 after(() => app?.close());
 
-/** Picks a package in the add-ons sheet, as "Install from file…" does. */
+/** Picks a package in the store, as "Install from file…" does. */
 async function pick(name) {
-  const input = await driver.findElement(By.css('dialog input[type="file"]'));
+  const input = await driver.findElement(By.css('.store input[type="file"]'));
   await input.sendKeys(`${fixtures}/${name}.zip`);
 }
 
@@ -34,7 +34,7 @@ test("a signed package shows its key, installs, and shows its icon in the rail",
 
 test("the same package again installs without asking", async () => {
   // The first installation's notice says the same; with it still up, this would not wait for its own.
-  await driver.wait(async () => !(await driver.findElement(By.css("body")).getText()).includes("Notes 1.0.0 installed"), 10_000);
+  await driver.wait(async () => !(await driver.findElements(By.css(".notice"))).length, 10_000);
   await pick("signed");
   await byText(driver, "Notes 1.0.0 installed", 60_000);
   assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
@@ -59,17 +59,15 @@ test("a tampered package is refused", async () => {
   assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
 });
 
-test("clicking an add-on shows its details, and Back returns to the list", async () => {
-  await driver.findElement(By.xpath('//ul[contains(@class,"addons")]//li[contains(., "Notes")]//button[contains(@class, "open")]')).click();
-  const details = await driver.wait(until.elementLocated(By.css("section.details")), 5_000);
-  assert.match(await details.getText(), /What it can do/);
-  assert.match(await details.getText(), /Signed by the author/);
-  await details.findElement(By.css("button.back")).click();
-  await driver.wait(async () => (await driver.findElements(By.css("section.details"))).length === 0, 5_000);
+test("an add-on the registry does not list has a page too, with its key", async () => {
+  await driver.findElement(By.xpath('//aside//li[contains(., "Notes")]//button[contains(@class, "open")]')).click();
+  await driver.findElement(By.xpath('//nav[contains(@class, "pages")]/button[.="Access"]')).click();
+  const page = await driver.findElement(By.css(".store .details"));
+  await driver.wait(async () => /What it can do[\s\S]*Signed by the author/.test(await page.getText()), 5_000);
 });
 
 test("removing the add-on takes it out of the rail", async () => {
-  const remove = By.xpath('//ul[@class and contains(@class,"addons")]//li[contains(., "Notes")]//button[contains(@class, "action")]');
+  const remove = By.css(".store .actions .remove");
   await driver.findElement(remove).click();
   await byText(driver, "Remove with its data?");
   await driver.findElement(remove).click();
