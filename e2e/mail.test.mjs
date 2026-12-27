@@ -54,6 +54,43 @@ async function serverTasks() {
   }));
 }
 
+/** Opens the message's "More" menu and picks the item with this label. */
+async function more(label) {
+  await driver.wait(until.elementLocated(By.css("article #more")), 10_000).click();
+  await pickItem(label);
+}
+
+const pickItem = (label) => driver.wait(until.elementLocated(By.css(`[role="menu"] button[aria-label="${label}"]`)), 5_000, `no ${label} in the menu`).click();
+
+const folder = (name) => By.xpath(`//nav//button[contains(@class, "folder")][.//span[@title="${name}"]]`);
+const row = (subject) => By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${subject}")]`);
+const toolbar = (label) => By.xpath(`//article//button[normalize-space(.)="${label}"]`);
+
+/** Opens the message with `subject` in the open folder. */
+async function openMessage(subject) {
+  await waitFor(until.elementLocated(row(subject)), 30_000);
+  await driver.findElement(row(subject)).findElement(By.css("button")).click();
+  await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === subject);
+}
+
+/** The role of each folder the message with `subject` is in on the server; none once it is gone. */
+async function rolesOf(subject) {
+  const [{ list: boxes }, , { list }] = await jmap([
+    ["Mailbox/get", { properties: ["role"] }],
+    ["Email/query", { filter: { subject } }],
+    ["Email/get", { "#ids": { resultOf: "1", name: "Email/query", path: "/ids" }, properties: ["mailboxIds"] }],
+  ]);
+  return list.flatMap((email) => Object.keys(email.mailboxIds).map((id) => boxes.find((b) => b.id === id)?.role)).join();
+}
+
+const reaches = (subject, roles) => driver.wait(async () => (await rolesOf(subject)) === roles, 15_000, `${subject} not in "${roles}"`);
+
+/** The name of the folder with `role` on the server. */
+async function folderName(role) {
+  const [{ list }] = await jmap([["Mailbox/get", { properties: ["name", "role"] }]]);
+  return list.find((m) => m.role === role).name;
+}
+
 /** Waits until the server keeps the task titled `title` in the state `done`. */
 async function onServer(title, done) {
   await driver.wait(async () => (await serverTasks()).some((t) => t.title === title && t.done === done), 15_000, `${title} not on the server`);
@@ -141,7 +178,7 @@ async function upload(text) {
   return (await response.json()).blobId;
 }
 
-async function deliver({ subject, text, html, attachment }) {
+async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc }) {
   const [{ list }] = await jmap([["Mailbox/get", {}]]);
   const inbox = list.find((m) => m.role === "inbox").id;
   const type = html ? "text/html" : "text/plain";
@@ -153,7 +190,8 @@ async function deliver({ subject, text, html, attachment }) {
           m: {
             mailboxIds: { [inbox]: true },
             from: [{ name: "Sam Sender", email: "sam@example.org" }],
-            to: [{ email: USER }],
+            to,
+            ...(cc && { cc }),
             subject,
             [html ? "htmlBody" : "textBody"]: [{ partId: "1", type }],
             bodyValues: { 1: { value: html ?? text } },
@@ -254,7 +292,7 @@ test("archiving moves it to the Archive, and Undo brings it back", { skip }, asy
 test("New window shows the message alone in a window of its own", { skip }, async () => {
   const main = await driver.getWindowHandle();
   await inView("Mail", async () => {
-    await driver.findElement(By.xpath('//article//button[normalize-space(.)="New window"]')).click();
+    await more("New window");
   });
   await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no second window");
   const opened = (await driver.getAllWindowHandles()).find((h) => h !== main);
@@ -293,8 +331,7 @@ test("the top bar's search finds the message and opens it in the mail view", { s
 
 test("Create event hands the message to the calendar, and the saved event shows in the week", { skip }, async () => {
   await inView("Mail", async () => {
-    const action = await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Create event"]')), 10_000, "no Create event");
-    await action.click();
+    await more("Create event");
   });
   const frame = await driver.findElement(By.css('iframe[title="Calendar"]'));
   await driver.wait(until.elementIsVisible(frame), 10_000, "calendar not shown");
@@ -307,6 +344,44 @@ test("Create event hands the message to the calendar, and the saved event shows 
   } finally {
     await driver.switchTo().defaultContent();
   }
+});
+
+// Before the first right click: the driver never reports its release, and the next press then starts no drag.
+test("dragging an event moves it with Undo and opens no form; the end follows the start", { skip }, async () => {
+  const event = By.xpath(`//button[contains(@class, "event")][.//strong[normalize-space(.)="${SUBJECT}"]]`);
+  const label = () => driver.findElement(event).findElement(By.css("span")).getText();
+  await inView("Calendar", async () => {
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Today"]')).click();
+    // One wide column: in the week, events of earlier runs leave each only a sliver.
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Day"]')).click();
+    await waitFor(async () => (await driver.findElements(By.css(".column"))).length === 1);
+    const at = await driver.wait(until.elementLocated(event), 10_000);
+    await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", at);
+    const before = await label();
+    // Up two hours: late in the evening there is no room below.
+    await driver.actions().move({ origin: at }).press().move({ origin: "pointer", y: -40 }).move({ origin: "pointer", y: -56 }).release().perform();
+    await waitFor(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Event moved")]')));
+    assert.equal((await driver.findElements(By.css('[role="dialog"]'))).length, 0, "the form opened");
+    assert.notEqual(await label(), before);
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Undo"]')).click();
+    await waitFor(async () => (await label().catch(() => "")) === before);
+
+    await driver.findElement(event).click();
+    await driver.wait(until.elementLocated(By.css('[role="dialog"] input[type="date"]')), 10_000, "a click no longer opens the event");
+    const set = (index, next) =>
+      driver.executeScript(
+        `const input = document.querySelectorAll('[role="dialog"] input[type="date"], [role="dialog"] input[type="time"]')[arguments[0]];
+        input.value = arguments[1];
+        input.dispatchEvent(new Event("input", { bubbles: true }));`,
+        index,
+        next,
+      );
+    await set(0, "2027-03-04");
+    await set(1, "09:15");
+    const times = await driver.executeScript(`return [...document.querySelectorAll('[role="dialog"] input[type="date"], [role="dialog"] input[type="time"]')].map((i) => i.value)`);
+    assert.deepEqual(times, ["2027-03-04", "09:15", "2027-03-04", "10:15"]);
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Cancel"]')).click();
+  });
 });
 
 test("the account's tasks come over CalDAV: added, edited and completed on the server", { skip }, async () => {
@@ -334,7 +409,6 @@ test("the account's tasks come over CalDAV: added, edited and completed on the s
 
 test("a folder's menu opens it and starts editing the folders", { skip }, async () => {
   await inView("Mail", async () => {
-    const folder = (name) => By.xpath(`//nav//button[contains(@class, "folder")][.//span[@title="${name}"]]`);
     const item = (label) => By.xpath(`//div[@role="menu"]//button[normalize-space(.)="${label}"]`);
     await driver.actions().contextClick(await driver.findElement(folder("Archive"))).perform();
     await driver.wait(until.elementLocated(item("Open")), 5_000, "no menu").click();
@@ -443,9 +517,9 @@ test("Mark as unread marks the open message unread on the server, and Mark as re
     await waitFor(async () => (await listed()).length === 1, 30_000);
     await (await listed())[0].findElement(By.css("button")).click();
     await waitFor(async () => (await seenOfSeeded()) === true);
-    await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Mark as unread"]')), 10_000).click();
+    await more("Mark as unread");
     await waitFor(async () => (await seenOfSeeded()) === false);
-    await driver.wait(until.elementLocated(By.xpath('//article//button[normalize-space(.)="Mark as read"]')), 10_000).click();
+    await more("Mark as read");
     await waitFor(async () => (await seenOfSeeded()) === true);
   });
 });
@@ -595,4 +669,165 @@ test("an attachment is saved to the downloads folder", { skip }, async () => {
     await waitFor(until.elementLocated(By.xpath(`//*[@role="status"][contains(., "Saved to Downloads as ${name}")]`)));
   });
   assert.equal(readFileSync(join(process.env.HOME, "Downloads", name), "utf8"), "the notes");
+});
+
+test("deleting moves a message to the trash with Undo, and from there for good after asking", { skip }, async () => {
+  const subject = `To delete ${Date.now()}`;
+  await deliver({ subject, text: "Not needed" });
+  const trash = await folderName("trash");
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await driver.actions().sendKeys(Key.DELETE).perform();
+    await driver.wait(until.elementLocated(By.xpath('//button[normalize-space(.)="Undo"]')), 10_000, "no Undo");
+    await reaches(subject, "trash");
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Undo"]')).click();
+    await reaches(subject, "inbox");
+
+    await openMessage(subject);
+    await driver.findElement(toolbar("Delete")).click();
+    await reaches(subject, "trash");
+    await driver.findElement(folder(trash)).click();
+    await openMessage(subject);
+    const answer = (label) => driver.wait(until.elementLocated(By.xpath(`//dialog//button[normalize-space(.)="${label}"]`)), 5_000, "no question").click();
+    await driver.findElement(toolbar("Delete")).click();
+    await answer("Cancel");
+    assert.equal(await rolesOf(subject), "trash");
+    await driver.findElement(toolbar("Delete")).click();
+    await answer("Delete for good");
+    await reaches(subject, "");
+  });
+});
+
+test("a message moves to a folder from its menu and by dragging, and to junk and back", { skip }, async () => {
+  const subject = `To move ${Date.now()}`;
+  await deliver({ subject, text: "Somewhere else" });
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await more("Move to folder …");
+    await pickItem("Archive");
+    await reaches(subject, "archive");
+
+    await driver.findElement(folder("Archive")).click();
+    await waitFor(until.elementLocated(row(subject)));
+    // The events a drag sends; the driver's own mouse does not start one.
+    await driver.executeScript(
+      `const data = new DataTransfer();
+      const fire = (type, element) => element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+      fire("dragstart", arguments[0]);
+      requestAnimationFrame(() => { fire("dragover", arguments[1]); fire("drop", arguments[1]); });`,
+      await driver.findElement(row(subject)),
+      await driver.findElement(folder("Inbox")),
+    );
+    await reaches(subject, "inbox");
+
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await more("Junk");
+    await reaches(subject, "junk");
+    await driver.findElement(folder(await folderName("junk"))).click();
+    await openMessage(subject);
+    await more("Not junk");
+    await reaches(subject, "inbox");
+  });
+});
+
+test("a message shows To and Cc, and Reply all answers everyone but the user, with the original quoted", { skip }, async () => {
+  const subject = `For three ${Date.now()}`;
+  await deliver({
+    subject,
+    html: "<p>Lunch on <b>Friday</b>?</p>",
+    to: [{ email: USER }, { name: "Joe", email: "joe@example.org" }],
+    cc: [{ name: "Ann", email: "ann@example.org" }],
+  });
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await waitFor(async () => /To: jane@example.com, Joe\s*Cc: Ann/.test(await driver.findElement(By.css("article header")).getText()));
+    await driver.findElement(toolbar("Reply all")).click();
+    const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+    const field = (label) => form.findElement(By.xpath(`.//label[span[normalize-space(.)="${label}"]]//input`)).getAttribute("value");
+    assert.deepEqual(
+      [await field("To"), await field("Cc"), await field("Subject")],
+      ["Sam Sender <sam@example.org>, Joe <joe@example.org>", "Ann <ann@example.org>", `Re: ${subject}`],
+    );
+    // The cursor waits above the quote.
+    await driver.actions().sendKeys("yes").perform();
+    const text = await form.findElement(By.css(".editor")).getText();
+    assert.match(text, /^yes\s+On .* Sam Sender wrote:\s*Lunch on Friday\?$/);
+    assert.equal(await form.findElement(By.css("blockquote b")).getText(), "Friday");
+    await form.findElement(By.xpath('.//button[normalize-space(.)="Discard"]')).click();
+  });
+});
+
+test("a forwarded message takes its text and attachments along, and Sent lists whom it went to", { skip }, async () => {
+  const subject = `To forward ${Date.now()}`;
+  const passedOn = `Passed on ${Date.now()}`;
+  await deliver({ subject, text: "See the file.", attachment: { name: "plan.txt", text: "the plan" } });
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await driver.findElement(toolbar("Forward")).click();
+    const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+    await waitFor(async () => (await driver.findElements(By.css('form.compose ul .name[title="plan.txt"]'))).length === 1);
+    assert.equal(await form.findElement(By.xpath('.//label[span[normalize-space(.)="Subject"]]//input')).getAttribute("value"), `Fwd: ${subject}`);
+    // A subject of its own: the server's search also finds the original for "Fwd: …".
+    await address(form, passedOn);
+    await form.findElement(By.xpath('.//button[normalize-space(.)="Send"]')).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0, 20_000);
+  });
+  await driver.wait(async () => (await sentBodies(passedOn)) !== null, 20_000, "not on the server");
+  assert.match((await sentBodies(passedOn)).text, /Forwarded message\s+From: Sam Sender <sam@example.org>[\s\S]*> See the file\./);
+  assert.deepEqual(await sentFiles(passedOn), { "plan.txt": "the plan" });
+  const sent = await folderName("sent");
+  await inView("Mail", async () => {
+    await driver.findElement(folder(sent)).click();
+    await waitFor(until.elementLocated(row(passedOn)), 30_000);
+    // Not getText(): the list renders again as the sync goes on, and then it can be empty.
+    const from = () => driver.executeScript("return arguments[0].querySelector('.from').textContent", driver.findElement(row(passedOn)));
+    await waitFor(async () => (await from().catch(() => "")) === "To jane@example.com");
+    await driver.findElement(folder("Inbox")).click();
+  });
+});
+
+test("Ctrl+A leaves the interface alone and still selects a field's text", { skip }, async () => {
+  const selectAll = () => driver.actions().keyDown(Key.CONTROL).sendKeys("a").keyUp(Key.CONTROL).perform();
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(SUBJECT);
+    await selectAll();
+    assert.equal(await driver.executeScript("return getSelection().toString()"), "");
+    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+    await form.findElement(By.css(".editor")).sendKeys("all of this");
+    await selectAll();
+    assert.equal(await driver.executeScript("return getSelection().toString()"), "all of this");
+    await form.findElement(By.xpath('.//button[normalize-space(.)="Discard"]')).click();
+  });
+});
+
+test("a narrow window shows the list or the message, with the folders on request", { skip }, async () => {
+  const before = await driver.manage().window().getRect();
+  await driver.manage().window().setRect({ ...before, width: 720 });
+  const shown = async (locator) => (await driver.findElements(locator)).length > 0 && (await driver.findElement(locator).isDisplayed());
+  const list = By.css('section[aria-label="Messages"]');
+  try {
+    await inView("Mail", async () => {
+      await waitFor(async () => !(await shown(By.css("nav"))));
+      if (!(await shown(list))) await driver.findElement(By.css('button[aria-label="Back to the list"]')).click();
+      await waitFor(() => shown(list));
+      await openMessage(SUBJECT);
+      assert.equal(await shown(list), false, "the list stays beside the message");
+      assert.ok((await driver.findElement(By.css("article")).getRect()).width > 500, "the message is narrow");
+      await driver.findElement(By.css('button[aria-label="Back to the list"]')).click();
+      await waitFor(() => shown(list));
+      await driver.findElement(By.css('.bar button[aria-label="Folders"]')).click();
+      await waitFor(() => shown(folder("Archive")));
+      await driver.findElement(folder("Inbox")).click();
+      await waitFor(async () => !(await shown(By.css("nav"))));
+    });
+  } finally {
+    await driver.manage().window().setRect(before);
+  }
 });
