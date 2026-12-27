@@ -5,12 +5,37 @@ use std::borrow::Cow;
 
 use dockpost_core::render::{self, Link};
 use tauri::http::{Request, Response, StatusCode, header};
+use tauri::{Manager, Runtime, Url, plugin};
 
 use crate::AppCore;
 use crate::windows::Listeners;
 
 /// Each window's channel for link clicks; a click goes to the window it happened in.
 pub type Links = Listeners<Link>;
+
+/// Stops a link click before the message frame navigates: WebKit would show the empty
+/// answer to `/link` in place of the message.
+pub fn link_clicks<R: Runtime>() -> plugin::TauriPlugin<R> {
+    plugin::Builder::new("link-clicks")
+        .on_navigation(|webview, url| {
+            let click = is_link_click(url);
+            if click {
+                click_link(&webview.state(), webview.label(), url.query());
+            }
+            !click
+        })
+        .build()
+}
+
+fn is_link_click(url: &Url) -> bool {
+    url.path() == "/link" && url.as_str().starts_with(&render::message_origin())
+}
+
+fn click_link(links: &Links, window: &str, query: Option<&str>) {
+    if let Some(link) = render::clicked(query.unwrap_or_default()) {
+        links.send_to(window, link);
+    }
+}
 
 pub fn serve(
     core: &AppCore,
@@ -20,10 +45,8 @@ pub fn serve(
 ) -> Response<Cow<'static, [u8]>> {
     let uri = request.uri();
     if uri.path() == "/link" {
-        if let Some(link) = render::clicked(uri.query().unwrap_or_default()) {
-            links.send_to(window, link);
-        }
-        // No content: the message frame stays where it is.
+        // On Windows Tauri reports no frame navigations to `link_clicks`; WebView2 stays put on a 204.
+        click_link(links, window, uri.query());
         return empty(StatusCode::NO_CONTENT);
     }
     let token = uri.path().trim_start_matches('/');
@@ -64,6 +87,18 @@ mod tests {
             "main",
             Request::builder().uri(uri).body(Vec::new()).unwrap(),
         )
+    }
+
+    #[test]
+    fn only_a_link_in_a_message_counts_as_a_click() {
+        let is_click = |url: &str| is_link_click(&url.parse().unwrap());
+        let origin = render::message_origin();
+
+        assert!(is_click(&format!(
+            "{origin}/link?to=https%3A%2F%2Fexample.com"
+        )));
+        assert!(!is_click(&format!("{origin}/a-rendered-token")));
+        assert!(!is_click("https://example.com/link?to=x"));
     }
 
     #[test]

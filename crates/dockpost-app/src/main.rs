@@ -597,6 +597,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(messages::link_clicks())
         .register_uri_scheme_protocol(addons::SCHEME, |ctx, request| {
             addons::serve(&ctx.app_handle().state(), request)
         })
