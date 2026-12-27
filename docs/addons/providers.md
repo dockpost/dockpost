@@ -31,23 +31,26 @@ matches the contracts the provider serves:
 | `mail-html-provider` | `account`, `mail-store`, `mail-html` | `mail.store` |
 | `mail-attachments-provider` | `account`, `mail-store`, `mail-attachments` | `mail.store` |
 | `mail-files-provider` | `account`, `mail-store`, `mail-files` | `mail.store` |
+| `mail-recipients-provider` | `account`, `mail-store`, `mail-recipients` | `mail.store` |
 
 Every world imports `http` and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
 
 A mail provider that can send HTML also exports `mail-html` (since 1.1); one that serves
-attachments exports `mail-attachments` (since 1.2), and one that sends files exports
-`mail-files` (since 1.3). To add them to a world that serves more, write the world inline:
+attachments exports `mail-attachments` (since 1.2), one that sends files exports
+`mail-files` (since 1.3), and one that names everyone a message went to, Cc included,
+exports `mail-recipients` (since 1.4). To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.3.0;
-            export dockpost:provider/mail-html@1.3.0;
-            export dockpost:provider/mail-attachments@1.3.0;
-            export dockpost:provider/mail-files@1.3.0;
+            include dockpost:provider/groupware-provider@1.4.0;
+            export dockpost:provider/mail-html@1.4.0;
+            export dockpost:provider/mail-attachments@1.4.0;
+            export dockpost:provider/mail-files@1.4.0;
+            export dockpost:provider/mail-recipients@1.4.0;
         }
     ",
     path: "wit",

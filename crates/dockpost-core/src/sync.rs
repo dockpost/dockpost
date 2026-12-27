@@ -20,6 +20,8 @@ const MAILBOX: &str = "Mailbox";
 const EMAIL: &str = "Email";
 const CALENDAR_EVENT: &str = "CalendarEvent";
 const TASK: &str = "Task";
+/// Set while an account's first mail sync has not finished.
+const FIRST_SYNC: &str = "FirstSync";
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -30,6 +32,17 @@ pub struct SyncReport {
     pub emails: usize,
     pub events: usize,
     pub tasks: usize,
+}
+
+/// What a sync has got done, for those who show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Synced {
+    /// Some of the mail; more is coming.
+    Progress,
+    Mail,
+    Calendar,
+    Tasks,
 }
 
 /// The occurrences calendars sync (ADR 5): from 60 days before the current month starts
@@ -51,21 +64,34 @@ impl<T: Transport> Core<T> {
     /// Brings the cached mail, calendars and tasks of an account up to date, as far as it
     /// uses them.
     pub async fn sync_account(&self, id: &AccountId) -> Result<SyncReport, Error> {
+        self.sync_parts(id, &mut |_| {}).await
+    }
+
+    /// Syncs mail, then calendars, then tasks; `on_synced` hears of each as it is done.
+    async fn sync_parts(
+        &self,
+        id: &AccountId,
+        on_synced: &mut (dyn FnMut(Synced) + Send),
+    ) -> Result<SyncReport, Error> {
         let account = self.account(id)?;
         // A server may offer calendars before its provider add-on can serve them.
         let provider = self.provider(&account.provider)?;
         let calendars = account.uses("calendar.store") && provider.serves_calendars();
         let tasks = account.uses("tasks.store") && provider.serves_tasks();
         let mut report = if account.uses("mail.store") || !(calendars || tasks) {
-            self.sync_mail(&account).await?
+            let report = self.sync_mail(&account, on_synced).await?;
+            on_synced(Synced::Mail);
+            report
         } else {
             SyncReport::default()
         };
         if calendars {
             report.events = self.sync_calendars(&account).await?;
+            on_synced(Synced::Calendar);
         }
         if tasks {
             report.tasks = self.sync_tasks(&account).await?;
+            on_synced(Synced::Tasks);
         }
         Ok(report)
     }
@@ -151,7 +177,16 @@ impl<T: Transport> Core<T> {
         Ok(changed)
     }
 
-    async fn sync_mail(&self, account: &Account) -> Result<SyncReport, Error> {
+    /// Whether the account's first mail sync is still running.
+    pub(crate) fn first_sync(&self, id: &AccountId) -> Result<bool, Error> {
+        Ok(self.cache().sync_state(id, FIRST_SYNC)?.is_some())
+    }
+
+    async fn sync_mail(
+        &self,
+        account: &Account,
+        on_synced: &mut (dyn FnMut(Synced) + Send),
+    ) -> Result<SyncReport, Error> {
         let id = &account.id;
         // Local changes first, so the server's answer already includes them.
         self.flush(id).await?;
@@ -159,6 +194,10 @@ impl<T: Transport> Core<T> {
             .provider(&account.provider)?
             .start(self.http.clone(), account)
             .await?;
+        if self.cache().sync_state(id, EMAIL)?.is_none() {
+            self.cache().set_sync_state(id, FIRST_SYNC, "running")?;
+            on_synced(Synced::Progress);
+        }
         let mut report = SyncReport::default();
         for _ in 0..MAX_ROUNDS {
             let states = {
@@ -172,8 +211,10 @@ impl<T: Transport> Core<T> {
             let more = changes.more;
             self.apply(account, changes, &mut report)?;
             if !more {
+                self.cache().remove_sync_state(id, FIRST_SYNC)?;
                 break;
             }
+            on_synced(Synced::Progress);
         }
         Ok(report)
     }
@@ -229,17 +270,17 @@ impl<T: Transport> Core<T> {
     }
 
     /// Syncs the account, then keeps syncing whenever the server reports a change,
-    /// until the account is removed. `on_sync` hears of every sync and every failure.
+    /// until the account is removed. `on_sync` hears of every part and every failure.
     /// Failures fall back to retries with a growing delay; every retry starts with a
     /// sync, so nothing waits for push.
     pub async fn watch(
         &self,
         id: &AccountId,
-        on_sync: &mut (dyn FnMut(Result<SyncReport, &Error>) + Send),
+        on_sync: &mut (dyn FnMut(Result<Synced, &Error>) + Send),
     ) -> Error {
         let mut delay = RETRY_MIN;
         loop {
-            match self.watch_once(id, &mut |report| on_sync(Ok(report))).await {
+            match self.watch_once(id, &mut |part| on_sync(Ok(part))).await {
                 Ok(()) => delay = RETRY_MIN,
                 Err(error @ (Error::UnknownAccount(_) | Error::MissingCredentials)) => {
                     return error;
@@ -257,9 +298,9 @@ impl<T: Transport> Core<T> {
     pub(crate) async fn watch_once(
         &self,
         id: &AccountId,
-        on_synced: &mut (dyn FnMut(SyncReport) + Send),
+        on_synced: &mut (dyn FnMut(Synced) + Send),
     ) -> Result<(), Error> {
-        on_synced(self.sync_account(id).await?);
+        self.sync_parts(id, on_synced).await?;
 
         let account = self.account(id)?;
         // Only mail has push so far; calendars are polled.
@@ -297,14 +338,14 @@ impl<T: Transport> Core<T> {
                 biased;
                 Some(first) = received.recv() => {
                     if changed(&mut provider, first, &mut received).await? {
-                        on_synced(self.sync_account(id).await?);
+                        self.sync_parts(id, on_synced).await?;
                     }
                 }
                 status = &mut listen => {
                     if let Ok(first) = received.try_recv()
                         && changed(&mut provider, first, &mut received).await?
                     {
-                        on_synced(self.sync_account(id).await?);
+                        self.sync_parts(id, on_synced).await?;
                     }
                     return match status? {
                         200 => Ok(()),

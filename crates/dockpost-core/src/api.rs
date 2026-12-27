@@ -13,9 +13,9 @@ use serde_json::Value;
 
 use url::Url;
 
-use crate::addons::{Attachment, EmailUpdate};
+use crate::addons::{Attachment, EmailUpdate, Instance, store};
 use crate::http::{HttpRequest, Method, Transport};
-use crate::outbox::Message;
+use crate::outbox::{Message, fits, size};
 use crate::render::{self, Rendered};
 use crate::{Core, Error, oauth};
 
@@ -50,16 +50,21 @@ impl<T: Transport> Core<T> {
             )));
         }
         match method {
-            "mail.accounts" => to_json(
-                self.accounts()?
+            "mail.accounts" => {
+                let accounts = self.accounts()?;
+                let views = accounts
                     .into_iter()
                     .filter(|a| a.uses("mail.store"))
-                    .map(|a| AccountView {
-                        id: a.id.0,
-                        name: a.name,
-                        server: a.server,
-                    }),
-            ),
+                    .map(|a| {
+                        Ok(AccountView {
+                            first_sync: self.first_sync(&a.id)?,
+                            id: a.id.0,
+                            name: a.name,
+                            server: a.server,
+                        })
+                    });
+                to_json(views.collect::<Result<Vec<_>, Error>>()?.into_iter())
+            }
             "mail.mailboxes" => {
                 let params: AccountParams = parse(method, params)?;
                 let id = self.account(&AccountId(params.account))?.id;
@@ -110,6 +115,36 @@ impl<T: Transport> Core<T> {
                         "remoteAllowed": page.remote_allowed,
                     })
                 }))
+            }
+            "mail.content" => {
+                let params: EmailParams = parse(method, params)?;
+                let mut provider = self.start(&AccountId(params.account)).await?;
+                let body = provider.body(&params.email).await?;
+                Ok(body.map_or(Value::Null, |body| {
+                    serde_json::json!({
+                        "html": body.html.as_deref().map(render::outgoing),
+                        "text": body.text,
+                    })
+                }))
+            }
+            "mail.recipients" => {
+                let params: EmailParams = parse(method, params)?;
+                let mut provider = self.start(&AccountId(params.account)).await?;
+                let recipients = provider.recipients(&params.email).await?;
+                Ok(recipients.map_or(Value::Null, |r| {
+                    serde_json::json!({
+                        "to": address_views(r.to),
+                        "cc": address_views(r.cc),
+                        "bcc": address_views(r.bcc),
+                        "replyTo": address_views(r.reply_to),
+                    })
+                }))
+            }
+            "mail.remove" => {
+                let params: EmailParams = parse(method, params)?;
+                self.queue_removal(&AccountId(params.account), &params.email)
+                    .await?;
+                Ok(Value::Null)
             }
             "mail.attachments" => {
                 let params: EmailParams = parse(method, params)?;
@@ -174,6 +209,13 @@ impl<T: Transport> Core<T> {
                         (&AccountId(from.account), &from.draft),
                         (&id, &params.draft),
                     )?,
+                    Source::Email(from) => {
+                        self.attach_from_email(
+                            (&AccountId(from.account), &from.email),
+                            (&id, &params.draft),
+                        )
+                        .await?;
+                    }
                 }
                 Ok(file_views(self.draft_files(&id, &params.draft)?))
             }
@@ -260,16 +302,12 @@ impl<T: Transport> Core<T> {
         email: &str,
         load_remote: bool,
     ) -> Result<Option<(String, Rendered)>, Error> {
-        let account = self.account(id)?;
         let remote_allowed = load_remote
             || match self.sender(id, email)? {
                 Some(sender) => self.cache().remote_content_allowed(id, &sender)?,
                 None => false,
             };
-        let mut provider = self
-            .provider(&account.provider)?
-            .start(self.http.clone(), &account)
-            .await?;
+        let mut provider = self.start(id).await?;
         let Some(body) = provider.body(email).await? else {
             return Ok(None);
         };
@@ -284,12 +322,44 @@ impl<T: Transport> Core<T> {
     }
 
     async fn attachments(&self, id: &AccountId, email: &str) -> Result<Vec<Attachment>, Error> {
-        let account = self.account(id)?;
-        let mut provider = self
-            .provider(&account.provider)?
-            .start(self.http.clone(), &account)
-            .await?;
+        let mut provider = self.start(id).await?;
         provider.attachments(email).await
+    }
+
+    /// An instance of the provider that serves the account.
+    async fn start(&self, id: &AccountId) -> Result<Instance<T>, Error> {
+        let account = self.account(id)?;
+        let provider = self.provider(&account.provider)?;
+        provider.start(self.http.clone(), &account).await
+    }
+
+    /// Copies an email's attachments into a draft: all of them, or none.
+    async fn attach_from_email(
+        &self,
+        (from, email): (&AccountId, &str),
+        (id, draft): (&AccountId, &str),
+    ) -> Result<(), Error> {
+        let held = size(&self.may_attach(id, draft)?);
+        let mut provider = self.start(from).await?;
+        let attachments = provider.attachments(email).await?;
+        fits(
+            attachments
+                .iter()
+                .fold(held, |sum, a| sum.saturating_add(a.size)),
+        )?;
+        let mut files = Vec::new();
+        for attachment in &attachments {
+            files.push(self.download(&mut provider, attachment).await?);
+        }
+        // Again, with the sizes they turned out to have, and the draft as it is by now.
+        let held = size(&self.may_attach(id, draft)?);
+        fits(files.iter().fold(held, |sum, f| sum + f.len() as u64))?;
+        let cache = self.cache();
+        for (attachment, content) in attachments.iter().zip(&files) {
+            let name = file_name(attachment.name.as_deref());
+            cache.add_file(id, draft, &name, &attachment.media_type, content)?;
+        }
+        Ok(())
     }
 
     /// Downloads one attachment into the downloads folder, under a name no other file has
@@ -303,11 +373,7 @@ impl<T: Transport> Core<T> {
         let dir = self.downloads.clone().ok_or_else(|| {
             Error::NotPermitted("this Dockpost has no downloads folder".to_owned())
         })?;
-        let account = self.account(id)?;
-        let mut provider = self
-            .provider(&account.provider)?
-            .start(self.http.clone(), &account)
-            .await?;
+        let mut provider = self.start(id).await?;
         let found = provider
             .attachments(email)
             .await?
@@ -316,9 +382,20 @@ impl<T: Transport> Core<T> {
             .ok_or_else(|| {
                 Error::InvalidParams(format!("mail.saveAttachment: no attachment {attachment}"))
             })?;
+        let bytes = self.download(&mut provider, &found).await?;
+        std::fs::create_dir_all(&dir).map_err(|e| Error::Addon(e.to_string()))?;
+        save_new(&dir, &file_name(found.name.as_deref()), &bytes)
+            .map_err(|e| Error::Addon(format!("cannot save the attachment: {e}")))
+    }
+
+    async fn download(
+        &self,
+        provider: &mut Instance<T>,
+        found: &Attachment,
+    ) -> Result<Vec<u8>, Error> {
         let url = Url::parse(&found.url).map_err(|_| Error::InvalidServer(found.url.clone()))?;
         let mut attempts = 0;
-        let bytes = loop {
+        loop {
             let request = HttpRequest {
                 method: Method::Get,
                 authorization: provider.authorization(&url)?,
@@ -334,7 +411,7 @@ impl<T: Transport> Core<T> {
             // ponytail: a cut within the last SIZE_SLACK bytes goes unnoticed; exact sizes
             // from every provider would close that.
             if bytes.len() as u64 + SIZE_SLACK >= found.size {
-                break bytes;
+                return Ok(bytes);
             }
             attempts += 1;
             if attempts == 3 {
@@ -342,10 +419,7 @@ impl<T: Transport> Core<T> {
                     "the server sent only a part of the file".to_owned(),
                 ));
             }
-        };
-        std::fs::create_dir_all(&dir).map_err(|e| Error::Addon(e.to_string()))?;
-        save_new(&dir, &file_name(found.name.as_deref()), &bytes)
-            .map_err(|e| Error::Addon(format!("cannot save the attachment: {e}")))
+        }
     }
 
     /// Keeps `value` under the add-on's `key`; `null` removes it.
@@ -430,12 +504,15 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.mailboxes"
         | "mail.emails"
         | "mail.message"
+        | "mail.content"
+        | "mail.recipients"
         | "mail.attachments"
         | "mail.saveAttachment"
         | "mail.drafts"
         | "mail.outbox"
         | "mail.sync" => Some(Permission::MailRead),
         "mail.update"
+        | "mail.remove"
         | "mail.allowRemoteContent"
         | "mail.saveDraft"
         | "mail.discardDraft"
@@ -533,6 +610,7 @@ struct AttachParams {
 enum Source {
     Word(Word),
     Draft(DraftRef),
+    Email(EmailParams),
 }
 
 #[derive(Deserialize)]
@@ -602,10 +680,12 @@ fn default_page() -> u64 {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AccountView {
     id: String,
     name: String,
     server: String,
+    first_sync: bool,
 }
 
 #[derive(Serialize)]
@@ -647,6 +727,16 @@ impl From<Address> for AddressView {
             email: a.email,
         }
     }
+}
+
+fn address_views(addresses: Vec<store::Address>) -> Vec<AddressView> {
+    addresses
+        .into_iter()
+        .map(|a| AddressView {
+            name: a.name,
+            email: a.email,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]

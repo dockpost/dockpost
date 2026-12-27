@@ -34,7 +34,7 @@ pub use http::{
 };
 pub use search::SearchResults;
 pub use secrets::{Credentials, Secret, cache_key};
-pub use sync::SyncReport;
+pub use sync::{SyncReport, Synced};
 
 const MAX_REDIRECTS: usize = 5;
 

@@ -14,6 +14,9 @@
 //! Every email has one attachment, `report.pdf`, at `<server>/files/<email>`; the email
 //! `elsewhere` names a URL on another origin instead.
 //!
+//! Every email went to `to@example.com` with a copy to `cc@example.com`; `gone` is no longer
+//! there. Removing the email `kept` is refused.
+//!
 //! A message with files uploads each to `<server>/upload`, as `<name>|<bytes>|<base64>`,
 //! then is sent. A file called `elsewhere` goes to another origin, `beyond` names bytes
 //! past its end, and `endless` is uploaded again and again.
@@ -22,10 +25,11 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.3.0;
-            export dockpost:provider/mail-html@1.3.0;
-            export dockpost:provider/mail-attachments@1.3.0;
-            export dockpost:provider/mail-files@1.3.0;
+            include dockpost:provider/mail-and-calendar-provider@1.4.0;
+            export dockpost:provider/mail-html@1.4.0;
+            export dockpost:provider/mail-attachments@1.4.0;
+            export dockpost:provider/mail-files@1.4.0;
+            export dockpost:provider/mail-recipients@1.4.0;
         }
     ",
     path: "../../wit",
@@ -126,8 +130,14 @@ impl store::Guest for Test {
         }
     }
 
-    fn body(_: Account, _: String) -> Result<Option<store::MessageBody>, Error> {
-        Ok(None)
+    fn body(_: Account, email: String) -> Result<Option<store::MessageBody>, Error> {
+        Ok((email != "gone").then(|| store::MessageBody {
+            html: Some(
+                "<title>Hi</title><p onclick=\"x()\">Hello <b>you</b><img src=\"https://t.example/p.gif\"></p>"
+                    .to_owned(),
+            ),
+            text: Some("Hello you".to_owned()),
+        }))
     }
 
     fn update(_: Account, _: String, _: store::EmailUpdate) -> Result<(), Error> {
@@ -142,8 +152,11 @@ impl store::Guest for Test {
         Ok(())
     }
 
-    fn remove(_: Account, _: String) -> Result<(), Error> {
-        Ok(())
+    fn remove(_: Account, email: String) -> Result<(), Error> {
+        match email.as_str() {
+            "kept" => Err(Error::Failed("the server keeps it".to_owned())),
+            _ => Ok(()),
+        }
     }
 
     fn push_url(_: Account) -> Result<Option<String>, Error> {
@@ -185,6 +198,26 @@ impl exports::dockpost::provider::mail_attachments::Guest for Test {
                 url,
             },
         ])
+    }
+}
+
+impl exports::dockpost::provider::mail_recipients::Guest for Test {
+    fn recipients(
+        _: Account,
+        email: String,
+    ) -> Result<Option<exports::dockpost::provider::mail_recipients::Addressees>, Error> {
+        let address = |email: &str| store::Address {
+            name: None,
+            email: email.to_owned(),
+        };
+        Ok((email != "gone").then(
+            || exports::dockpost::provider::mail_recipients::Addressees {
+                to: vec![address("to@example.com")],
+                cc: vec![address("cc@example.com")],
+                bcc: Vec::new(),
+                reply_to: vec![address("answers@example.com")],
+            },
+        ))
     }
 }
 

@@ -27,9 +27,10 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.3.0;
-                export dockpost:provider/mail-attachments@1.3.0;
-                export dockpost:provider/mail-files@1.3.0;
+                include dockpost:provider/mail-html-provider@1.4.0;
+                export dockpost:provider/mail-attachments@1.4.0;
+                export dockpost:provider/mail-files@1.4.0;
+                export dockpost:provider/mail-recipients@1.4.0;
             }
         ",
         path: "../../wit",
@@ -88,6 +89,7 @@ use bindings::dockpost::provider::{database, http};
 use bindings::exports::dockpost::provider::mail_attachments as files;
 use bindings::exports::dockpost::provider::mail_files as sending;
 use bindings::exports::dockpost::provider::mail_html as html;
+use bindings::exports::dockpost::provider::mail_recipients as recipients;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
 pub(crate) use tasks_bindings::exports::dockpost::provider::tasks_store as tasks;
@@ -221,6 +223,7 @@ struct MailPre<T: Transport> {
     html: Option<html::GuestIndices>,
     files: Option<files::GuestIndices>,
     sending: Option<sending::GuestIndices>,
+    recipients: Option<recipients::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -320,6 +323,8 @@ impl<T: Transport> Provider<T> {
                         files: files::GuestIndices::new(&pre).ok(),
                         // Since provider 1.3.
                         sending: sending::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.4.
+                        recipients: recipients::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -423,12 +428,19 @@ impl<T: Transport> Provider<T> {
             .map(|sending| sending.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let recipients = pre
+            .recipients
+            .as_ref()
+            .map(|recipients| recipients.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
             html,
             files,
             sending,
+            recipients,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -442,6 +454,7 @@ impl<T: Transport> Provider<T> {
     pub(crate) fn forget_sending(&mut self) {
         if let Some(mail) = &mut self.mail {
             mail.sending = None;
+            mail.recipients = None;
         }
     }
 
@@ -741,11 +754,14 @@ pub(crate) struct Instance<T: Transport> {
     files: Option<files::Guest>,
     /// Only for providers that send files.
     sending: Option<sending::Guest>,
+    /// Only for providers that name all recipients.
+    recipients: Option<recipients::Guest>,
     account: store::Account,
     limits: Limits,
 }
 
 pub(crate) use files::Attachment;
+pub(crate) use recipients::Addressees;
 pub(crate) use sending::File;
 pub(crate) use store::{Changes, EmailUpdate, MessageBody, Outgoing, States};
 
@@ -891,6 +907,16 @@ impl<T: Transport> Instance<T> {
         };
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let call = files.call_attachments(&mut self.store, &self.account, email);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// Whom the email went to; `None` if the provider cannot tell or no longer has it.
+    pub(crate) async fn recipients(&mut self, email: &str) -> Result<Option<Addressees>, Error> {
+        let Some(recipients) = &self.recipients else {
+            return Ok(None);
+        };
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = recipients.call_recipients(&mut self.store, &self.account, email);
         Ok(within(self.limits, call).await??)
     }
 

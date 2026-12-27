@@ -12,7 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use dockpost_cache::Cache;
 use dockpost_core::{
     AccountProvider, Core, ErrorInfo, OAuthProvider, ReqwestTransport, SearchResults, Secret,
-    Service, render,
+    Service, Synced, render,
 };
 use dockpost_model::{Account, AccountId, Mailbox};
 use serde::Serialize;
@@ -51,6 +51,8 @@ impl Watchers {
 #[derive(Clone, Serialize)]
 struct SyncEvent {
     account: String,
+    /// What was synced; empty with an error, which concerns all of it.
+    part: Option<Synced>,
     error: Option<ErrorInfo>,
 }
 
@@ -74,6 +76,7 @@ fn watch(app: &AppHandle, id: AccountId) {
         let mut notify = |result: Result<_, &dockpost_core::Error>| {
             watchers.notify(SyncEvent {
                 account: account.0.clone(),
+                part: result.as_ref().ok().copied(),
                 error: result.err().map(ErrorInfo::from),
             });
         };

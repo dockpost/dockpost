@@ -16,6 +16,8 @@ use crate::{Core, Error, ErrorInfo, oauth, render};
 const UPDATE: &str = "update";
 const SEND: &str = "send";
 const REMOVE: &str = "remove";
+/// Like `REMOVE`, for an email the user saw: a refusal brings it back.
+const DELETE: &str = "delete";
 /// The most files one message holds, in MB (ADR 13).
 const MAX_FILES_MB: u64 = 50;
 
@@ -110,6 +112,27 @@ impl<T: Transport> Core<T> {
         email: &str,
         update: EmailUpdate,
     ) -> Result<(), Error> {
+        self.queue_change(id, email, update, UPDATE).await
+    }
+
+    /// Queues the removal of an email for good. Until the server has done it, the cache
+    /// keeps the email in no mailbox, so a refusal can bring it back.
+    pub(crate) async fn queue_removal(&self, id: &AccountId, email: &str) -> Result<(), Error> {
+        let nowhere = EmailUpdate {
+            mailboxes: Some(Vec::new()),
+            seen: None,
+            flagged: None,
+        };
+        self.queue_change(id, email, nowhere, DELETE).await
+    }
+
+    async fn queue_change(
+        &self,
+        id: &AccountId,
+        email: &str,
+        update: EmailUpdate,
+        kind: &str,
+    ) -> Result<(), Error> {
         {
             let mut cache = self.cache();
             let before = cache.email(id, email)?.map(|mut cached| {
@@ -145,7 +168,7 @@ impl<T: Transport> Core<T> {
                 flagged: update.flagged,
                 before,
             };
-            cache.enqueue(id, UPDATE, &to_json(&change))?;
+            cache.enqueue(id, kind, &to_json(&change))?;
         }
         self.flush_now(id).await
     }
@@ -433,6 +456,19 @@ impl<T: Transport> Core<T> {
                     self.submit(&mut provider, entry.id, from_json(&entry.payload))
                         .await
                 }
+                DELETE => {
+                    let change: Change = from_json(&entry.payload);
+                    let gone = std::slice::from_ref(&change.email);
+                    match provider.remove(&change.email).await {
+                        Ok(()) => Ok(self.cache().remove_emails(id, gone)?),
+                        Err(error) => {
+                            if !error.is_temporary() {
+                                let _ = self.restore(id, &change);
+                            }
+                            Err(error)
+                        }
+                    }
+                }
                 REMOVE => provider.remove(&from_json::<String>(&entry.payload)).await,
                 other => Err(Error::Provider(format!("unknown outbox entry {other}"))),
             };
@@ -511,11 +547,11 @@ impl<T: Transport> Core<T> {
     }
 }
 
-fn size(files: &[DraftFile]) -> u64 {
+pub(crate) fn size(files: &[DraftFile]) -> u64 {
     files.iter().map(|f| f.size).sum()
 }
 
-fn fits(bytes: u64) -> Result<(), Error> {
+pub(crate) fn fits(bytes: u64) -> Result<(), Error> {
     if bytes > MAX_FILES_MB * 1_000_000 {
         return Err(Error::FilesTooLarge(MAX_FILES_MB));
     }
