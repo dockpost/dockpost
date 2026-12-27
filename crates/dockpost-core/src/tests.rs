@@ -789,26 +789,14 @@ async fn watching_syncs_again_when_the_server_pushes_a_change() {
     let (core, id) = synced_account(server).await;
     let mut reports = Vec::new();
 
-    core.watch_once(&id, &mut |report| reports.push(report))
+    core.watch_once(&id, &mut |part| reports.push(part))
         .await
         .unwrap();
 
     assert_eq!(
         reports,
-        [
-            SyncReport {
-                mailboxes: 0,
-                emails: 1,
-                events: 0,
-                tasks: 0,
-            },
-            SyncReport {
-                mailboxes: 0,
-                emails: 1,
-                events: 0,
-                tasks: 0,
-            }
-        ]
+        // The first sync announces itself; the pushed change is just mail.
+        [Synced::Progress, Synced::Mail, Synced::Mail]
     );
     assert_eq!(subject(&core, &id, "e2").as_deref(), Some("Pushed"));
 }
@@ -3130,6 +3118,167 @@ async fn account_with_draft(
         .unwrap();
     let draft = draft["id"].as_str().unwrap().to_owned();
     (core, account.id, draft, dir)
+}
+
+#[tokio::test]
+async fn views_learn_the_recipients_and_the_content_of_an_email() {
+    let (core, id, _, dir) = account_with_draft("content", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let reader = addon(r#"["mail:read"]"#);
+    let of = |email: &str| serde_json::json!({ "account": id.0, "email": email });
+
+    let recipients = core
+        .addon_call(&reader, "mail.recipients", of("m1"))
+        .await
+        .unwrap();
+    let content = core
+        .addon_call(&reader, "mail.content", of("m1"))
+        .await
+        .unwrap();
+    let gone = core
+        .addon_call(&reader, "mail.recipients", of("gone"))
+        .await
+        .unwrap();
+    let no_content = core
+        .addon_call(&reader, "mail.content", of("gone"))
+        .await
+        .unwrap();
+
+    let only = |email: &str| serde_json::json!([{ "name": null, "email": email }]);
+    assert_eq!(
+        recipients,
+        serde_json::json!({
+            "to": only("to@example.com"), "cc": only("cc@example.com"), "bcc": [],
+            "replyTo": only("answers@example.com"),
+        })
+    );
+    // Clean enough to put into an editor: no scripts, nothing remote, no page title.
+    assert_eq!(
+        content,
+        serde_json::json!({ "html": "<p>Hello <b>you</b></p>", "text": "Hello you" })
+    );
+    assert!(gone.is_null() && no_content.is_null());
+    for method in ["mail.recipients", "mail.content"] {
+        let stranger = core.addon_call(&addon("[]"), method, of("m1")).await;
+        assert!(matches!(stranger, Err(Error::NotPermitted(_))), "{method}");
+    }
+}
+
+#[tokio::test]
+async fn an_older_provider_names_no_recipients() {
+    let mut core = core(FakeServer::default());
+    core.install(older_provider());
+    let account = Account {
+        id: AccountId("old".to_owned()),
+        provider: "org.example.older".to_owned(),
+        remote_id: "me".to_owned(),
+        name: "me@old.example.com".to_owned(),
+        server: "https://old.example.com/".to_owned(),
+        contracts: vec![dockpost_model::Contract {
+            name: "mail.store".to_owned(),
+            enabled: true,
+        }],
+    };
+    core.cache().upsert_account(&account).unwrap();
+    crate::secrets::store(
+        &account.id,
+        &Credentials::Basic {
+            username: "me".to_owned(),
+            password: Secret::new(PASSWORD),
+        },
+    )
+    .unwrap();
+
+    let recipients = core
+        .addon_call(
+            &addon(r#"["mail:read"]"#),
+            "mail.recipients",
+            serde_json::json!({ "account": "old", "email": "m1" }),
+        )
+        .await
+        .unwrap();
+
+    assert!(recipients.is_null());
+}
+
+#[tokio::test]
+async fn an_email_is_removed_for_good_and_comes_back_if_the_server_refuses() {
+    let (core, id, _, dir) = account_with_draft("remove", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let email = |remote_id: &str| dockpost_model::Email {
+        account: id.clone(),
+        remote_id: remote_id.to_owned(),
+        thread: remote_id.to_owned(),
+        mailboxes: vec!["trash".to_owned()],
+        flags: dockpost_model::Flags::default(),
+        from: Vec::new(),
+        to: Vec::new(),
+        subject: "Old".to_owned(),
+        received_at: "2026-12-01T09:00:00Z".parse().unwrap(),
+        preview: String::new(),
+        size: 1,
+        has_attachment: false,
+    };
+    core.cache()
+        .upsert_mailboxes(&[Mailbox {
+            account: id.clone(),
+            remote_id: "trash".to_owned(),
+            name: "Trash".to_owned(),
+            parent: None,
+            role: None,
+            sort_order: 0,
+            total: 2,
+            unread: 2,
+        }])
+        .unwrap();
+    core.cache()
+        .upsert_emails(&[email("e1"), email("kept")])
+        .unwrap();
+    let writer = addon(r#"["mail:write"]"#);
+    let of = |email: &str| serde_json::json!({ "account": id.0, "email": email });
+
+    let reader = core
+        .addon_call(&addon(r#"["mail:read"]"#), "mail.remove", of("e1"))
+        .await;
+    core.addon_call(&writer, "mail.remove", of("e1"))
+        .await
+        .unwrap();
+    let refusal = core.addon_call(&writer, "mail.remove", of("kept")).await;
+
+    assert!(matches!(reader, Err(Error::NotPermitted(_))));
+    assert!(refusal.unwrap_err().to_string().contains("keeps it"));
+    assert!(core.cache().email(&id, "e1").unwrap().is_none());
+    let kept = core.cache().email(&id, "kept").unwrap().unwrap();
+    assert_eq!(kept.mailboxes, ["trash"]);
+    let trash = &core.cache().mailboxes(&id).unwrap()[0];
+    assert_eq!((trash.total, trash.unread), (1, 1));
+}
+
+#[tokio::test]
+async fn a_forwarded_email_hands_its_attachments_to_the_draft() {
+    let file = "GET https://forward.example.com/files/m1";
+    let server = FakeServer::default().route(file, 200, None, "%PDF");
+    let (core, id, draft, dir) = account_with_draft("forward", server).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let writer = addon(r#"["mail:write"]"#);
+    let attach = |email: &str| {
+        serde_json::json!({
+            "account": id.0, "draft": draft, "from": { "account": id.0, "email": email }
+        })
+    };
+
+    let files = core
+        .addon_call(&writer, "mail.attach", attach("m1"))
+        .await
+        .unwrap();
+    let elsewhere = core
+        .addon_call(&writer, "mail.attach", attach("elsewhere"))
+        .await;
+
+    assert_eq!(files[0]["name"], "report.pdf");
+    assert_eq!(files[0]["type"], "application/pdf");
+    assert!(matches!(elsewhere, Err(Error::NotPermitted(_))));
+    assert_eq!(core.draft_files(&id, &draft).unwrap().len(), 1);
 }
 
 fn written(dir: &std::path::Path, name: &str, content: &str) -> std::path::PathBuf {

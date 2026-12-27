@@ -66,6 +66,20 @@ Mail of every account that offers it. Each call needs the permission shown.
 no longer has the message. `loadRemote: true` loads its remote images this once, without
 trusting the sender (since `mail.store` 1.1).
 
+### mail.content()
+
+`(ref: EmailRef): Promise<MessageContent | null>` · `mail:read`. Since `mail.store` 1.4.
+What the message says, `{ html, text }`, either of them null if it has none. The HTML keeps
+formatting, lists, quotes and links only, so it can go into an editor, such as to quote it.
+To show a message, use `mail.message()`. Null if the server no longer has the message.
+
+### mail.recipients()
+
+`(ref: EmailRef): Promise<Recipients | null>` · `mail:read`. Since `mail.store` 1.4. Whom
+the message went to: `{ to, cc, bcc, replyTo }`. `replyTo` is where the sender wants
+answers; if it is empty, answer the sender. Null if its provider cannot tell, in which case
+`Email.to` is all there is, or if the server no longer has the message.
+
 ### mail.attachments()
 
 `(ref: EmailRef): Promise<Attachment[]>` · `mail:read`. Since `mail.store` 1.2. The
@@ -98,6 +112,12 @@ this email's sender from now on.
 on the server and in the cache. `mailboxes` replaces the set, so moving to the archive
 is the current set without the source, plus the archive.
 
+### mail.remove()
+
+`(ref: EmailRef): Promise<void>` · `mail:write`. Since `mail.store` 1.4. Removes an email
+for good, on the server and in the cache. Nothing brings it back, so ask first. What people
+call deleting is `mail.update()` into the mailbox with the role `trash`.
+
 ### mail.drafts()
 
 `(account: string): Promise<Draft[]>` · `mail:read`. Drafts on this device, newest first.
@@ -121,7 +141,8 @@ server.
 Adds files to a saved draft and resolves to all its files, each `{ id, name, type, size }`.
 `from: "dialog"` lets the user choose them; nothing changes if they cancel.
 `from: { account, draft }` takes over another draft's files, for when the user switches
-the sender: do it before discarding that draft. The view never learns a file's path or
+the sender: do it before discarding that draft. `from: { account, email }` (since 1.4) copies
+an email's attachments, for forwarding it. The view never learns a file's path or
 content. Fails with `files-unsupported` if the account's provider cannot send files, and
 with `files-too-large` above 50 MB a message. Files are uploaded when the message is sent:
 a draft's copy on the server has none, so tell the user that they stay on this device.
@@ -270,6 +291,11 @@ under 64 KiB as JSON.
 ## Events
 
 `dockpost.on(name, listener)` subscribes and returns a function that unsubscribes.
+
+### mail.progress
+
+`{ account }`. Since `mail.store` 1.4. Some of an account's mail arrived and more is
+coming, as in its first sync (`firstSync` in `Account`). Load again.
 
 ### mail.synced
 

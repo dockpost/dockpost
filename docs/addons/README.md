@@ -182,7 +182,8 @@ styled with these tokens, for Svelte views.
 
 The core syncs in the background. `mail.synced`, `calendar.synced` and `tasks.synced`
 say when an account has new data: load again then. Each event's `error` is set when that
-sync failed.
+sync failed. The first sync of a large account takes minutes: `mail.progress` says when more
+of its mail is there, and `firstSync` in `mail.accounts()` that it still runs.
 
 There is no event for an account being added or removed: `mail.synced` for an account
 you have not seen means a new one, and `mail.accounts()` is the current list.

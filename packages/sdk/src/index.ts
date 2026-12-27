@@ -25,6 +25,8 @@ export interface Account {
   id: string;
   name: string;
   server: string;
+  /** Its first mail sync is still running: more messages are on their way. Since `mail.store` 1.4. */
+  firstSync: boolean;
 }
 
 export interface Mailbox {
@@ -76,6 +78,23 @@ export interface RenderedMessage {
   remoteBlocked: boolean;
   /** The sender is trusted with remote images. */
   remoteAllowed: boolean;
+}
+
+/** Whom a message went to. Since `mail.store` 1.4. */
+export interface Recipients {
+  to: Address[];
+  cc: Address[];
+  /** Only in messages the user wrote. */
+  bcc: Address[];
+  /** Where the sender wants answers; empty means the sender's own address. */
+  replyTo: Address[];
+}
+
+/** What a message says, such as to quote it. Since `mail.store` 1.4. */
+export interface MessageContent {
+  /** Its formatting, lists, quotes and links, sanitized: safe to put into an editor. */
+  html: string | null;
+  text: string | null;
 }
 
 /** A file attached to an email. Since `mail.store` 1.2. */
@@ -279,6 +298,8 @@ export function emailNote(email: EmailData): string {
 }
 
 export interface Events {
+  /** Some of an account's mail arrived and more is coming, as in its first sync. Since `mail.store` 1.4. */
+  "mail.progress": { account: string };
   /** An account finished a sync; `error` is null when it succeeded. */
   "mail.synced": { account: string; error: ErrorInfo | null };
   /** An account's calendars finished a sync; `error` is null when it succeeded. */
@@ -316,6 +337,16 @@ export interface Dockpost {
      */
     message(ref: EmailRef, options?: { loadRemote?: boolean }): Promise<RenderedMessage | null>;
     /**
+     * What the message says, sanitized, such as to quote it in an answer; null if the server no
+     * longer has it. Since `mail.store` 1.4. Needs `mail:read`.
+     */
+    content(ref: EmailRef): Promise<MessageContent | null>;
+    /**
+     * Whom the message went to; null if its provider cannot tell or the server no longer has
+     * it. Since `mail.store` 1.4. Needs `mail:read`.
+     */
+    recipients(ref: EmailRef): Promise<Recipients | null>;
+    /**
      * The email's attachments; empty if it has none or its provider serves none. Since
      * `mail.store` 1.2. Needs `mail:read`.
      */
@@ -335,6 +366,11 @@ export interface Dockpost {
     allowRemoteContent(ref: EmailRef): Promise<void>;
     /** Moves an email or sets its flags, on the server and in the cache. Needs `mail:write`. */
     update(update: EmailUpdate): Promise<void>;
+    /**
+     * Removes an email for good, on the server and in the cache: nothing brings it back. To
+     * delete it as people expect, move it to the trash. Since `mail.store` 1.4. Needs `mail:write`.
+     */
+    remove(ref: EmailRef): Promise<void>;
     /** The drafts on this device, newest first. Needs `mail:read`. */
     drafts(account: string): Promise<Draft[]>;
     /** Keeps a draft here at once and on the server when reachable. Needs `mail:write`. */
@@ -342,11 +378,12 @@ export interface Dockpost {
     discardDraft(params: { account: string; draft: string }): Promise<void>;
     /**
      * Adds files to a saved draft and resolves to all its files: `"dialog"` lets the user
-     * choose them, another draft hands over its own, such as when the sender changes. Fails
+     * choose them, another draft hands over its own, such as when the sender changes, and an
+     * email (since 1.4) has its attachments copied, such as to forward them. Fails
      * with `files-unsupported` if the account cannot send files, and with `files-too-large`.
      * Since `mail.store` 1.3. Needs `mail:write`.
      */
-    attach(params: { account: string; draft: string; from: "dialog" | { account: string; draft: string } }): Promise<DraftFile[]>;
+    attach(params: { account: string; draft: string; from: "dialog" | { account: string; draft: string } | EmailRef }): Promise<DraftFile[]>;
     /** Removes a file from a draft and resolves to the ones left. Since `mail.store` 1.3. Needs `mail:write`. */
     detach(params: { account: string; draft: string; file: number }): Promise<DraftFile[]>;
     /**
@@ -517,11 +554,14 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       mailboxes: (account) => call("mail.mailboxes", { account }),
       emails: (page) => call("mail.emails", page),
       message: (ref, options) => call("mail.message", options?.loadRemote ? { ...ref, loadRemote: true } : ref),
+      content: (ref) => call("mail.content", ref),
+      recipients: (ref) => call("mail.recipients", ref),
       attachments: (ref) => call("mail.attachments", ref),
       saveAttachment: (ref, attachment) => call("mail.saveAttachment", { ...ref, attachment }),
       sync: (account) => call("mail.sync", account ? { account } : {}),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),
+      remove: (ref) => call("mail.remove", ref),
       drafts: (account) => call("mail.drafts", { account }),
       saveDraft: (params) => call("mail.saveDraft", params),
       discardDraft: (params) => call("mail.discardDraft", params),

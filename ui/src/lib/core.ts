@@ -66,9 +66,13 @@ export const removeAccount = (id: string) => invoke<void>("remove_account", { id
 /** The cached mailboxes; the core syncs them in the background. */
 export const listMailboxes = (id: string) => invoke<MailboxView[]>("list_mailboxes", { id });
 
-/** A background sync of one account finished: `error` is null when it succeeded. */
+/**
+ * A part of one account's background sync finished, or some of its mail with more coming
+ * (`progress`). With an `error`, `part` is null: the sync stopped.
+ */
 export interface SyncEvent {
   account: string;
+  part: "progress" | "mail" | "calendar" | "tasks" | null;
   error: ErrorInfo | null;
 }
 

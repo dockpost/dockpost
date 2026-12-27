@@ -102,10 +102,17 @@
     theme.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     scheme.addEventListener("change", sendTokens);
-    // ponytail: every sync is announced to every kind of view; split once reports say which changed.
     const synced = ["mail", "calendar", "tasks"].filter((kind) => view.permissions.includes(`${kind}:read`));
     const unsubscribe = synced.length
-      ? onSyncEvents((data) => synced.forEach((kind) => send({ kind: "event", name: `${kind}.synced`, data })))
+      ? onSyncEvents(({ account, part, error }) => {
+          if (part === "progress") {
+            if (synced.includes("mail")) send({ kind: "event", name: "mail.progress", data: { account } });
+            return;
+          }
+          for (const kind of synced) {
+            if (!part || part === kind) send({ kind: "event", name: `${kind}.synced`, data: { account, error } });
+          }
+        })
       : () => {};
 
     disconnect = () => {

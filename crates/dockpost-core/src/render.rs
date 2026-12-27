@@ -75,6 +75,7 @@ fn sanitize(html: &str, remote_allowed: bool, blocked: &Arc<AtomicBool>) -> Stri
     ammonia::Builder::default()
         .add_tags(["font", "center", "style"])
         .rm_clean_content_tags(["style"])
+        .add_clean_content_tags(["title"])
         .add_generic_attributes([
             "style",
             "class",
@@ -112,6 +113,7 @@ fn sanitize(html: &str, remote_allowed: bool, blocked: &Arc<AtomicBool>) -> Stri
 pub(crate) fn outgoing(html: &str) -> String {
     ammonia::Builder::default()
         .rm_tags(["img"])
+        .add_clean_content_tags(["title"])
         .url_schemes(HashSet::from(["http", "https", "mailto"]))
         .url_relative(ammonia::UrlRelative::Deny)
         .link_rel(Some("noopener noreferrer"))
