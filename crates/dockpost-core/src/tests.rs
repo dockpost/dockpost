@@ -2013,6 +2013,44 @@ async fn an_attachment_graph_breaks_off_is_fetched_again_and_never_saved_cut() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[tokio::test]
+async fn tells_whom_a_graph_message_went_to() {
+    let person = |name: &str, address: &str| serde_json::json!({ "emailAddress": { "name": name, "address": address } });
+    let fields = "?$select=toRecipients,ccRecipients,bccRecipients,replyTo";
+    let headers = serde_json::json!({ "id": "AAMk1", "toRecipients": [person("Jane", "jane@example.com")],
+        "ccRecipients": [person("Ann", "ann@example.org")], "bccRecipients": [],
+        "replyTo": [person("Team", "team@example.org")] });
+    let server = graph_server()
+        .route(
+            &format!("GET {GRAPH}/me/messages/AAMk1{fields}"),
+            200,
+            None,
+            &headers.to_string(),
+        )
+        .route(
+            &format!("GET {GRAPH}/me/messages/AAMk2{fields}"),
+            404,
+            None,
+            "{}",
+        );
+    let (core, account) = graph_account(server).await;
+    let reader = addon(r#"["mail:read"]"#);
+    let of = |email: &str| {
+        let params = serde_json::json!({ "account": account.id.0, "email": email });
+        core.addon_call(&reader, "mail.recipients", params)
+    };
+
+    let known = of("AAMk1").await.unwrap();
+
+    assert_eq!(
+        known,
+        serde_json::json!({ "to": [{ "name": "Jane", "email": "jane@example.com" }],
+            "cc": [{ "name": "Ann", "email": "ann@example.org" }], "bcc": [],
+            "replyTo": [{ "name": "Team", "email": "team@example.org" }] })
+    );
+    assert!(of("AAMk2").await.unwrap().is_null());
+}
+
 /// A message to send from the Graph account.
 fn graph_outgoing(draft: Option<&str>, reply_to: Option<&str>) -> addons::Outgoing {
     addons::Outgoing {
