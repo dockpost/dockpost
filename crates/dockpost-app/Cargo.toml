@@ -34,7 +34,7 @@ apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
 windows-native-keyring-store = "1.1.0"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+zbus-secret-service-keyring-store = { version = "2.0.0", features = ["crypto-rust"] }
 
 [dev-dependencies]
 minisign = "0.11.0"
