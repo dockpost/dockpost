@@ -33,6 +33,62 @@ pub struct Listing {
     /// The first-run setup offers it, checked; only Dockpost's own add-ons may be.
     #[serde(default)]
     pub recommended: bool,
+    /// Who makes it, as the store shows it.
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub category: Option<Category>,
+    /// An SVG the store shows as a white silhouette on `color`.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// `#rrggbb`.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Short lines on what it can do.
+    #[serde(default)]
+    pub highlights: Vec<String>,
+    #[serde(default)]
+    pub screenshots: Vec<Screenshot>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Category {
+    View,
+    Account,
+    /// One a later index knows; the store then shows none.
+    #[serde(other)]
+    Other,
+}
+
+/// PNG files next to the index, so that looking at an add-on asks nothing of its author's server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Screenshot {
+    pub light: String,
+    #[serde(default)]
+    pub dark: Option<String>,
+}
+
+impl Screenshot {
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        [Some(&self.light), self.dark.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+    }
+}
+
+/// A PNG below `media/`, by a path that cannot leave it.
+fn is_image_path(path: &str) -> bool {
+    path.starts_with("media/")
+        && path.ends_with(".png")
+        && path.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('.')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +108,9 @@ pub struct Release {
     /// A maintainer read this version's code.
     #[serde(default)]
     pub verified: bool,
+    /// What is new in it, one line each.
+    #[serde(default)]
+    pub changes: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -95,6 +154,7 @@ impl Index {
         let mut ids = HashSet::new();
         for listing in &index.addons {
             listing.validate()?;
+            listing.validate_page()?;
             let id = listing.id.as_str();
             if !ids.insert(id) {
                 return Err(invalid(format!("{id} is listed twice")));
@@ -193,8 +253,8 @@ impl Index {
     }
 
     /// What a change to the index does that needs a maintainer's eye: a changed key, or a
-    /// listed version that changed or went away. Only `verified` may change on a version, and
-    /// one listed before entries had `requires` may gain it: [`Index::check`] compares it.
+    /// listed version that changed or went away. Only `verified` and `changes` may change on a
+    /// version, and one listed before entries had `requires` may gain it: [`Index::check`] compares it.
     pub fn changes_from(&self, previous: &Index) -> Vec<String> {
         let mut changes = Vec::new();
         for old in &previous.addons {
@@ -211,6 +271,7 @@ impl Index {
                 if kept.is_none_or(|r| {
                     Release {
                         verified: release.verified,
+                        changes: release.changes.clone(),
                         requires: if release.requires.is_empty() {
                             Vec::new()
                         } else {
@@ -259,6 +320,49 @@ impl Listing {
             }
         }
         Ok(())
+    }
+
+    /// Checks what the store shows. Only the registry's CI does: a later index may allow more.
+    fn validate_page(&self) -> Result<(), RegistryError> {
+        let id = self.id.as_str();
+        let refuse = |what: &str| Err(invalid(format!("{id} has {what}")));
+        if self.category == Some(Category::Other) {
+            return refuse("an unknown category");
+        }
+        if self.icon.as_ref().is_some_and(|i| {
+            !i.is_ascii() || i.len() > 4096 || !i.starts_with("<svg") || !i.ends_with("</svg>")
+        }) {
+            return refuse("an icon that is not an ASCII SVG of at most 4 KiB");
+        }
+        if self.color.as_ref().is_some_and(|c| {
+            c.len() != 7 || !c.starts_with('#') || !c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        }) {
+            return refuse("a color that is not #rrggbb");
+        }
+        if !self
+            .screenshots
+            .iter()
+            .flat_map(Screenshot::files)
+            .all(is_image_path)
+        {
+            return refuse("a screenshot that is not a PNG below media/");
+        }
+        let long = |lines: &[String]| lines.len() > 12 || lines.iter().any(|l| l.len() > 160);
+        if long(&self.highlights) || self.versions.iter().any(|r| long(&r.changes)) {
+            return refuse("more than 12 lines, or one over 160 bytes, in highlights or changes");
+        }
+        Ok(())
+    }
+
+    /// Where `file`, one of its screenshots, is, next to the index at `index_url`.
+    pub fn image_url(&self, index_url: &str, file: &str) -> Option<String> {
+        let listed = self
+            .screenshots
+            .iter()
+            .flat_map(Screenshot::files)
+            .any(|f| f == file);
+        let (base, _) = index_url.rsplit_once('/')?;
+        (listed && is_image_path(file)).then(|| format!("{base}/{file}"))
     }
 
     /// The newest version.
@@ -357,6 +461,47 @@ mod tests {
     }
 
     #[test]
+    fn the_store_page_is_checked_and_its_images_stay_next_to_the_index() {
+        let pk = key().pk.to_base64();
+        let page = |fields: &str| {
+            index(&pk, &"a".repeat(64), "[]").replacen(
+                r#""versions""#,
+                &format!(r#"{fields}, "versions""#),
+                1,
+            )
+        };
+        let good = page(
+            r##""category": "view", "color": "#3555e0", "icon": "<svg></svg>",
+               "screenshots": [{"light": "media/org.example.notes/a.png"}]"##,
+        );
+        let listing = Index::parse(&good).unwrap().addons.remove(0);
+        let at = "https://example.com/registry/v2/index.json";
+        assert_eq!(
+            listing
+                .image_url(at, "media/org.example.notes/a.png")
+                .unwrap(),
+            "https://example.com/registry/v2/media/org.example.notes/a.png"
+        );
+        assert!(listing.image_url(at, "media/other.png").is_none());
+
+        for bad in [
+            r#""category": "game""#,
+            r#""color": "red""#,
+            r#""icon": "https://example.com/icon.svg""#,
+            r#""screenshots": [{"light": "https://example.com/a.png"}]"#,
+            r#""screenshots": [{"light": "media/../../a.png"}]"#,
+        ] {
+            assert!(Index::parse(&page(bad)).is_err(), "{bad}");
+        }
+
+        // The app keeps a listing with a page it does not know, but never fetches outside media/.
+        let odd = page(r#""category": "game", "screenshots": [{"light": "media/../a.png"}]"#);
+        let listing = Index::read(&odd).unwrap().addons.remove(0);
+        assert_eq!(listing.category, Some(Category::Other));
+        assert!(listing.image_url(at, "media/../a.png").is_none());
+    }
+
+    #[test]
     fn the_app_skips_what_it_cannot_read() {
         let pk = key().pk.to_base64();
         let sha = "a".repeat(64);
@@ -438,6 +583,7 @@ mod tests {
 
         let mut verified = old.clone();
         verified.addons[0].versions[0].verified = true;
+        verified.addons[0].versions[0].changes = vec!["Notes.".to_owned()];
         assert!(verified.changes_from(&old).is_empty());
 
         let mut rekeyed = old.clone();

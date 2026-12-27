@@ -377,6 +377,10 @@ fn uninstall_addon(
 const REGISTRY: &str =
     "https://raw.githubusercontent.com/dockpost/dockpost/main/registry/v2/index.json";
 
+fn registry_url() -> String {
+    std::env::var("DOCKPOST_REGISTRY").unwrap_or_else(|_| REGISTRY.to_owned())
+}
+
 /// The index last read, which packages downloaded from the registry are checked against.
 #[derive(Default)]
 struct Registry(Mutex<Option<dockpost_addon::Index>>);
@@ -396,8 +400,7 @@ async fn registry_index(
     registry: State<'_, Registry>,
     addons: State<'_, addons::Addons>,
 ) -> Result<dockpost_addon::Index, ErrorInfo> {
-    let url = std::env::var("DOCKPOST_REGISTRY").unwrap_or_else(|_| REGISTRY.to_owned());
-    let bytes = dockpost_core::download(&url, 4 << 20)
+    let bytes = dockpost_core::download(&registry_url(), 4 << 20)
         .await
         .map_err(registry_error)?;
     let index =
@@ -430,6 +433,26 @@ async fn registry_download(
         .map_err(registry_error)?;
     index
         .check(&id, &release.version, &bytes)
+        .map_err(registry_error)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// A listed screenshot, from the registry itself.
+#[tauri::command]
+async fn registry_image(
+    registry: State<'_, Registry>,
+    id: String,
+    file: String,
+) -> Result<tauri::ipc::Response, ErrorInfo> {
+    let url = registry
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(|index| index.listing(&id)?.image_url(&registry_url(), &file))
+        .ok_or_else(|| registry_error(format!("{id} lists no image {file}")))?;
+    let bytes = dockpost_core::download(&url, 1 << 20)
+        .await
         .map_err(registry_error)?;
     Ok(tauri::ipc::Response::new(bytes))
 }
@@ -637,6 +660,7 @@ fn main() {
             list_addons,
             registry_index,
             registry_download,
+            registry_image,
             measure_log,
             link_events,
             open_link,

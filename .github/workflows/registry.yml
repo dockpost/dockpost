@@ -47,4 +47,4 @@ jobs:
             exit 1
           }
         env:
-          V1: '.addons |= map(select(.id | startswith("dockpost.") | not) | del(.versions[].requires))'
+          V1: '.addons |= map(select(.id | startswith("dockpost.") | not) | del(.author, .category, .color, .icon, .highlights, .screenshots, .versions[].requires, .versions[].changes))'

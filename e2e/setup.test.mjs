@@ -23,7 +23,7 @@ const title = async () => (await driver.findElement(By.css("dialog.setup[open] h
 const next = async () => (await driver.findElement(By.css("dialog.setup[open] button.next"))).click();
 const open = (selector) => driver.wait(until.elementLocated(By.css(`${selector}[open]`)), 10_000);
 
-test("a first start walks through the setup, and the accounts step returns to it", async () => {
+test("a first start walks through the setup, and the store and the accounts step return to it", async () => {
   await open("dialog.setup");
   assert.equal(await title(), "Welcome to Dockpost");
   await driver.findElement(By.css("dialog.setup select"));
@@ -35,6 +35,12 @@ test("a first start walks through the setup, and the accounts step returns to it
   await driver.wait(async () => (await setupText()).includes("can't be reached"), 10_000, "no offline note");
   await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Try again"]')).click();
   await driver.wait(async () => (await setupText()).includes("can't be reached"), 10_000, "the retry hid the note");
+  await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Browse add-ons"]')).click();
+  await driver.wait(until.elementLocated(By.css(".store")), 5_000);
+  assert.equal((await driver.findElements(By.css("dialog.setup[open]"))).length, 0);
+  await driver.findElement(By.xpath('//aside//button[contains(., "Back to the setup")]')).click();
+  await open("dialog.setup");
+  assert.equal(await title(), "Add-ons");
   await next();
   assert.equal(await title(), "Your accounts");
 

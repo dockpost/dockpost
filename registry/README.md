@@ -45,6 +45,21 @@ The registry lives in this repository; why it has not moved out:
    A new version is one more entry under `versions`. Published entries never
    change: fix a version by listing a new one.
 
+### Its page in the store
+
+The store shows a listing with only the fields above. These optional ones make it a page
+people can choose from; why they live here: [ADR 14](../docs/decisions/0014-the-registry-holds-what-the-store-shows.md).
+
+| Field | What the store shows |
+|---|---|
+| `author` | Who makes it, as "by …" |
+| `category` | `view` or `account` |
+| `icon` | An inline `<svg …>…</svg>`, ASCII, at most 4 KiB, drawn as a white silhouette |
+| `color` | `#rrggbb` behind the icon; white must stay readable on it |
+| `highlights` | Up to 12 short lines on what it can do |
+| `screenshots` | `[{ "light": "media/<id>/view.png", "dark": "media/<id>/view-dark.png" }]`: PNG files in `v2/media/`, at most 512 KiB each, 2320 × 1480 fills the frame; `dark` is optional |
+| `versions[].changes` | What is new in that version, up to 12 short lines |
+
 CI downloads every listed package and checks that it is the file the entry
 names, signed by the listed key, and has exactly the listed `requires`, permissions and
 hosts. Dockpost offers the newest version whose `requires` it serves, so an older
@@ -56,10 +71,10 @@ Dockpost 0.2 reads `index.json` and refuses the whole file if it lists one of
 Dockpost's own add-ons (IDs starting with `dockpost.`, signed with the project's key).
 Later versions read `v2/index.json`, which lists those too, and skip any entry they
 cannot read instead of failing. `index.json` is `v2/index.json` without Dockpost's own
-add-ons and without `requires`, a field 0.2 does not know; CI checks that, and this command, run in `registry/`, writes it:
+add-ons and without the fields 0.2 does not know; CI checks that, and this command, run in `registry/`, writes it:
 
 ```sh
-jq '.addons |= map(select(.id | startswith("dockpost.") | not) | del(.versions[].requires))' v2/index.json > index.json
+jq '.addons |= map(select(.id | startswith("dockpost.") | not) | del(.author, .category, .color, .icon, .highlights, .screenshots, .versions[].requires, .versions[].changes))' v2/index.json > index.json
 ```
 
 ## For maintainers
@@ -68,7 +83,8 @@ jq '.addons |= map(select(.id | startswith("dockpost.") | not) | del(.versions[]
   it, checked. Only Dockpost's own add-ons may carry it; changing it needs no app
   release.
 - **Verified:** set `"verified": true` on a version after reading its code.
-  It is the only field of a published version that may change.
+  It and `changes` are the only fields of a published version that may change.
+- **Author:** check that the name in `author` is really the submitter's.
 - **A lost key:** the author makes a new one and opens a pull request that
   changes `key`. CI flags it; confirm the request through the add-on's source
   repository or the author's account before merging.

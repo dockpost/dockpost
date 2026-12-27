@@ -139,7 +139,13 @@ export interface InstalledAddon {
   key: string | null;
 }
 
-/** The add-on registry's index; see docs/decisions/0007. */
+/** A screenshot's files in the registry. */
+export interface Screenshot {
+  light: string;
+  dark: string | null;
+}
+
+/** The add-on registry's index; see docs/decisions/0007 and 0014. */
 export interface RegistryIndex {
   addons: {
     id: string;
@@ -148,9 +154,16 @@ export interface RegistryIndex {
     key: string;
     source: string;
     /** The versions this Dockpost can run; none means the add-on needs a newer Dockpost. */
-    versions: { version: string; permissions: string[]; network: string[]; verified: boolean }[];
+    versions: { version: string; permissions: string[]; network: string[]; verified: boolean; changes?: string[] }[];
     /** The first-run setup offers it, checked. */
     recommended: boolean;
+    author?: string | null;
+    category?: "view" | "account" | "other" | null;
+    /** An SVG, shown as a white silhouette on `color`. */
+    icon?: string | null;
+    color?: string | null;
+    highlights?: string[];
+    screenshots?: Screenshot[];
   }[];
 }
 
@@ -162,6 +175,18 @@ export const registryIndex = () => invoke<RegistryIndex>("registry_index");
 /** A listed package, already checked against the index. */
 export const registryDownload = (id: string, version: string) =>
   invoke<ArrayBuffer>("registry_download", { id, version }).then((bytes) => new Uint8Array(bytes));
+
+/** A listed screenshot as a data URL, the only kind of image from elsewhere the shell's CSP allows. */
+export const registryImage = (id: string, file: string) =>
+  invoke<ArrayBuffer>("registry_image", { id, file }).then(
+    (bytes) =>
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(new Blob([bytes], { type: "image/png" }));
+      }),
+  );
 
 /** Installs a listed version without asking: for when the user already chose it. */
 export async function installFromRegistry(id: string, version: string): Promise<void> {

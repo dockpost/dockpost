@@ -3,10 +3,26 @@
     {
       "id": "dockpost.mail-classic",
       "name": "Mail",
-      "description": "Folders, message list and reading pane: write, answer, forward, and archive, delete or move with undo.",
+      "description": "Read and write mail in every account: answer, forward, archive, delete or move, and undo what slipped.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
       "source": "https://github.com/dockpost/dockmail",
       "recommended": true,
+      "author": "Dockpost",
+      "category": "view",
+      "color": "#3555e0",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3 7 9 6 9-6\"/></svg>",
+      "highlights": [
+        "Reply to all, and forward with the attachments",
+        "Drag a message onto a folder",
+        "Formatting, attachments and drafts",
+        "A key for every action"
+      ],
+      "screenshots": [
+        {
+          "light": "media/dockpost.mail-classic/view.png",
+          "dark": "media/dockpost.mail-classic/view-dark.png"
+        }
+      ],
       "versions": [
         {
           "version": "0.1.0",
@@ -36,7 +52,14 @@
             "mail:send"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Sync now, with a button or the G key.",
+            "Mark messages as unread.",
+            "Choose the account you send from.",
+            "Bold, italic, lists, quotes and links.",
+            "Show the images of one message without trusting its sender."
+          ]
         },
         {
           "version": "0.2.2",
@@ -51,7 +74,10 @@
             "mail:send"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "The notice about a discarded draft no longer covers Send."
+          ]
         },
         {
           "version": "0.3.0",
@@ -66,7 +92,10 @@
             "mail:send"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "See a message's attachments and save them."
+          ]
         },
         {
           "version": "0.4.1",
@@ -81,7 +110,11 @@
             "mail:send"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Attach files to a message.",
+            "A message the server refuses says so at once."
+          ]
         },
         {
           "version": "0.4.2",
@@ -96,7 +129,11 @@
             "mail:send"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "The cursor starts where you go on writing.",
+            "Buttons stay readable under the mouse."
+          ]
         },
         {
           "version": "0.5.1",
@@ -111,17 +148,39 @@
             "mail:send"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Delete messages and move them to a folder, with undo.",
+            "Reply to all, and forward with the original below.",
+            "See whom a message went to.",
+            "Mail shows up while the first sync still runs.",
+            "Works in narrow windows."
+          ]
         }
       ]
     },
     {
       "id": "dockpost.calendar",
       "name": "Calendar",
-      "description": "Day and week view of every account's calendars; create, edit and remove events.",
+      "description": "Every account's calendars side by side, by day or by week.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
       "source": "https://github.com/dockpost/dockcalendar",
       "recommended": true,
+      "author": "Dockpost",
+      "category": "view",
+      "color": "#c2413a",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/></svg>",
+      "highlights": [
+        "Create, edit, drag and remove events",
+        "Turn a message into an event",
+        "Show or hide each calendar"
+      ],
+      "screenshots": [
+        {
+          "light": "media/dockpost.calendar/view.png",
+          "dark": "media/dockpost.calendar/view-dark.png"
+        }
+      ],
       "versions": [
         {
           "version": "0.1.0",
@@ -149,7 +208,10 @@
             "calendar:write"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Buttons stay readable under the mouse."
+          ]
         },
         {
           "version": "0.3.0",
@@ -163,17 +225,37 @@
             "calendar:write"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Drag an event to another time or day, with undo.",
+            "An event's end follows its start.",
+            "Editing an event that shows as free no longer marks it as busy."
+          ]
         }
       ]
     },
     {
       "id": "dockpost.tasks",
       "name": "Tasks",
-      "description": "Tasks due today and every list of every account; add, complete, star and edit tasks.",
+      "description": "What is due today, and every list of every account, in sync with the server.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
       "source": "https://github.com/dockpost/docktasks",
       "recommended": true,
+      "author": "Dockpost",
+      "category": "view",
+      "color": "#23805a",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/><path d=\"m8 12 3 3 5-6\"/></svg>",
+      "highlights": [
+        "Add, complete, star and edit tasks",
+        "Turn a message into a task",
+        "Everything due today on one list"
+      ],
+      "screenshots": [
+        {
+          "light": "media/dockpost.tasks/view.png",
+          "dark": "media/dockpost.tasks/view-dark.png"
+        }
+      ],
       "versions": [
         {
           "version": "0.1.0",
@@ -201,17 +283,29 @@
             "tasks:write"
           ],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Buttons stay readable under the mouse."
+          ]
         }
       ]
     },
     {
       "id": "dockpost.jmap",
       "name": "JMAP",
-      "description": "Sign in to a JMAP server such as Stalwart: mail, calendars and tasks.",
+      "description": "Connects a JMAP server such as Stalwart: mail, calendars and tasks.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
       "source": "https://github.com/dockpost/dockjmap",
       "recommended": true,
+      "author": "Dockpost",
+      "category": "account",
+      "color": "#6a4bc4",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"7\" rx=\"2\"/><rect x=\"3\" y=\"13\" width=\"18\" height=\"7\" rx=\"2\"/><path d=\"M7 7.5h.01M7 16.5h.01\"/></svg>",
+      "highlights": [
+        "Finds the server from your email address",
+        "Sign in with the browser or a password",
+        "Mail, calendars and tasks from one account"
+      ],
       "versions": [
         {
           "version": "0.1.0",
@@ -229,7 +323,10 @@
           "requires": [],
           "permissions": [],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Sends formatted messages."
+          ]
         },
         {
           "version": "0.3.0",
@@ -238,7 +335,10 @@
           "requires": [],
           "permissions": [],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Fetches attachments."
+          ]
         },
         {
           "version": "0.4.0",
@@ -247,7 +347,10 @@
           "requires": [],
           "permissions": [],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Sends attachments."
+          ]
         },
         {
           "version": "0.5.0",
@@ -256,17 +359,28 @@
           "requires": [],
           "permissions": [],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Shows whom a message went to."
+          ]
         }
       ]
     },
     {
       "id": "dockpost.graph",
       "name": "Outlook.com",
-      "description": "Sign in to an Outlook.com account through Microsoft Graph: mail, calendars and To Do tasks.",
+      "description": "Connects a personal Outlook.com, Hotmail or Live account: mail, calendars and To Do tasks.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
       "source": "https://github.com/dockpost/dockoutlook",
       "recommended": true,
+      "author": "Dockpost",
+      "category": "account",
+      "color": "#1673b1",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5z\"/></svg>",
+      "highlights": [
+        "Sign in with the browser; Dockpost never sees your password",
+        "Mail, calendars and To Do lists from one account"
+      ],
       "versions": [
         {
           "version": "0.1.0",
@@ -284,7 +398,10 @@
           "requires": [],
           "permissions": [],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Sends formatted messages."
+          ]
         },
         {
           "version": "0.3.0",
@@ -293,7 +410,10 @@
           "requires": [],
           "permissions": [],
           "network": [],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Fetches attachments."
+          ]
         },
         {
           "version": "0.4.0",
@@ -305,7 +425,11 @@
             "outlook.office.com",
             "outlook.office365.com"
           ],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Sends attachments.",
+            "A message stays in its place in the list after it was opened."
+          ]
         },
         {
           "version": "0.5.0",
@@ -317,7 +441,10 @@
             "outlook.office.com",
             "outlook.office365.com"
           ],
-          "verified": false
+          "verified": false,
+          "changes": [
+            "Shows whom a message went to."
+          ]
         }
       ]
     },
@@ -327,6 +454,13 @@
       "description": "Today's events and the tasks due, on one page.",
       "key": "RWTwXIJq7B7VtVhCE3vmYRqxH19F5iCx7k/Swatp6ZtR9iq5fyFxv5si",
       "source": "https://github.com/dockpost/dockpost/tree/main/examples/today",
+      "author": "Dockpost",
+      "category": "view",
+      "color": "#b86a10",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\"/></svg>",
+      "highlights": [
+        "Reads your calendars and tasks, changes nothing"
+      ],
       "versions": [
         {
           "version": "0.1.0",
