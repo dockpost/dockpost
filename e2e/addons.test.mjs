@@ -33,6 +33,8 @@ test("a signed package shows its key, installs, and shows its icon in the rail",
 });
 
 test("the same package again installs without asking", async () => {
+  // The first installation's notice says the same; with it still up, this would not wait for its own.
+  await driver.wait(async () => !(await driver.findElement(By.css("body")).getText()).includes("Notes 1.0.0 installed"), 10_000);
   await pick("signed");
   await byText(driver, "Notes 1.0.0 installed", 60_000);
   assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
