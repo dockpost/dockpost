@@ -461,6 +461,12 @@
       "highlights": [
         "Reads your calendars and tasks, changes nothing"
       ],
+      "screenshots": [
+        {
+          "light": "media/org.dockpost.today/view.png",
+          "dark": "media/org.dockpost.today/view-dark.png"
+        }
+      ],
       "versions": [
         {
           "version": "0.1.0",

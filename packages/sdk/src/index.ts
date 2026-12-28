@@ -158,6 +158,16 @@ export interface DraftFile {
   size: number;
 }
 
+/**
+ * How a message offers to leave the mailing list it came from: `one-click` does it at once,
+ * `web` opens a page, `mail` takes a message. Since `mail.store` 1.5.
+ */
+export interface UnsubscribeWay {
+  how: "one-click" | "web" | "mail";
+  /** Whom it tells: a host such as `lists.example.com`, or an address. */
+  target: string;
+}
+
 /** A message waiting to be sent. A `failed` one was refused and waits for the user. */
 export interface QueuedMessage {
   id: number;
@@ -166,6 +176,10 @@ export interface QueuedMessage {
   attempts: number;
   error: ErrorInfo | null;
   failed: boolean;
+  /** When it goes out, if it is held back until then (RFC 3339). Since `mail.store` 1.5. */
+  sendAt: string | null;
+  /** The server's copy of its draft, which stays until it is sent. Since `mail.store` 1.5. */
+  remoteId: string | null;
 }
 
 export interface Calendar {
@@ -378,24 +392,43 @@ export interface Dockpost {
     discardDraft(params: { account: string; draft: string }): Promise<void>;
     /**
      * Adds files to a saved draft and resolves to all its files: `"dialog"` lets the user
-     * choose them, another draft hands over its own, such as when the sender changes, and an
-     * email (since 1.4) has its attachments copied, such as to forward them. Fails
-     * with `files-unsupported` if the account cannot send files, and with `files-too-large`.
+     * choose them, another draft hands over its own, such as when the sender changes, an
+     * email (since 1.4) has its attachments copied, such as to forward them, and `File`s (since
+     * 1.5) are those the user dropped on the view. Fails with `files-unsupported` if the account cannot send files, and with `files-too-large`.
      * Since `mail.store` 1.3. Needs `mail:write`.
      */
-    attach(params: { account: string; draft: string; from: "dialog" | { account: string; draft: string } | EmailRef }): Promise<DraftFile[]>;
+    attach(params: { account: string; draft: string; from: "dialog" | { account: string; draft: string } | EmailRef | File[] }): Promise<DraftFile[]>;
     /** Removes a file from a draft and resolves to the ones left. Since `mail.store` 1.3. Needs `mail:write`. */
     detach(params: { account: string; draft: string; file: number }): Promise<DraftFile[]>;
     /**
      * Sends a draft; `queued` means it waits in the outbox, such as while offline, and goes
-     * out exactly once when the server is back. Needs `mail:send`.
+     * out exactly once when the server is back. With `sendAt` (RFC 3339, since `mail.store`
+     * 1.5) it waits there until then, such as to be undone or to be sent later; Dockpost has to
+     * run at that time, or the message goes out at its next start. `id` is its entry in the
+     * outbox while it waits. Needs `mail:send`.
      */
-    send(params: { account: string; draft: string }): Promise<{ queued: boolean }>;
+    send(params: { account: string; draft: string; sendAt?: string }): Promise<{ queued: boolean; id: number | null }>;
     outbox(account: string): Promise<QueuedMessage[]>;
-    /** Tries a refused message again. Needs `mail:send`. */
+    /** Sends a waiting message now: a refused one, or since 1.5 one held back. Needs `mail:send`. */
     retrySend(params: { account: string; id: number }): Promise<void>;
-    /** Turns a refused message back into a draft. Needs `mail:write`. */
-    editSend(params: { account: string; id: number }): Promise<void>;
+    /**
+     * Turns a waiting message back into a draft and resolves to that draft (since 1.5): a
+     * refused one, or since 1.5 one held back. Fails if it was sent meanwhile. Needs `mail:write`.
+     */
+    editSend(params: { account: string; id: number }): Promise<{ id: string }>;
+    /**
+     * Whether and how the user can leave the mailing list the message came from; null if it
+     * offers no way or its provider cannot tell. Asks only the user's own server. Since
+     * `mail.store` 1.5. Needs `mail:read`.
+     */
+    canUnsubscribe(ref: EmailRef): Promise<UnsubscribeWay | null>;
+    /**
+     * Leaves the mailing list. It tells the sender that the address is read, so ask first.
+     * `one-click` is done when this resolves, `web` opens the page in the browser, and for
+     * `mail` it resolves to the message for the user to send. Since `mail.store` 1.5. Needs
+     * `mail:send`.
+     */
+    unsubscribe(ref: EmailRef): Promise<OutgoingMessage | null>;
   };
   /** Calendars of every account that uses them; events within about a year around today. */
   calendar: {
@@ -462,9 +495,41 @@ export function quietContextMenu(win: Window = window): void {
   });
 }
 
+/**
+ * Files dropped where nothing takes them do nothing: the webview would open them in place of
+ * the view. A `dragover` handler that calls `preventDefault()` takes them.
+ */
+export function refuseStrayFiles(win: Window = window): void {
+  for (const name of ["dragover", "drop"] as const) {
+    win.addEventListener(name, (event) => {
+      if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "none";
+    });
+  }
+}
+
+/** What the core takes in one message; a larger file is not even read. */
+const MAX_FILES_MB = 50;
+
+/** The file's content as base64, the only way for it through JSON. */
+function base64(file: File): Promise<string> {
+  if (file.size > MAX_FILES_MB * 1_000_000) {
+    const message = `a message holds at most ${MAX_FILES_MB} MB of files`;
+    return Promise.reject(new DockpostError({ code: "files-too-large", message, values: { limit: String(MAX_FILES_MB) } }));
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
 /** Announces this view to the shell, waits for it to connect, then returns the client. */
 export function connect(win: Window = window): Promise<Dockpost> {
   quietContextMenu(win);
+  refuseStrayFiles(win);
   return new Promise((resolve) => {
     const onMessage = (event: MessageEvent) => {
       const port = event.ports[0];
@@ -565,12 +630,21 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       drafts: (account) => call("mail.drafts", { account }),
       saveDraft: (params) => call("mail.saveDraft", params),
       discardDraft: (params) => call("mail.discardDraft", params),
-      attach: (params) => call("mail.attach", params),
+      attach: async ({ from, ...draft }) => {
+        if (!Array.isArray(from)) return call("mail.attach", { ...draft, from });
+        let files: DraftFile[] = [];
+        for (const file of from) {
+          files = await call("mail.attach", { ...draft, from: { name: file.name, content: await base64(file) } });
+        }
+        return files;
+      },
       detach: (params) => call("mail.detach", params),
       send: (params) => call("mail.send", params),
       outbox: (account) => call("mail.outbox", { account }),
       retrySend: (params) => call("mail.retrySend", params),
       editSend: (params) => call("mail.editSend", params),
+      canUnsubscribe: (ref) => call("mail.canUnsubscribe", ref),
+      unsubscribe: async (ref) => (await call<{ message?: OutgoingMessage }>("mail.unsubscribe", ref)).message ?? null,
     },
     calendar: {
       calendars: () => call("calendar.calendars"),

@@ -144,6 +144,8 @@ pub fn open(app: &AppHandle, view: String, title: &str, data: Value) -> Result<(
         .title(if title.is_empty() { "Dockpost" } else { &title })
         .inner_size(860.0, 720.0)
         .min_inner_size(480.0, 360.0)
+        // Views take dropped files themselves; see tauri.conf.json's `dragDropEnabled`.
+        .disable_drag_drop_handler()
         .build();
     if let Err(e) = built {
         windows.forget(&label);

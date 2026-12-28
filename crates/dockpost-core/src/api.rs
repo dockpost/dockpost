@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
+use base64::Engine as _;
 use dockpost_addon::{Manifest, Permission};
 use dockpost_cache::{DraftFile, Holder};
 use dockpost_model::{AccountId, Address, Email, Mailbox};
@@ -140,6 +141,17 @@ impl<T: Transport> Core<T> {
                     })
                 }))
             }
+            "mail.canUnsubscribe" => {
+                let params: EmailParams = parse(method, params)?;
+                self.can_unsubscribe(&AccountId(params.account), &params.email)
+                    .await
+            }
+            // The app opens a page it names; see `addon_call` there.
+            "mail.unsubscribe" => {
+                let params: EmailParams = parse(method, params)?;
+                self.unsubscribe(&AccountId(params.account), &params.email)
+                    .await
+            }
             "mail.remove" => {
                 let params: EmailParams = parse(method, params)?;
                 self.queue_removal(&AccountId(params.account), &params.email)
@@ -216,6 +228,22 @@ impl<T: Transport> Core<T> {
                         )
                         .await?;
                     }
+                    Source::File(file) => {
+                        let content = base64::engine::general_purpose::STANDARD
+                            .decode(&file.content)
+                            .map_err(|e| Error::InvalidParams(format!("{method}: {e}")))?;
+                        let held = size(&self.may_attach(&id, &params.draft)?);
+                        fits(held + content.len() as u64)?;
+                        let name = file_name(Some(&file.name));
+                        let media_type = mime_guess::from_path(&name).first_or_octet_stream();
+                        self.cache().add_file(
+                            &id,
+                            &params.draft,
+                            &name,
+                            media_type.as_ref(),
+                            &content,
+                        )?;
+                    }
                 }
                 Ok(file_views(self.draft_files(&id, &params.draft)?))
             }
@@ -239,11 +267,16 @@ impl<T: Transport> Core<T> {
                 Ok(Value::Null)
             }
             "mail.send" => {
-                let params: DraftRef = parse(method, params)?;
-                let queued = self
-                    .send_draft(&AccountId(params.account), &params.draft)
+                let params: SendParams = parse(method, params)?;
+                let send_at = params
+                    .send_at
+                    .map(|at| at.parse())
+                    .transpose()
+                    .map_err(|e| Error::InvalidParams(format!("{method}: sendAt: {e}")))?;
+                let entry = self
+                    .send_draft(&AccountId(params.account), &params.draft, send_at)
                     .await?;
-                Ok(serde_json::json!({ "queued": queued }))
+                Ok(serde_json::json!({ "queued": entry.is_some(), "id": entry }))
             }
             "mail.outbox" => {
                 let params: AccountParams = parse(method, params)?;
@@ -252,9 +285,10 @@ impl<T: Transport> Core<T> {
             "mail.retrySend" | "mail.editSend" => {
                 let params: OutboxRef = parse(method, params)?;
                 let edit = method == "mail.editSend";
-                self.resolve(&AccountId(params.account), params.id, edit)
+                let draft = self
+                    .resolve(&AccountId(params.account), params.id, edit)
                     .await?;
-                Ok(Value::Null)
+                Ok(draft.map_or(Value::Null, |id| serde_json::json!({ "id": id })))
             }
             "storage.get" => {
                 let params: KeyParams = parse(method, params)?;
@@ -327,7 +361,7 @@ impl<T: Transport> Core<T> {
     }
 
     /// An instance of the provider that serves the account.
-    async fn start(&self, id: &AccountId) -> Result<Instance<T>, Error> {
+    pub(crate) async fn start(&self, id: &AccountId) -> Result<Instance<T>, Error> {
         let account = self.account(id)?;
         let provider = self.provider(&account.provider)?;
         provider.start(self.http.clone(), &account).await
@@ -506,6 +540,7 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.message"
         | "mail.content"
         | "mail.recipients"
+        | "mail.canUnsubscribe"
         | "mail.attachments"
         | "mail.saveAttachment"
         | "mail.drafts"
@@ -519,7 +554,8 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.attach"
         | "mail.detach"
         | "mail.editSend" => Some(Permission::MailWrite),
-        "mail.send" | "mail.retrySend" => Some(Permission::MailSend),
+        // Unsubscribing tells the sender that the address is read, much like an answer.
+        "mail.send" | "mail.retrySend" | "mail.unsubscribe" => Some(Permission::MailSend),
         "calendar.calendars" | "calendar.events" => Some(Permission::CalendarRead),
         "calendar.create" | "calendar.update" | "calendar.remove" => {
             Some(Permission::CalendarWrite)
@@ -611,6 +647,15 @@ enum Source {
     Word(Word),
     Draft(DraftRef),
     Email(EmailParams),
+    File(DroppedFile),
+}
+
+/// A file the user dropped on the view, `content` in base64.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DroppedFile {
+    name: String,
+    content: String,
 }
 
 #[derive(Deserialize)]
@@ -632,6 +677,16 @@ struct DetachParams {
 struct DraftRef {
     account: String,
     draft: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct SendParams {
+    account: String,
+    draft: String,
+    /// RFC 3339; the message waits in the outbox until then.
+    #[serde(default)]
+    send_at: Option<String>,
 }
 
 #[derive(Deserialize)]

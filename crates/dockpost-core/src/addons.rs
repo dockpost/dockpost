@@ -27,10 +27,11 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.4.0;
-                export dockpost:provider/mail-attachments@1.4.0;
-                export dockpost:provider/mail-files@1.4.0;
-                export dockpost:provider/mail-recipients@1.4.0;
+                include dockpost:provider/mail-html-provider@1.5.0;
+                export dockpost:provider/mail-attachments@1.5.0;
+                export dockpost:provider/mail-files@1.5.0;
+                export dockpost:provider/mail-recipients@1.5.0;
+                export dockpost:provider/mail-headers@1.5.0;
             }
         ",
         path: "../../wit",
@@ -88,6 +89,7 @@ pub(crate) use account_bindings::exports::dockpost::provider::account;
 use bindings::dockpost::provider::{database, http};
 use bindings::exports::dockpost::provider::mail_attachments as files;
 use bindings::exports::dockpost::provider::mail_files as sending;
+use bindings::exports::dockpost::provider::mail_headers as headers;
 use bindings::exports::dockpost::provider::mail_html as html;
 use bindings::exports::dockpost::provider::mail_recipients as recipients;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
@@ -224,6 +226,7 @@ struct MailPre<T: Transport> {
     files: Option<files::GuestIndices>,
     sending: Option<sending::GuestIndices>,
     recipients: Option<recipients::GuestIndices>,
+    headers: Option<headers::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -325,6 +328,8 @@ impl<T: Transport> Provider<T> {
                         sending: sending::GuestIndices::new(&pre).ok(),
                         // Since provider 1.4.
                         recipients: recipients::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.5.
+                        headers: headers::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -434,6 +439,12 @@ impl<T: Transport> Provider<T> {
             .map(|recipients| recipients.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let headers = pre
+            .headers
+            .as_ref()
+            .map(|headers| headers.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
@@ -441,6 +452,7 @@ impl<T: Transport> Provider<T> {
             files,
             sending,
             recipients,
+            headers,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -455,6 +467,7 @@ impl<T: Transport> Provider<T> {
         if let Some(mail) = &mut self.mail {
             mail.sending = None;
             mail.recipients = None;
+            mail.headers = None;
         }
     }
 
@@ -756,6 +769,8 @@ pub(crate) struct Instance<T: Transport> {
     sending: Option<sending::Guest>,
     /// Only for providers that name all recipients.
     recipients: Option<recipients::Guest>,
+    /// Only for providers that hand out headers.
+    headers: Option<headers::Guest>,
     account: store::Account,
     limits: Limits,
 }
@@ -917,6 +932,21 @@ impl<T: Transport> Instance<T> {
         };
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let call = recipients.call_recipients(&mut self.store, &self.account, email);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// The email's raw headers of these names; none if the provider cannot tell.
+    pub(crate) async fn headers(
+        &mut self,
+        email: &str,
+        names: &[&str],
+    ) -> Result<Vec<(String, String)>, Error> {
+        let Some(headers) = &self.headers else {
+            return Ok(Vec::new());
+        };
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+        let call = headers.call_headers(&mut self.store, &self.account, email, &names);
         Ok(within(self.limits, call).await??)
     }
 

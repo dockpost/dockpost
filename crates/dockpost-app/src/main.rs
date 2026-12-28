@@ -294,6 +294,10 @@ async fn addon_call(
         }
         return Ok(serde_json::Value::Null);
     }
+    if let ("mail.unsubscribe", Some(page)) = (method.as_str(), result["open"].as_str()) {
+        open_link(app, page.to_owned())?;
+        return Ok(serde_json::json!({}));
+    }
     if method == "mail.saveAttachment" {
         // The view learns the file's name, not where it is; the file manager shows it.
         let path = std::path::PathBuf::from(result["path"].as_str().unwrap_or_default());
@@ -615,6 +619,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     for account in &accounts {
         watch_account(app.handle(), account);
     }
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let mut since = i64::MIN;
+        loop {
+            for id in handle.state::<AppCore>().next_due(&mut since).await {
+                // A fresh watcher syncs at once: that sends the message, and tries again if it fails.
+                watch(&handle, id);
+            }
+        }
+    });
     Ok(())
 }
 
@@ -673,8 +687,23 @@ fn main() {
             updates::update_check,
             updates::update_install
         ])
-        .run(tauri::generate_context!())
-        .expect("Dockpost failed to start");
+        .build(tauri::generate_context!())
+        .expect("Dockpost failed to start")
+        .run(|app, event| {
+            // Quitting right after sending still sends. `code` is set once that is done.
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = event
+                && app.state::<AppCore>().has_undoable()
+            {
+                api.prevent_exit();
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    app.state::<AppCore>().send_undoable().await;
+                    app.exit(0);
+                });
+            }
+        });
 }
 
 #[cfg(test)]

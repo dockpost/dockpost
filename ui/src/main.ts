@@ -1,4 +1,4 @@
-import { quietContextMenu } from "@dockpost/sdk";
+import { quietContextMenu, refuseStrayFiles } from "@dockpost/sdk";
 import { invoke } from "@tauri-apps/api/core";
 import { mount } from "svelte";
 
@@ -12,6 +12,7 @@ import ViewWindow from "./ViewWindow.svelte";
 
 applyTheme(loadTheme(localStorage));
 quietContextMenu();
+refuseStrayFiles();
 
 // Another window changed the theme or language; this one follows.
 window.addEventListener("storage", (event) => {

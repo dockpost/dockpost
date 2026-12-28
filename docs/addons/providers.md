@@ -32,25 +32,28 @@ matches the contracts the provider serves:
 | `mail-attachments-provider` | `account`, `mail-store`, `mail-attachments` | `mail.store` |
 | `mail-files-provider` | `account`, `mail-store`, `mail-files` | `mail.store` |
 | `mail-recipients-provider` | `account`, `mail-store`, `mail-recipients` | `mail.store` |
+| `mail-headers-provider` | `account`, `mail-store`, `mail-headers` | `mail.store` |
 
 Every world imports `http` and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
 
 A mail provider that can send HTML also exports `mail-html` (since 1.1); one that serves
 attachments exports `mail-attachments` (since 1.2), one that sends files exports
-`mail-files` (since 1.3), and one that names everyone a message went to, Cc included,
-exports `mail-recipients` (since 1.4). To add them to a world that serves more, write the world inline:
+`mail-files` (since 1.3), one that names everyone a message went to, Cc included,
+exports `mail-recipients` (since 1.4), and one that hands out an email's headers exports
+`mail-headers` (since 1.5), which Dockpost needs to unsubscribe from mailing lists. To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.4.0;
-            export dockpost:provider/mail-html@1.4.0;
-            export dockpost:provider/mail-attachments@1.4.0;
-            export dockpost:provider/mail-files@1.4.0;
-            export dockpost:provider/mail-recipients@1.4.0;
+            include dockpost:provider/groupware-provider@1.5.0;
+            export dockpost:provider/mail-html@1.5.0;
+            export dockpost:provider/mail-attachments@1.5.0;
+            export dockpost:provider/mail-files@1.5.0;
+            export dockpost:provider/mail-recipients@1.5.0;
+            export dockpost:provider/mail-headers@1.5.0;
         }
     ",
     path: "wit",
@@ -261,6 +264,9 @@ goes into `state`. The URL follows the rules of `http`. After a failure the core
 without an answer, so a message left unsent by an earlier attempt must be removed, not sent:
 files may be missing from it. Without `mail-files`, users cannot attach files at all
 ([ADR 13](../decisions/0013-the-core-sends-files-in-steps-providers-name.md)).
+
+`mail-headers.headers` returns the headers asked for as the message has them: raw values,
+still folded, and one entry per occurrence. The core reads them.
 
 ### Errors
 
