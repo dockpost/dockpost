@@ -396,6 +396,18 @@
           "changes": [
             "Unsubscribe from newsletters."
           ]
+        },
+        {
+          "version": "0.7.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.7.0/dockpost.jmap-0.7.0.zip",
+          "sha256": "b2a7fef7763da23029d654829eb2d9c72153b2cafb7c4e8f2677f14f8b2f80b2",
+          "requires": [],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Sends messages under the name you set for the account."
+          ]
         }
       ]
     },
