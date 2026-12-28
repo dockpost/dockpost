@@ -30,6 +30,9 @@ It also turns off the webview's own context menu (Back, Reload, …) in the view
 except on text fields and selected text. To offer a menu of your own, handle
 `contextmenu` and draw it.
 
+Files dropped on the view do nothing (since 1.7), where the webview would open them. To take
+them, call `preventDefault()` in handlers for `dragover` and `drop`.
+
 ### language
 
 `dockpost.language: string`. The language to show, one of the manifest's `languages`.
@@ -142,8 +145,9 @@ Adds files to a saved draft and resolves to all its files, each `{ id, name, typ
 `from: "dialog"` lets the user choose them; nothing changes if they cancel.
 `from: { account, draft }` takes over another draft's files, for when the user switches
 the sender: do it before discarding that draft. `from: { account, email }` (since 1.4) copies
-an email's attachments, for forwarding it. The view never learns a file's path or
-content. Fails with `files-unsupported` if the account's provider cannot send files, and
+an email's attachments, for forwarding it. `from: File[]` (since 1.5) attaches what the
+user dropped on the view, from a `drop` event's `dataTransfer.files`. With the other sources
+the view never learns a file's path or content. Fails with `files-unsupported` if the account's provider cannot send files, and
 with `files-too-large` above 50 MB a message. Files are uploaded when the message is sent:
 a draft's copy on the server has none, so tell the user that they stay on this device.
 
@@ -154,23 +158,47 @@ Removes the file with that `id` from a draft and resolves to the ones left.
 
 ### mail.send()
 
-`({ account, draft }): Promise<{ queued }>` · `mail:send`. Sends a saved draft. `queued`
-means it waits in the outbox, for example while offline; it goes out exactly once when
-the server is back.
+`({ account, draft, sendAt? }): Promise<{ queued, id }>` · `mail:send`. Sends a saved
+draft. `queued` means it waits in the outbox as the entry `id`, for example while offline;
+it goes out exactly once when the server is back.
+
+With `sendAt` (RFC 3339, since `mail.store` 1.5) the message waits in the outbox until
+then. A few seconds give the user time for an undo: quitting Dockpost sends what is due
+within 15 seconds. Anything later goes out at its time if Dockpost is running, otherwise at
+the next start, so tell the user that. `mail.synced` follows when it went out.
 
 ### mail.outbox()
 
 `(account: string): Promise<QueuedMessage[]>` · `mail:read`. Messages waiting to be
-sent. A `failed` one was refused and waits for the user.
+sent. A `failed` one was refused and waits for the user. `sendAt` (since `mail.store` 1.5)
+says when one held back goes out, and `remoteId` names the server's copy of its draft, which
+stays among the emails until then.
 
 ### mail.retrySend()
 
-`({ account, id }): Promise<void>` · `mail:send`. Tries a refused message again.
+`({ account, id }): Promise<void>` · `mail:send`. Tries a refused message again, or since
+`mail.store` 1.5 sends one held back now.
 
 ### mail.editSend()
 
-`({ account, id }): Promise<void>` · `mail:write`. Turns a refused message back into a
-draft.
+`({ account, id }): Promise<{ id }>` · `mail:write`. Turns a refused message back into a
+draft, or since `mail.store` 1.5 one held back, and resolves to the draft. Fails with
+`invalid-params` if the message was sent meanwhile.
+
+### mail.canUnsubscribe()
+
+`(ref: EmailRef): Promise<UnsubscribeWay | null>` · `mail:read`. Since `mail.store` 1.5.
+Whether the message offers to leave the mailing list it came from, `{ how, target }`. `how`
+is `one-click` (RFC 8058), `web` for a page or `mail` for a message; `target` is the host or
+address it tells. It asks the user's own server only, never the sender. Null if the message
+offers no way or its provider cannot tell.
+
+### mail.unsubscribe()
+
+`(ref: EmailRef): Promise<OutgoingMessage | null>` · `mail:send`. Since `mail.store` 1.5.
+Leaves the mailing list. It tells the sender that the address is read, so ask first.
+`one-click` is done when it resolves, `web` opens the page in the browser, and `mail`
+resolves to the message for the user to check and send.
 
 ## calendar
 

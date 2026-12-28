@@ -18,6 +18,7 @@ mod search;
 mod secrets;
 mod sync;
 mod tasks;
+mod unsubscribe;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -128,6 +129,8 @@ pub struct Core<T: Transport> {
     pages: Mutex<VecDeque<(String, render::Rendered)>>,
     /// One outbox replay at a time, so nothing is sent or changed twice.
     flushing: tokio::sync::Mutex<()>,
+    /// Wakes [`Core::next_due`] when a message is held back.
+    held: tokio::sync::Notify,
 }
 
 impl<T: Transport> Core<T> {
@@ -141,6 +144,7 @@ impl<T: Transport> Core<T> {
             downloads: None,
             pages: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
+            held: tokio::sync::Notify::default(),
         }
     }
 

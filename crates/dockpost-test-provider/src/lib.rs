@@ -15,7 +15,8 @@
 //! `elsewhere` names a URL on another origin instead.
 //!
 //! Every email went to `to@example.com` with a copy to `cc@example.com`; `gone` is no longer
-//! there. Removing the email `kept` is refused.
+//! there. `list`, `page` and `address` come from a mailing list that is left with one click,
+//! on a page and by mail. Removing the email `kept` is refused.
 //!
 //! A message with files uploads each to `<server>/upload`, as `<name>|<bytes>|<base64>`,
 //! then is sent. A file called `elsewhere` goes to another origin, `beyond` names bytes
@@ -25,11 +26,12 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.4.0;
-            export dockpost:provider/mail-html@1.4.0;
-            export dockpost:provider/mail-attachments@1.4.0;
-            export dockpost:provider/mail-files@1.4.0;
-            export dockpost:provider/mail-recipients@1.4.0;
+            include dockpost:provider/mail-and-calendar-provider@1.5.0;
+            export dockpost:provider/mail-html@1.5.0;
+            export dockpost:provider/mail-attachments@1.5.0;
+            export dockpost:provider/mail-files@1.5.0;
+            export dockpost:provider/mail-recipients@1.5.0;
+            export dockpost:provider/mail-headers@1.5.0;
         }
     ",
     path: "../../wit",
@@ -218,6 +220,30 @@ impl exports::dockpost::provider::mail_recipients::Guest for Test {
                 reply_to: vec![address("answers@example.com")],
             },
         ))
+    }
+}
+
+impl exports::dockpost::provider::mail_headers::Guest for Test {
+    fn headers(
+        _: Account,
+        email: String,
+        names: Vec<String>,
+    ) -> Result<Vec<(String, String)>, Error> {
+        let list = match email.as_str() {
+            "list" => " <https://lists.example.com/u?id=1>",
+            "page" => " <http://lists.example.com/u?id=1>",
+            "address" => " <mailto:leave@example.com?subject=leave>",
+            _ => return Ok(Vec::new()),
+        };
+        let all = [
+            ("list-unsubscribe", list),
+            ("List-Unsubscribe-Post", " List-Unsubscribe=One-Click"),
+        ];
+        Ok(all
+            .into_iter()
+            .filter(|(name, _)| names.iter().any(|n| n.eq_ignore_ascii_case(name)))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect())
     }
 }
 

@@ -503,9 +503,12 @@ impl Cache {
         Ok(())
     }
 
-    pub fn retry(&self, id: i64) -> Result<(), Error> {
-        self.conn
-            .execute("UPDATE outbox SET failed = 0 WHERE id = ?1", [id])?;
+    /// Lets an entry go out with the next flush, as `payload` now has it.
+    pub fn retry(&self, id: i64, payload: &str) -> Result<(), Error> {
+        self.conn.execute(
+            "UPDATE outbox SET failed = 0, payload = ?2 WHERE id = ?1",
+            params![id, payload],
+        )?;
         Ok(())
     }
 

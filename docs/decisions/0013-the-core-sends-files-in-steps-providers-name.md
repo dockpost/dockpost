@@ -120,7 +120,8 @@ Switching the sender to such an account is refused while the draft has files.
   checked with a real one.
 - The file dialog needs a new dependency, `tauri-plugin-dialog` (MIT or Apache-2.0).
 - Drag and drop follows separately: the app's window receives the drop, so the shell hands
-  the files to the core, and the view learns the same as after the dialog.
+  the files to the core, and the view learns the same as after the dialog. (Built differently:
+  see [ADR 15](0015-the-core-holds-messages-back-itself.md).)
 
 ## Alternatives
 

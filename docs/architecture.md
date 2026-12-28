@@ -602,6 +602,9 @@ answer already includes it. Errors come in two kinds:
   restored, so the server wins. A refused message is never dropped: it waits
   as failed until the user retries it or turns it back into a draft.
 
+A message can also be held back until a time, for an undo or to be sent later. It
+stays in the outbox until then, whatever the provider ([ADR 15](decisions/0015-the-core-holds-messages-back-itself.md)).
+
 Sending is idempotent: the core gives each message a `Message-ID` when it
 enters the outbox. Before sending, the provider looks for that ID on the
 server. If an earlier attempt got further than its answer did, the message

@@ -4,9 +4,10 @@
 //! sends idempotently by `Message-ID`.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use dockpost_cache::{Draft, DraftFile, Holder, Queued};
-use dockpost_model::AccountId;
+use dockpost_model::{AccountId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::addons::{EmailUpdate, File, Instance, Outgoing, store};
@@ -20,6 +21,11 @@ const REMOVE: &str = "remove";
 const DELETE: &str = "delete";
 /// The most files one message holds, in MB (ADR 13).
 const MAX_FILES_MB: u64 = 50;
+/// A message held back no longer than this waits for an undo, not for a time the user chose.
+const UNDO_MS: i64 = 15_000;
+const MAX_NAP: Duration = Duration::from_secs(30);
+/// How long quitting waits for a message that was just sent.
+const LAST_SEND: Duration = Duration::from_secs(20);
 
 /// A message as views write it, and as drafts and the outbox keep it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +80,15 @@ struct Sending {
     message: Message,
     /// The server copy of the draft it was written as.
     draft: Option<String>,
+    /// When it may go out, in milliseconds since the Unix epoch; at once without one.
+    #[serde(default)]
+    send_at: Option<i64>,
+}
+
+impl Sending {
+    fn is_due(&self, now: i64) -> bool {
+        self.send_at.is_none_or(|at| at <= now)
+    }
 }
 
 /// One entry of the outbox, as views see it.
@@ -86,6 +101,10 @@ pub struct QueuedMessage {
     pub attempts: u32,
     pub error: Option<ErrorInfo>,
     pub failed: bool,
+    /// When it goes out, if it is held back until then.
+    pub send_at: Option<String>,
+    /// The server's copy of the draft it was written as, which goes when it is sent.
+    pub remote_id: Option<String>,
 }
 
 impl Error {
@@ -288,9 +307,17 @@ impl<T: Transport> Core<T> {
         self.flush_now(id).await
     }
 
-    /// Moves a draft into the outbox and tries to send it. Returns whether it is still
-    /// waiting there, such as while offline.
-    pub(crate) async fn send_draft(&self, id: &AccountId, draft: &str) -> Result<bool, Error> {
+    /// Moves a draft into the outbox and tries to send it, or holds it back until `send_at`.
+    /// Returns its entry if it is still waiting there, such as while offline.
+    pub(crate) async fn send_draft(
+        &self,
+        id: &AccountId,
+        draft: &str,
+        send_at: Option<Timestamp>,
+    ) -> Result<Option<i64>, Error> {
+        let send_at = send_at
+            .map(|at| at.as_millisecond())
+            .filter(|at| *at > now_ms());
         let account = self.account(id)?;
         let entry = {
             let cache = self.cache();
@@ -311,14 +338,79 @@ impl<T: Transport> Core<T> {
                 message_id: format!("{}@{domain}", oauth::random_token()?),
                 message,
                 draft: stored.remote_id,
+                send_at,
             };
             let entry = cache.enqueue(id, SEND, &to_json(&sending))?;
             cache.move_files(Holder::Draft(id, draft), Holder::Outbox(entry))?;
             cache.remove_draft(id, draft)?;
             entry
         };
+        if send_at.is_some() {
+            self.held.notify_one();
+            return Ok(Some(entry));
+        }
         self.flush_now(id).await?;
-        Ok(self.cache().outbox(id)?.iter().any(|q| q.id == entry))
+        let waits = self.cache().outbox(id)?.iter().any(|q| q.id == entry);
+        Ok(waits.then_some(entry))
+    }
+
+    /// Waits until a message held back becomes due, and returns the accounts whose turn it
+    /// is, for their sync to send it. `since` is where the last call stopped.
+    pub async fn next_due(&self, since: &mut i64) -> Vec<AccountId> {
+        loop {
+            let now = now_ms();
+            let held = self.held_until().unwrap_or_default();
+            let due: Vec<_> = held
+                .iter()
+                .filter(|(_, at)| (*since + 1..=now).contains(at))
+                .map(|(id, _)| id.clone())
+                .collect();
+            *since = now.max(*since);
+            if !due.is_empty() {
+                return due;
+            }
+            // At most half a minute at a time: the timer stands still while the computer sleeps.
+            let wait = match held.iter().map(|(_, at)| at - now).filter(|w| *w > 0).min() {
+                Some(ms) => Duration::from_millis(ms.unsigned_abs()).min(MAX_NAP),
+                None => Duration::MAX,
+            };
+            let _ = tokio::time::timeout(wait, self.held.notified()).await;
+        }
+    }
+
+    /// The accounts with a message held back, and until when each waits.
+    fn held_until(&self) -> Result<Vec<(AccountId, i64)>, Error> {
+        let mut held = Vec::new();
+        for account in self.accounts()? {
+            for entry in self.cache().outbox(&account.id)? {
+                if entry.kind == SEND && !entry.failed {
+                    let at = from_json::<Sending>(&entry.payload).send_at;
+                    held.extend(at.map(|at| (account.id.clone(), at)));
+                }
+            }
+        }
+        Ok(held)
+    }
+
+    /// Whether a message waits only for the seconds in which it can be undone.
+    pub fn has_undoable(&self) -> bool {
+        let now = now_ms();
+        self.held_until()
+            .is_ok_and(|held| held.iter().any(|(_, at)| (now..now + UNDO_MS).contains(at)))
+    }
+
+    /// Sends what waits only for the seconds in which it can be undone, before the app quits.
+    /// What does not get out in time goes at the next start.
+    pub async fn send_undoable(&self) {
+        let now = now_ms();
+        let send = async {
+            for (id, at) in self.held_until().unwrap_or_default() {
+                if (now..now + UNDO_MS).contains(&at) {
+                    let _ = self.flush_until(&id, now + UNDO_MS).await;
+                }
+            }
+        };
+        let _ = tokio::time::timeout(LAST_SEND, send).await;
     }
 
     /// The messages waiting to be sent, failed ones included.
@@ -339,19 +431,26 @@ impl<T: Transport> Core<T> {
                         serde_json::from_str(&e).unwrap_or(ErrorInfo::new("unknown", e, &[]))
                     }),
                     failed: q.failed,
+                    send_at: sending
+                        .send_at
+                        .and_then(|at| Timestamp::from_millisecond(at).ok())
+                        .map(|at| at.to_string()),
+                    remote_id: sending.draft,
                 }
             })
             .collect())
     }
 
-    /// Tries a refused message again, or turns it back into a draft to edit.
+    /// Sends a waiting message now, or turns it back into a draft to edit and returns that.
     pub(crate) async fn resolve(
         &self,
         id: &AccountId,
         entry: i64,
         edit: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<String>, Error> {
         {
+            // A message on its way out is either sent or here, never both.
+            let _not_while_sending = self.flushing.lock().await;
             let cache = self.cache();
             let queued = cache
                 .outbox(id)?
@@ -360,10 +459,11 @@ impl<T: Transport> Core<T> {
                 .ok_or_else(|| {
                     Error::InvalidParams(format!("there is no outgoing message {entry}"))
                 })?;
+            let mut sending: Sending = from_json(&queued.payload);
             if !edit {
-                cache.retry(entry)?;
+                sending.send_at = None;
+                cache.retry(entry, &to_json(&sending))?;
             } else {
-                let sending: Sending = from_json(&queued.payload);
                 let draft = Draft {
                     id: oauth::random_token()?,
                     account: id.clone(),
@@ -375,9 +475,11 @@ impl<T: Transport> Core<T> {
                 cache.put_draft(&draft)?;
                 cache.move_files(Holder::Outbox(entry), Holder::Draft(id, &draft.id))?;
                 cache.dequeue(entry)?;
+                // The next flush saves it to the server; the user goes on writing at once.
+                return Ok(Some(draft.id));
             }
         }
-        self.flush_now(id).await
+        self.flush_now(id).await.map(|()| None)
     }
 
     /// Flushes now; being offline is no error, as everything stays queued. Returns the
@@ -393,6 +495,11 @@ impl<T: Transport> Core<T> {
     /// Saves changed drafts, then replays the outbox in order. Stops at the first
     /// temporary failure and returns it; refusals are dealt with and returned in a list.
     pub(crate) async fn flush(&self, id: &AccountId) -> Result<Vec<Error>, Error> {
+        self.flush_until(id, now_ms()).await
+    }
+
+    /// A flush that sends the messages held back until `now` at the latest.
+    async fn flush_until(&self, id: &AccountId, now: i64) -> Result<Vec<Error>, Error> {
         let _one_at_a_time = self.flushing.lock().await;
         let (drafts, queued) = {
             let cache = self.cache();
@@ -401,6 +508,7 @@ impl<T: Transport> Core<T> {
                 .outbox(id)?
                 .into_iter()
                 .filter(|q| !q.failed)
+                .filter(|q| q.kind != SEND || from_json::<Sending>(&q.payload).is_due(now))
                 .collect();
             (drafts, queued)
         };

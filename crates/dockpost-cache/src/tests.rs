@@ -493,7 +493,7 @@ fn replays_the_outbox_in_order_and_parks_refused_entries() {
     cache.attempt_failed(second, "refused", true).unwrap();
     cache.dequeue(first).unwrap();
     let parked = cache.outbox(&account_id()).unwrap();
-    cache.retry(second).unwrap();
+    cache.retry(second, "3").unwrap();
 
     assert_eq!(parked.len(), 1);
     assert!(parked[0].failed);
@@ -501,7 +501,8 @@ fn replays_the_outbox_in_order_and_parks_refused_entries() {
         (parked[0].attempts, parked[0].error.as_deref()),
         (1, Some("refused"))
     );
-    assert!(!cache.outbox(&account_id()).unwrap()[0].failed);
+    let retried = &cache.outbox(&account_id()).unwrap()[0];
+    assert_eq!((retried.failed, retried.payload.as_str()), (false, "3"));
 }
 
 const KEY: [u8; 32] = [7; 32];

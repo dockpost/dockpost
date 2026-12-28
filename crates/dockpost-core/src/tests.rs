@@ -3203,7 +3203,180 @@ async fn views_learn_the_recipients_and_the_content_of_an_email() {
 }
 
 #[tokio::test]
-async fn an_older_provider_names_no_recipients() {
+async fn a_message_held_back_waits_for_its_time_and_can_be_taken_back() {
+    let (core, id, draft, dir) = account_with_draft("later", FakeServer::default()).await;
+    let writer = addon(r#"["mail:read", "mail:write", "mail:send"]"#);
+    let call = |method: &'static str, mut params: serde_json::Value| {
+        params["account"] = serde_json::json!(id.0);
+        core.addon_call(&writer, method, params)
+    };
+    std::fs::write(dir.join("a.txt"), "a").unwrap();
+    core.attach_files(&id, &draft, &[dir.join("a.txt")])
+        .await
+        .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    let in_ms = |ms: i64| {
+        let at = Timestamp::now().as_millisecond() + ms;
+        Timestamp::from_millisecond(at).unwrap().to_string()
+    };
+
+    let tomorrow = in_ms(86_400_000);
+    let send = serde_json::json!({ "draft": draft, "sendAt": tomorrow });
+    let sent = call("mail.send", send).await.unwrap();
+    core.flush(&id).await.unwrap();
+    let waiting = call("mail.outbox", serde_json::json!({})).await.unwrap();
+    let undoable_tomorrow = core.has_undoable();
+    let edit = serde_json::json!({ "id": sent["id"] });
+    let back = call("mail.editSend", edit.clone()).await.unwrap();
+    let again = call("mail.editSend", edit).await;
+    let drafts = call("mail.drafts", serde_json::json!({})).await.unwrap();
+
+    assert_eq!(sent["queued"], true);
+    assert_eq!(waiting[0]["id"], sent["id"]);
+    assert_eq!(waiting[0]["sendAt"], tomorrow);
+    assert!(!undoable_tomorrow);
+    assert_eq!(drafts[0]["id"], back["id"]);
+    assert_eq!(drafts[0]["message"]["text"], "Hello Joe");
+    assert_eq!(drafts[0]["files"][0]["name"], "a.txt");
+    assert!(matches!(again, Err(Error::InvalidParams(_))), "{again:?}");
+
+    // A moment later: due then, and not before.
+    let mut since = i64::MIN;
+    let send = serde_json::json!({ "draft": back["id"], "sendAt": in_ms(300) });
+    call("mail.send", send).await.unwrap();
+    core.flush(&id).await.unwrap();
+    assert_eq!(core.outbox(&id).unwrap().len(), 1, "not yet");
+    assert!(core.has_undoable());
+    assert_eq!(core.next_due(&mut since).await, std::slice::from_ref(&id));
+    let next = tokio::time::timeout(
+        std::time::Duration::from_millis(50),
+        core.next_due(&mut since),
+    );
+    assert!(next.await.is_err(), "told once");
+}
+
+#[tokio::test]
+async fn a_message_held_back_goes_out_at_once_when_asked_or_when_the_app_quits() {
+    let (core, id, draft, dir) = account_with_draft("now", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let writer = addon(r#"["mail:write", "mail:send"]"#);
+    let at = |ms: i64| {
+        let at = Timestamp::now().as_millisecond() + ms;
+        Timestamp::from_millisecond(at).unwrap().to_string()
+    };
+    let send = async |draft: &str, at: String| {
+        let params = serde_json::json!({ "account": id.0, "draft": draft, "sendAt": at });
+        core.addon_call(&writer, "mail.send", params).await.unwrap()["id"].clone()
+    };
+
+    let entry = send(&draft, at(86_400_000)).await;
+    core.send_undoable().await;
+    assert_eq!(
+        core.outbox(&id).unwrap().len(),
+        1,
+        "quitting leaves it for tomorrow"
+    );
+    let now = serde_json::json!({ "account": id.0, "id": entry });
+    core.addon_call(&writer, "mail.retrySend", now)
+        .await
+        .unwrap();
+    assert!(core.outbox(&id).unwrap().is_empty());
+
+    let params = serde_json::json!({ "account": id.0, "message": draft_message() });
+    let next = core
+        .addon_call(&writer, "mail.saveDraft", params)
+        .await
+        .unwrap();
+    send(next["id"].as_str().unwrap(), at(8_000)).await;
+    core.send_undoable().await;
+    assert!(core.outbox(&id).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_dropped_file_is_attached_under_a_safe_name() {
+    let (core, id, draft, dir) = account_with_draft("dropped", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let writer = addon(r#"["mail:write"]"#);
+    let attach = |content: &str| {
+        let from = serde_json::json!({ "name": "../a.pdf", "content": content });
+        let params = serde_json::json!({ "account": id.0, "draft": draft, "from": from });
+        core.addon_call(&writer, "mail.attach", params)
+    };
+
+    let files = attach("SGVsbG8=").await.unwrap();
+    let broken = attach("not base64!").await;
+
+    assert_eq!(files[0]["name"], "a.pdf");
+    assert_eq!(files[0]["type"], "application/pdf");
+    assert_eq!(files[0]["size"], 5);
+    assert!(matches!(broken, Err(Error::InvalidParams(_))));
+}
+
+#[tokio::test]
+async fn a_list_is_left_only_when_asked_and_the_way_it_offers() {
+    let one_click = "POST https://lists.example.com/u?id=1";
+    let server = FakeServer::default().route(one_click, 200, None, "").route(
+        one_click,
+        302,
+        Some("/confirm"),
+        "",
+    );
+    let (core, id, _, dir) = account_with_draft("lists", server).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let addon = addon(r#"["mail:read", "mail:send"]"#);
+    let call = |method: &'static str, email: &str| {
+        let params = serde_json::json!({ "account": id.0, "email": email });
+        core.addon_call(&addon, method, params)
+    };
+    let asked = || {
+        let requests = core.http.requests();
+        requests
+            .into_iter()
+            .filter(|(r, _)| r == one_click)
+            .collect::<Vec<_>>()
+    };
+
+    let ways = [
+        (
+            "list",
+            serde_json::json!({ "how": "one-click", "target": "lists.example.com" }),
+        ),
+        (
+            "page",
+            serde_json::json!({ "how": "web", "target": "lists.example.com" }),
+        ),
+        (
+            "address",
+            serde_json::json!({ "how": "mail", "target": "leave@example.com" }),
+        ),
+        ("m1", serde_json::Value::Null),
+    ];
+    for (email, way) in ways {
+        assert_eq!(call("mail.canUnsubscribe", email).await.unwrap(), way);
+    }
+    let before = asked().len();
+    let done = call("mail.unsubscribe", "list").await.unwrap();
+    let refused = call("mail.unsubscribe", "list").await;
+    let page = call("mail.unsubscribe", "page").await.unwrap();
+    let message = call("mail.unsubscribe", "address").await.unwrap();
+
+    assert_eq!(before, 0);
+    assert_eq!(done, serde_json::json!({}));
+    // The account's credentials stay here.
+    assert!(
+        asked()
+            .iter()
+            .all(|(_, authorization)| authorization.is_none())
+    );
+    let bodies = core.http.bodies.lock().unwrap().clone();
+    assert!(bodies.contains(&"List-Unsubscribe=One-Click".to_owned()));
+    assert!(matches!(refused, Err(Error::HttpStatus(302))));
+    assert_eq!(page["open"], "http://lists.example.com/u?id=1");
+    assert_eq!(message["message"]["subject"], "leave");
+}
+
+#[tokio::test]
+async fn an_older_provider_names_no_recipients_and_no_way_to_unsubscribe() {
     let mut core = core(FakeServer::default());
     core.install(older_provider());
     let account = Account {
@@ -3235,8 +3408,16 @@ async fn an_older_provider_names_no_recipients() {
         )
         .await
         .unwrap();
+    let way = core
+        .addon_call(
+            &addon(r#"["mail:read"]"#),
+            "mail.canUnsubscribe",
+            serde_json::json!({ "account": "old", "email": "list" }),
+        )
+        .await
+        .unwrap();
 
-    assert!(recipients.is_null());
+    assert!(recipients.is_null() && way.is_null());
 }
 
 #[tokio::test]

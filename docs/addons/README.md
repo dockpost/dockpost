@@ -92,9 +92,9 @@ installing, and again when an update asks for more.
 
 | Permission | Allows |
 |---|---|
-| `mail:read` | `mail.accounts`, `mailboxes`, `emails`, `message`, `drafts`, `outbox` |
-| `mail:write` | `mail.update`, `allowRemoteContent`, `saveDraft`, `discardDraft`, `editSend` |
-| `mail:send` | `mail.send`, `retrySend` |
+| `mail:read` | `mail.accounts`, `mailboxes`, `emails`, `message`, `content`, `recipients`, `attachments`, `saveAttachment`, `canUnsubscribe`, `drafts`, `outbox`, `sync` |
+| `mail:write` | `mail.update`, `remove`, `allowRemoteContent`, `saveDraft`, `discardDraft`, `attach`, `detach`, `editSend` |
+| `mail:send` | `mail.send`, `retrySend`, `unsubscribe` |
 | `calendar:read` | `calendar.calendars`, `events` |
 | `calendar:write` | `calendar.create`, `update`, `remove` |
 | `tasks:read` | `tasks.lists`, `tasks` |
