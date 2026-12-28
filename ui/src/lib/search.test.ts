@@ -6,7 +6,7 @@ import { hits, type SearchResults } from "./search";
 const email = { id: "m1", subject: "", from: [{ name: null, email: "alex@example.com" }], receivedAt: "2026-12-01T10:00:00Z" } as unknown as Email;
 const event = { account: "a", id: "e1", title: "Holiday", allDay: true, start: "2026-12-24", location: "Home" } as CalendarEvent;
 const task = { account: "a", id: "t1", title: "Milk", due: null } as Task;
-const results: SearchResults = { emails: [{ account: "a", email }], events: [event], tasks: [task] };
+const results: SearchResults = { moreEmails: false, emails: [{ account: "a", email }], events: [event], tasks: [task] };
 const views = [
   { id: "dockpost.mail-classic", slot: "mail.view" },
   { id: "dockpost.calendar", slot: "calendar.view" },

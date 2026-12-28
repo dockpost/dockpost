@@ -13,6 +13,9 @@ fn main() {
         "discover_account",
         "add_account",
         "add_account_oauth",
+        "cancel_sign_in",
+        "account_identity",
+        "set_account_identity",
         "set_contract",
         "remove_account",
         "list_mailboxes",
@@ -37,6 +40,7 @@ fn main() {
         "set_badge",
         "window_view",
         "search",
+        "drop_events",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build failed");

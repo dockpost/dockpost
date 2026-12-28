@@ -11,8 +11,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use dockpost_cache::Cache;
 use dockpost_core::{
-    AccountProvider, Core, ErrorInfo, OAuthProvider, ReqwestTransport, SearchResults, Secret,
-    Service, Synced, render,
+    AccountProvider, Core, ErrorInfo, Identity, OAuthProvider, ReqwestTransport, SearchResults,
+    Secret, Service, Synced, render,
 };
 use dockpost_model::{Account, AccountId, Mailbox};
 use serde::Serialize;
@@ -190,6 +190,15 @@ async fn add_account(
     Ok(account.into())
 }
 
+/// Wakes a browser sign-in the user gave up.
+#[derive(Default)]
+struct GiveUp(tokio::sync::Notify);
+
+#[tauri::command]
+fn cancel_sign_in(give_up: State<'_, GiveUp>) {
+    give_up.0.notify_waiters();
+}
+
 /// Opens the sign-in page in the system browser; the web view never sees it.
 #[tauri::command]
 async fn add_account_oauth(
@@ -211,11 +220,38 @@ async fn add_account_oauth(
             .open_url(url.as_str(), None::<&str>)
             .map_err(|e| format!("cannot open the browser: {e}"))
     };
-    let account = core
-        .add_account_with_oauth(&provider, &server, &oauth, open)
-        .await?;
+    let give_up = app.state::<GiveUp>();
+    let account = tokio::select! {
+        account = core.add_account_with_oauth(&provider, &server, &oauth, open) => account?,
+        () = give_up.0.notified() => {
+            return Err(ErrorInfo::new("cancelled", "the sign-in was cancelled".to_owned(), &[]));
+        }
+    };
     watch_account(&app, &account);
     Ok(account.into())
+}
+
+/// The name and signature on an account's messages.
+#[derive(Serialize, serde::Deserialize)]
+struct IdentityView {
+    name: String,
+    signature: String,
+}
+
+#[tauri::command]
+fn account_identity(core: State<'_, AppCore>, id: String) -> Result<IdentityView, ErrorInfo> {
+    let Identity { name, signature } = core.identity(&AccountId(id))?;
+    Ok(IdentityView { name, signature })
+}
+
+#[tauri::command]
+fn set_account_identity(
+    core: State<'_, AppCore>,
+    id: String,
+    identity: IdentityView,
+) -> Result<(), ErrorInfo> {
+    let IdentityView { name, signature } = identity;
+    Ok(core.set_identity(&AccountId(id), &Identity { name, signature })?)
 }
 
 /// Switches one of an account's contracts on or off; syncing follows mail and calendars.
@@ -276,10 +312,14 @@ async fn addon_call(
             &[("addon", &addon)],
         )
     })?;
-    if method == "mail.attach" && params["from"] == "dialog" {
+    if method == "mail.attach" && (params["from"] == "dialog" || params["from"] == "drop") {
         // The first call checks that the view may attach to this draft, the second lists its files.
         core.addon_call(&manifest, &method, params.clone()).await?;
-        let paths = pick_files(window).await;
+        let paths = if params["from"] == "drop" {
+            app.state::<windows::Drops>().take(window.label())
+        } else {
+            pick_files(window).await
+        };
         let text = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
         core.attach_files(&AccountId(text("account")), &text("draft"), &paths)
             .await?;
@@ -503,8 +543,14 @@ fn open_link(app: AppHandle, url: String) -> Result<(), ErrorInfo> {
 
 /// The emails, events and tasks the top bar's search finds in the cache.
 #[tauri::command]
-fn search(core: State<'_, AppCore>, query: String) -> Result<SearchResults, ErrorInfo> {
-    Ok(core.search(&query)?)
+fn search(core: State<'_, AppCore>, query: String, more: bool) -> Result<SearchResults, ErrorInfo> {
+    Ok(core.search(&query, more)?)
+}
+
+/// Tells the window when files were dropped on it. Only Linux needs it, see windows.rs.
+#[tauri::command]
+fn drop_events(window: tauri::Window, drops: State<'_, windows::Drops>, channel: Channel<usize>) {
+    drops.listeners.listen(window.label(), channel);
 }
 
 #[tauri::command]
@@ -616,6 +662,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(updates::Pending::default());
     app.manage(windows::ViewWindows::default());
     app.manage(windows::Returns::default());
+    app.manage(windows::Drops::default());
+    app.manage(GiveUp::default());
     for account in &accounts {
         watch_account(app.handle(), account);
     }
@@ -647,12 +695,17 @@ fn main() {
         })
         .setup(setup)
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let drops = window.app_handle().state::<windows::Drops>();
+                drops.dropped(window.label(), paths);
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 app.state::<Watchers>().channels.forget(window.label());
                 app.state::<messages::Links>().forget(window.label());
                 app.state::<windows::ViewWindows>().forget(window.label());
                 app.state::<windows::Returns>().forget(window.label());
+                app.state::<windows::Drops>().forget(window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -662,6 +715,10 @@ fn main() {
             discover_account,
             add_account,
             add_account_oauth,
+            cancel_sign_in,
+            account_identity,
+            set_account_identity,
+            drop_events,
             set_contract,
             remove_account,
             list_mailboxes,

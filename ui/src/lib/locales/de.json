@@ -189,5 +189,11 @@
   "store.access": "Zugriff",
   "store.noChanges": "Der Autor hat keine Neuerungen angegeben.",
   "store.screenshot": "{name} in Dockpost",
-  "store.setup": "Zurück zur Einrichtung"
+  "store.setup": "Zurück zur Einrichtung",
+  "search.more": "Mehr Nachrichten zeigen",
+  "search.narrow": "Es gibt noch mehr. Ergänze ein Wort, um sie einzugrenzen.",
+  "accounts.identity": "Name und Signatur",
+  "accounts.senderName": "Dein Name",
+  "accounts.signature": "Signatur",
+  "accounts.identityHelp": "Diesen Namen sehen andere an deinen Nachrichten. Outlook.com nimmt immer den Namen deines Microsoft-Kontos."
 }

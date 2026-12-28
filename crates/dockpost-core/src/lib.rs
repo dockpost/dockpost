@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use dockpost_cache::Cache;
+pub use dockpost_cache::Identity;
 use dockpost_model::{Account, AccountId, Contract, Mailbox};
 use url::{Host, Url};
 
@@ -403,6 +404,22 @@ impl<T: Transport> Core<T> {
         } else {
             Err(Error::InvalidParams(format!("{contract} for {}", id.0)))
         }
+    }
+
+    /// The name and signature the user set for an account.
+    pub fn identity(&self, id: &AccountId) -> Result<Identity, Error> {
+        Ok(self.cache().identity(id)?)
+    }
+
+    pub fn set_identity(&self, id: &AccountId, identity: &Identity) -> Result<(), Error> {
+        let account = self.account(id)?;
+        // A line break in the name would end the header it is written to.
+        let clean = |c: char| if c.is_control() { ' ' } else { c };
+        let identity = Identity {
+            name: identity.name.trim().chars().map(clean).collect(),
+            signature: identity.signature.trim_end().to_owned(),
+        };
+        Ok(self.cache().set_identity(&account.id, &identity)?)
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>, Error> {

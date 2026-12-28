@@ -1189,6 +1189,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "tokio",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
  "zip",

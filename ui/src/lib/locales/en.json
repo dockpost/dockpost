@@ -189,5 +189,11 @@
   "store.access": "Access",
   "store.noChanges": "The author left no notes on what changed.",
   "store.screenshot": "{name} in Dockpost",
-  "store.setup": "Back to the setup"
+  "store.setup": "Back to the setup",
+  "search.more": "Show more messages",
+  "search.narrow": "There are even more. Add a word to narrow them down.",
+  "accounts.identity": "Name and signature",
+  "accounts.senderName": "Your name",
+  "accounts.signature": "Signature",
+  "accounts.identityHelp": "Others see this name on your messages. Outlook.com always uses the name of your Microsoft account."
 }

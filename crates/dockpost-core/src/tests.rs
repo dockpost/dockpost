@@ -3701,6 +3701,11 @@ async fn files_move_between_drafts_but_not_to_an_account_that_cannot_send_them()
         serde_json::json!({ "account": "older", "draft": "o1", "from": from }),
     )
     .await;
+    let dropped = call(
+        "mail.attach",
+        serde_json::json!({ "account": id.0, "draft": draft, "from": "drop" }),
+    )
+    .await;
     let dialog = call(
         "mail.attach",
         serde_json::json!({ "account": "older", "draft": "o1", "from": "dialog" }),
@@ -3731,6 +3736,11 @@ async fn files_move_between_drafts_but_not_to_an_account_that_cannot_send_them()
 
     assert!(matches!(refused, Err(Error::FilesUnsupported)));
     assert!(matches!(dialog, Err(Error::FilesUnsupported)));
+    assert_eq!(
+        dropped.unwrap().as_array().unwrap().len(),
+        still,
+        "the app attaches them, and then the answer lists what the draft holds"
+    );
     assert_eq!((still, left), (1, 0));
     assert_eq!(moved[0]["name"], "a.txt");
     assert_eq!(detached, serde_json::json!([]));
@@ -3791,4 +3801,40 @@ async fn outlook_attachments_are_listed_and_saved_but_attached_messages_are_not(
     assert_eq!(saved["path"], dir.join("minutes.pdf").to_str().unwrap());
     assert_eq!(std::fs::read(dir.join("minutes.pdf")).unwrap(), b"%PDF");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn messages_carry_the_name_the_user_set() {
+    let (core, id, _, dir) = account_with_draft("identity", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let mut account = core.account(&id).unwrap();
+    account.name = "jane@example.com".to_owned();
+    assert!(core.named_sender(&account).unwrap().is_none(), "none set");
+
+    let identity = Identity {
+        name: " Jane\r\nBcc: x ".to_owned(),
+        signature: "Jane\n\n".to_owned(),
+    };
+    core.set_identity(&id, &identity).unwrap();
+
+    let from = core.named_sender(&account).unwrap().unwrap();
+    assert_eq!(from.name.as_deref(), Some("Jane  Bcc: x"), "one line");
+    assert_eq!(from.email, "jane@example.com");
+    account.name = "jane".to_owned();
+    assert!(core.named_sender(&account).unwrap().is_none(), "no address");
+    account.contracts = vec![dockpost_model::Contract {
+        name: "mail.store".to_owned(),
+        enabled: true,
+    }];
+    core.cache().upsert_account(&account).unwrap();
+    let accounts = core
+        .addon_call(
+            &addon(r#"["mail:read"]"#),
+            "mail.accounts",
+            serde_json::Value::Null,
+        )
+        .await
+        .unwrap();
+    assert_eq!(accounts[0]["senderName"], "Jane  Bcc: x");
+    assert_eq!(accounts[0]["signature"], "Jane");
 }

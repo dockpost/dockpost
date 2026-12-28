@@ -1,11 +1,14 @@
 <script lang="ts">
   import {
     type AccountView,
+    type Identity,
     type MailboxView,
     type Service,
+    accountIdentity,
     accountProviders,
     addAccount,
     addAccountOAuth,
+    cancelSignIn,
     discoverAccount,
     errorMessage,
     hostOf,
@@ -13,6 +16,7 @@
     listMailboxes,
     onSyncEvents,
     removeAccount,
+    setAccountIdentity,
     setContract,
   } from "./core";
   import { lightDismiss } from "./dismiss";
@@ -22,6 +26,8 @@
   let accounts: AccountView[] = $state([]);
   let mailboxes: Record<string, MailboxView[] | string> = $state({});
   let confirming: string | null = $state(null);
+  /** Names and signatures, of the accounts whose fields were opened. */
+  let identities: Record<string, Identity> = $state({});
 
   let address = $state("");
   /** The server found for the address; null until then. */
@@ -35,6 +41,8 @@
   let username = $state("");
   let password = $state("");
   let busy = $state(false);
+  /** Counts the attempts to find or sign in to a server; what one given up brings is ignored. */
+  let attempt = 0;
   let error: string | null = $state(null);
   /** The add-account steps are showing instead of the list. */
   let adding = $state(false);
@@ -44,7 +52,9 @@
   let addDialog: HTMLDialogElement | undefined = $state();
 
   $effect(() => {
-    if (adding && addDialog && !addDialog.open) addDialog.showModal();
+    if (!adding || !addDialog || addDialog.open) return;
+    addDialog.showModal();
+    addDialog.querySelector<HTMLInputElement>("form input")?.focus();
   });
 
   /** The add dialog closed, by finishing, Escape or its close button: back to the overview. */
@@ -87,24 +97,36 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    const mine = ++attempt;
     busy = true;
     error = null;
     try {
-      if (service) await signIn(service);
-      else await find();
+      if (service) await signIn(service, mine);
+      else await find(mine);
     } catch (e) {
-      error = errorMessage(e);
+      if (mine === attempt) error = errorMessage(e);
     } finally {
-      password = "";
-      busy = false;
+      if (mine === attempt) {
+        password = "";
+        busy = false;
+      }
     }
   }
 
+  /** Stops waiting for a server or the browser, so the form can be used again. */
+  function giveUp() {
+    if (!busy) return;
+    attempt++;
+    busy = false;
+    void cancelSignIn();
+  }
+
   /** Looks for the address's server; a server typed by hand is tried even if it hides. */
-  async function find() {
+  async function find(mine: number) {
     const typed = notFound && server.trim();
     const [found] = await discoverAccount(typed ? server : address);
     const [provider] = typed && !found ? await accountProviders() : [];
+    if (mine !== attempt) return;
     const chosen = found ?? (provider ? { ...provider, provider: provider.id, server } : null);
     notFound = !chosen;
     if (!chosen) return;
@@ -113,13 +135,13 @@
     if (address.includes("@")) username = address.trim();
   }
 
-  async function signIn(service: Service) {
+  async function signIn(service: Service, mine: number) {
     const account =
       method === "browser"
         ? await addAccountOAuth(service, issuer, clientId, address)
         : await addAccount(service, username, password);
     accounts = [...accounts.filter((a) => a.id !== account.id), account];
-    addDialog?.close();
+    if (mine === attempt) addDialog?.close();
     void showMailboxes(account.id);
   }
 
@@ -140,10 +162,27 @@
   }
 
   function startOver() {
+    giveUp();
     service = null;
     notFound = false;
     error = null;
     server = username = password = issuer = clientId = "";
+  }
+
+  async function showIdentity(id: string) {
+    try {
+      identities[id] ??= await accountIdentity(id);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function saveIdentity(id: string) {
+    try {
+      await setAccountIdentity(id, identities[id]!);
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 
   async function remove(id: string) {
@@ -201,6 +240,23 @@
                 </label>
               {/each}
             </span>
+            {#if account.contracts.some((c) => c.name === "mail.store" && c.enabled)}
+              {@const identity = identities[account.id]}
+              <details class="identity" ontoggle={(event) => event.currentTarget.open && showIdentity(account.id)}>
+                <summary>{t("accounts.identity")}</summary>
+                {#if identity}
+                  <label>
+                    {t("accounts.senderName")}
+                    <input bind:value={identity.name} oninput={() => saveIdentity(account.id)} placeholder="Jane Doe" autocomplete="name" />
+                  </label>
+                  <label>
+                    {t("accounts.signature")}
+                    <textarea bind:value={identity.signature} oninput={() => saveIdentity(account.id)} rows="4"></textarea>
+                  </label>
+                  <p class="muted small">{t("accounts.identityHelp")}</p>
+                {/if}
+              </details>
+            {/if}
           </div>
           {#if confirming === account.id}
             <span class="confirm">
@@ -257,7 +313,7 @@
         <div class="methods" role="radiogroup" aria-label={t("accounts.method")}>
           {#each service.signIn as flow (flow)}
             <label class="method">
-              <input type="radio" bind:group={method} value={flow} />
+              <input type="radio" bind:group={method} value={flow} onchange={giveUp} />
               {t(flow === "browser" ? "accounts.browser" : "accounts.appPassword")}
             </label>
           {/each}
@@ -290,7 +346,7 @@
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="buttons">
-        <button type="button" class="ghost" onclick={back} disabled={busy}>{t("accounts.back")}</button>
+        <button type="button" class="ghost" onclick={back}>{t("accounts.back")}</button>
         <button class="primary" disabled={busy}>
           {#if busy}{t(method === "browser" ? "accounts.waiting" : "accounts.signingIn")}{:else}{t("accounts.submit")}{/if}
         </button>
@@ -341,6 +397,7 @@
     border-bottom: 1px solid var(--line);
   }
   .who {
+    flex: 1;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -394,7 +451,18 @@
     font-size: 13px;
     color: var(--muted);
   }
-  input {
+  .identity {
+    margin-top: 6px;
+  }
+  .identity .small {
+    margin-top: 8px;
+  }
+  textarea {
+    resize: vertical;
+    font: inherit;
+  }
+  input,
+  textarea {
     padding: 8px 10px;
     border: 1px solid var(--line);
     border-radius: 8px;

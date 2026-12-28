@@ -31,7 +31,10 @@ except on text fields and selected text. To offer a menu of your own, handle
 `contextmenu` and draw it.
 
 Files dropped on the view do nothing (since 1.7), where the webview would open them. To take
-them, call `preventDefault()` in handlers for `dragover` and `drop`.
+them, call `preventDefault()` in a `dragover` handler when
+[`bringsFiles(event)`](#bringsfiles) says so, and handle both ways they arrive: on Windows and
+macOS a `drop` event has them in `dataTransfer.files`, on Linux a
+[`filesDropped`](#filesdropped) event says that the core has them.
 
 ### language
 
@@ -49,12 +52,21 @@ Mail of every account that offers it. Each call needs the permission shown.
 
 ### mail.accounts()
 
-`(): Promise<Account[]>` · `mail:read`. The accounts with mail: `id`, `name`, `server`.
+`(): Promise<Account[]>` · `mail:read`. The accounts with mail: `id`, `name`,
+`server` and `firstSync`, and since `mail.store` 1.6 `senderName` and `signature`, which the
+user sets in Dockpost and which are empty until then. Dockpost puts the name on messages
+itself; the signature is plain text for the view to put below a message.
 
 ### mail.mailboxes()
 
 `(account: string): Promise<Mailbox[]>` · `mail:read`. An account's folders with their
 `role` (`inbox`, `archive`, `drafts`, `sent`, `junk`, `trash` or null), counts and order.
+
+### mail.people()
+
+`(query: string): Promise<Address[]>` · `mail:read`. Since `mail.store` 1.6. People from the
+mail on this device whose name or address contains every word of `query`, such as to complete
+an address while the user types it: at most eight, those the user wrote to most often first.
 
 ### mail.emails()
 
@@ -146,7 +158,8 @@ Adds files to a saved draft and resolves to all its files, each `{ id, name, typ
 `from: { account, draft }` takes over another draft's files, for when the user switches
 the sender: do it before discarding that draft. `from: { account, email }` (since 1.4) copies
 an email's attachments, for forwarding it. `from: File[]` (since 1.5) attaches what the
-user dropped on the view, from a `drop` event's `dataTransfer.files`. With the other sources
+user dropped on the view, from a `drop` event's `dataTransfer.files`; `from: "drop"` (since
+1.6) attaches those a [`filesDropped`](#filesdropped) event announced. With the other sources
 the view never learns a file's path or content. Fails with `files-unsupported` if the account's provider cannot send files, and
 with `files-too-large` above 50 MB a message. Files are uploaded when the message is sent:
 a draft's copy on the server has none, so tell the user that they stay on this device.
@@ -366,7 +379,18 @@ calls return. Show the item, such as by opening its folder and the message.
 [`shell.closeWindow()`](#shellclosewindow), which handed back `data`. Only the view in
 the main window gets it, and the shell shows that view.
 
+### filesDropped
+
+`{ count }`. Since 1.8. The user dropped that many files on this view, and Dockpost has them:
+[`mail.attach()`](#mailattach) with `from: "drop"` adds them to a draft, once. Only on Linux, where
+file managers may hand the webview nothing it can read; elsewhere the view gets a `drop` event.
+
 ## Helpers
+
+### bringsFiles()
+
+`bringsFiles(event: DragEvent): boolean`. Since 1.8. Whether a drag brings files from outside
+the view. On Linux a link from a browser can look the same, and dropping it does nothing.
 
 ### translate()
 

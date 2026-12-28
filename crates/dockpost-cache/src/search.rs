@@ -84,6 +84,43 @@ impl Cache {
         emails.into_iter().map(|e| self.complete(e)).collect()
     }
 
+    /// People in the emails of `accounts` whose name or address contains every word, as name
+    /// and address: those written to most often first, then the most recent.
+    pub fn people(
+        &self,
+        words: &[&str],
+        accounts: &[AccountId],
+        limit: u64,
+    ) -> Result<Vec<(Option<String>, String)>, Error> {
+        if words.is_empty() || accounts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (clause, values) = matching(
+            words,
+            &["fold(address) LIKE {w}", "fold(name) LIKE {w}"],
+            accounts,
+        );
+        // SQLite takes `name` from the row that holds the one maximum: the latest with a name.
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT name, address, MAX(CASE WHEN name IS NULL THEN 0 ELSE at END)
+             FROM (SELECT a.account, a.name, a.address, e.received_at_ms AS at,
+                          a.field = 'to' AND (a.account, a.email) IN (
+                              SELECT o.account, o.email FROM email_address o
+                              JOIN account ON account.id = o.account
+                              WHERE o.field = 'from' AND lower(o.address) = lower(account.name)
+                          ) AS written
+                   FROM email_address a
+                   JOIN email e ON e.account = a.account AND e.remote_id = a.email)
+             WHERE {clause}
+             GROUP BY lower(address)
+             ORDER BY SUM(written) DESC, 3 DESC LIMIT {limit}"
+        ))?;
+        let rows = stmt.query_map(params_from_iter(&values), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Events of `accounts` whose title, location or description contain every word: one
     /// occurrence per series, the one nearest to `now`; upcoming ones first.
     pub fn search_events(

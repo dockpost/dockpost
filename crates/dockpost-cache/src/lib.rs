@@ -72,7 +72,15 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0007_calendar.sql"),
     include_str!("../migrations/0008_tasks.sql"),
     include_str!("../migrations/0009_draft_files.sql"),
+    include_str!("../migrations/0010_account_identity.sql"),
 ];
+
+/// How the user signs messages from an account; empty where nothing is set.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    pub signature: String,
+}
 
 /// A message being written. `message` is the core's JSON; the cache does not read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -247,6 +255,29 @@ impl Cache {
             params![account.0, contract, enabled],
         )?;
         Ok(changed == 1)
+    }
+
+    pub fn identity(&self, account: &AccountId) -> Result<Identity, Error> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT name, signature FROM account_identity WHERE account = ?1")?;
+        let mut rows = stmt.query_map([&account.0], |row| {
+            Ok(Identity {
+                name: row.get(0)?,
+                signature: row.get(1)?,
+            })
+        })?;
+        Ok(rows.next().transpose()?.unwrap_or_default())
+    }
+
+    pub fn set_identity(&self, account: &AccountId, identity: &Identity) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO account_identity (account, name, signature) VALUES (?1, ?2, ?3)
+             ON CONFLICT (account) DO UPDATE SET
+                name = excluded.name, signature = excluded.signature",
+            params![account.0, identity.name, identity.signature],
+        )?;
+        Ok(())
     }
 
     /// Removes the account and everything cached for it.

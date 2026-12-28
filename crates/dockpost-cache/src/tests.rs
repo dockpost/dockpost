@@ -800,3 +800,34 @@ fn finds_one_occurrence_per_series_and_open_tasks_first() {
         .collect();
     assert_eq!(tasks, ["milk run", "buy milk"]);
 }
+
+#[test]
+fn suggests_people_the_user_writes_to_before_others() {
+    let mut cache = cache_with_account();
+    let person = |name: Option<&str>, email: &str| Address {
+        name: name.map(str::to_owned),
+        email: email.to_owned(),
+    };
+    let mut newsletter = email("m1", "2026-12-03T10:00:00Z", &["inbox"]);
+    newsletter.from = vec![person(Some("Joanna News"), "news@example.org")];
+    let mut sent = email("m2", "2026-12-01T10:00:00Z", &["sent"]);
+    sent.from = vec![person(None, "Jane@example.com")];
+    sent.to = vec![person(None, "jo@example.net")];
+    let mut answer = email("m3", "2026-11-01T10:00:00Z", &["inbox"]);
+    answer.from = vec![person(Some("Jo Müller"), "JO@example.net")];
+    cache.upsert_emails(&[newsletter, sent, answer]).unwrap();
+    let people = |words: &[&str]| cache.people(words, &[account_id()], 8).unwrap();
+
+    let jo = people(&["jo"]);
+
+    assert_eq!(jo.len(), 2, "an address once, whatever its case");
+    assert_eq!(
+        jo[0].0.as_deref(),
+        Some("Jo Müller"),
+        "with the name it has"
+    );
+    assert_eq!(jo[0].1.to_lowercase(), "jo@example.net");
+    assert_eq!(jo[1].1, "news@example.org");
+    assert_eq!(people(&["MÜLLER"]).len(), 1);
+    assert!(people(&[]).is_empty());
+}

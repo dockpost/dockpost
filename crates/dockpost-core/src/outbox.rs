@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use dockpost_cache::{Draft, DraftFile, Holder, Queued};
-use dockpost_model::{AccountId, Timestamp};
+use dockpost_model::{Account, AccountId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::addons::{EmailUpdate, File, Instance, Outgoing, store};
@@ -525,11 +525,12 @@ impl<T: Transport> Core<T> {
         for draft in drafts {
             let message: Message = from_json(&draft.message);
             let html = message.html.clone();
-            let outgoing = outgoing(
+            let mut outgoing = outgoing(
                 &draft_message_id(&draft, &account.name),
                 message,
                 draft.remote_id.clone(),
             );
+            outgoing.from = self.named_sender(&account)?;
             match provider.save_draft(&outgoing, html.as_deref()).await {
                 Ok(remote) => {
                     self.cache()
@@ -561,7 +562,7 @@ impl<T: Transport> Core<T> {
                         })
                 }
                 SEND => {
-                    self.submit(&mut provider, entry.id, from_json(&entry.payload))
+                    self.submit(&account, &mut provider, entry.id, from_json(&entry.payload))
                         .await
                 }
                 DELETE => {
@@ -608,14 +609,27 @@ impl<T: Transport> Core<T> {
         Ok(refusals)
     }
 
+    /// The sender with the name the user chose; `None` leaves both to the provider.
+    pub(crate) fn named_sender(&self, account: &Account) -> Result<Option<store::Address>, Error> {
+        let name = self.cache().identity(&account.id)?.name;
+        // An account that signs in without an address leaves the provider to pick its identity.
+        let named = !name.is_empty() && account.name.contains('@');
+        Ok(named.then(|| store::Address {
+            name: Some(name),
+            email: account.name.clone(),
+        }))
+    }
+
     async fn submit(
         &self,
+        account: &Account,
         provider: &mut Instance<T>,
         entry: i64,
         sending: Sending,
     ) -> Result<(), Error> {
         let html = sending.message.html.clone();
-        let message = outgoing(&sending.message_id, sending.message, sending.draft);
+        let mut message = outgoing(&sending.message_id, sending.message, sending.draft);
+        message.from = self.named_sender(account)?;
         let held = self.cache().files(Holder::Outbox(entry))?;
         if held.is_empty() {
             return provider.submit(&message, html.as_deref()).await;
