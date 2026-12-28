@@ -177,6 +177,29 @@
             "Unsubscribe from newsletters.",
             "Drop files on a message to attach them."
           ]
+        },
+        {
+          "version": "0.7.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.7.0/dockpost.mail-classic-0.7.0.zip",
+          "sha256": "db1e0f8c5fb9fc8f8d5b9615c32797000846567b27c39ad8cc83b1215f48aaff",
+          "requires": [
+            "mail.store ^1.6"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Suggests addresses while you type.",
+            "Adds your signature to messages.",
+            "Select several messages and move or delete them at once.",
+            "Undo and redo while writing.",
+            "Shows the sender's address beside the name.",
+            "A message planned for later keeps its time when you edit it."
+          ]
         }
       ]
     },
@@ -395,6 +418,18 @@
           "verified": false,
           "changes": [
             "Unsubscribe from newsletters."
+          ]
+        },
+        {
+          "version": "0.7.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.7.0/dockpost.jmap-0.7.0.zip",
+          "sha256": "b2a7fef7763da23029d654829eb2d9c72153b2cafb7c4e8f2677f14f8b2f80b2",
+          "requires": [],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Sends messages under the name you set for the account."
           ]
         }
       ]

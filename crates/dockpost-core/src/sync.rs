@@ -294,7 +294,8 @@ impl<T: Transport> Core<T> {
         }
     }
 
-    /// One sync, then one push connection: returns when the server closes it.
+    /// One sync, then one push connection: returns when the server closes it. Syncs again
+    /// once connected, as the server does not report what changed in between.
     pub(crate) async fn watch_once(
         &self,
         id: &AccountId,
@@ -326,8 +327,11 @@ impl<T: Transport> Core<T> {
 
         let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
         let mut parser = EventParser::default();
+        let mut connected = false;
         let mut on_line = |line: &str| {
-            if let Some(event) = parser.line(line) {
+            let event = parser.line(line);
+            // `None` stands for the connection itself.
+            if event.is_some() || !std::mem::replace(&mut connected, true) {
                 let _ = events.send(event);
             }
         };
@@ -358,15 +362,20 @@ impl<T: Transport> Core<T> {
     }
 }
 
-/// Whether `first` or any event queued behind it reports a change: one sync covers them all.
+/// Whether `first` or any event queued behind it calls for a sync: one covers them all.
 async fn changed<T: Transport>(
     provider: &mut Instance<T>,
-    first: (String, String),
-    queued: &mut tokio::sync::mpsc::UnboundedReceiver<(String, String)>,
+    first: Option<(String, String)>,
+    queued: &mut tokio::sync::mpsc::UnboundedReceiver<Option<(String, String)>>,
 ) -> Result<bool, Error> {
-    let mut changed = provider.is_change(&first.0, &first.1).await?;
-    while let Ok((event, data)) = queued.try_recv() {
-        changed |= provider.is_change(&event, &data).await?;
+    let mut changed = false;
+    let mut next = Some(first);
+    while let Some(event) = next {
+        changed |= match event {
+            Some((event, data)) => provider.is_change(&event, &data).await?,
+            None => true,
+        };
+        next = queued.try_recv().ok();
     }
     Ok(changed)
 }

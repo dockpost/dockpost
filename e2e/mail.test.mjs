@@ -136,6 +136,12 @@ async function inView(title, body) {
   }
 }
 
+/** Starts a new message, once the form a test before discarded has closed. */
+async function newMessage() {
+  await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
+  await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+}
+
 /** Waits for `condition`; a timeout reports what the page shows instead. */
 async function waitFor(condition, timeout = 10_000) {
   await driver.wait(condition, timeout).catch(async (error) => {
@@ -179,7 +185,7 @@ async function upload(text) {
   return (await response.json()).blobId;
 }
 
-async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc, headers }) {
+async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc, headers, receivedAt }) {
   const [{ list }] = await jmap([["Mailbox/get", {}]]);
   const inbox = list.find((m) => m.role === "inbox").id;
   const type = html ? "text/html" : "text/plain";
@@ -193,6 +199,7 @@ async function deliver({ subject, text, html, attachment, to = [{ email: USER }]
             from: [{ name: "Sam Sender", email: "sam@example.org" }],
             to,
             ...(cc && { cc }),
+            ...(receivedAt && { receivedAt }),
             ...headers,
             subject,
             [html ? "htmlBody" : "textBody"]: [{ partId: "1", type }],
@@ -211,11 +218,15 @@ async function deliver({ subject, text, html, attachment, to = [{ email: USER }]
 /** Finds the message with `subject` once it is out: a draft is not. */
 const sentWith = (subject) => ({ operator: "AND", conditions: [{ subject }, { notKeyword: "$draft" }] });
 
-/** Addresses the message in `form` to the test account. Set, not typed: WebKitWebDriver loses Shift after a while, and with it the @. */
+/** Fills in a field. Set, not typed: WebKitWebDriver loses Shift after a while, and with it capitals and the @. */
+const set = (input, value) =>
+  driver.executeScript("arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('input', { bubbles: true }))", input, value);
+
+/** Addresses the message in `form` to the test account. */
 async function address(form, subject) {
   for (const [label, value] of [["To", USER], ["Subject", subject]]) {
     const input = await form.findElement(By.xpath(`.//label[span[normalize-space(.)="${label}"]]//input`));
-    await driver.executeScript("arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('input', { bubbles: true }))", input, value);
+    await set(input, value);
   }
 }
 
@@ -430,7 +441,7 @@ test("opening a message while writing one keeps the new one as a draft and shows
   await inView("Mail", async () => {
     await driver.findElement(By.xpath('//nav//button[contains(@class, "folder")][.//span[@title="Inbox"]]')).click();
     await waitFor(async () => (await listed()).length === 1, 30_000);
-    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    await newMessage();
     await driver.wait(until.elementLocated(By.css("form.compose")), 10_000).findElement(By.css(".editor")).sendKeys("Not finished yet");
     await (await listed())[0].findElement(By.css("button")).click();
     await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === SUBJECT);
@@ -442,7 +453,7 @@ test("opening a message while writing one keeps the new one as a draft and shows
 test("the cursor is where the user goes on writing: To, then Subject, and Cc once asked for", { skip }, async () => {
   const type = (...keys) => driver.actions().sendKeys(...keys).perform();
   await inView("Mail", async () => {
-    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    await newMessage();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
     const field = (label) => form.findElement(By.xpath(`.//label[span[normalize-space(.)="${label}"]]//input`));
     const value = async (label) => (await field(label)).getAttribute("value");
@@ -489,7 +500,7 @@ test("a primary button stays readable under the mouse", { skip }, async () => {
 test("a message being written moves into a window of its own and back", { skip }, async () => {
   const main = await driver.getWindowHandle();
   await inView("Mail", async () => {
-    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    await newMessage();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
     await form.findElement(By.css(".editor")).sendKeys("written in two windows");
     await form.findElement(By.xpath('.//button[normalize-space(.)="New window"]')).click();
@@ -578,7 +589,7 @@ test("a clicked link asks before it opens, and the message stays", { skip }, asy
 
 test("a new message shows the account it is sent from", { skip }, async () => {
   await inView("Mail", async () => {
-    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    await newMessage();
     const from = await driver.wait(until.elementLocated(By.css("form.compose select")), 10_000);
     await waitFor(async () => (await from.findElement(By.css("option:checked")).getText().catch(() => "")) === USER);
     await driver.findElement(By.xpath('//form//button[normalize-space(.)="Discard"]')).click();
@@ -588,7 +599,7 @@ test("a new message shows the account it is sent from", { skip }, async () => {
 test("a formatted message goes out with an HTML body and its plain-text alternative", { skip }, async () => {
   const subject = `Formatted ${Date.now()}`;
   await inView("Mail", async () => {
-    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    await newMessage();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
     await address(form, subject);
     const editor = await form.findElement(By.css(".editor"));
@@ -634,7 +645,7 @@ test("files stay with a draft, can be removed, and go out with the message", { s
       `return [...document.querySelectorAll('form.compose ul[aria-label="Attachments"] .name')].map((n) => n.title)`,
     );
   await inView("Mail", async () => {
-    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    await newMessage();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
     await address(form, subject);
     await form.findElement(By.css("button.attach")).click();
@@ -660,7 +671,7 @@ test("files stay with a draft, can be removed, and go out with the message", { s
 
 /** Opens a new message to the test account and returns its form. */
 async function write(subject) {
-  await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+  await newMessage();
   const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
   await address(form, subject);
   return form;
@@ -697,7 +708,11 @@ test("a message planned for later waits above the list, can be edited, and goes 
     await plan();
     await driver.wait(until.elementLocated(waiting("Edit")), 10_000, "not in the outbox").click();
     await reopened(subject);
-    await plan();
+    // The time it was planned for is still there to choose again.
+    const later = await driver.wait(until.elementLocated(By.css("form .later")), 5_000, "the time is gone");
+    assert.match(await later.getText(), /was going to be sent/);
+    assert.equal(await later.findElement(By.css('input[type="time"]')).getAttribute("value"), "08:00");
+    await driver.findElement(inForm("Schedule")).click();
     await driver.wait(until.elementLocated(waiting("Send now")), 10_000, "not in the outbox again");
     assert.equal(await sentBodies(subject), null, "it went out at once");
     await driver.findElement(waiting("Send now")).click();
@@ -739,11 +754,23 @@ test("files dropped on the form go out with the message", { skip }, async () => 
       form,
     );
     await waitFor(until.elementLocated(By.css('form.compose ul .name[title="dropped.txt"]')));
+    // Pasting: a file is attached, and a file's bare address leaves the text alone.
+    const paste = (script) =>
+      driver.executeScript(
+        `const data = new DataTransfer(); ${script}
+        arguments[0].dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));`,
+        form.findElement(By.css(".editor")),
+      );
+    await driver.wait(until.elementIsEnabled(driver.findElement(inForm("Send"))), 5_000);
+    await paste('data.items.add(new File(["pasted"], "pasted.txt", { type: "text/plain" }));');
+    await waitFor(until.elementLocated(By.css('form.compose ul .name[title="pasted.txt"]')));
+    await paste('data.setData("text/plain", "file:///home/jane/notes.txt");');
+    await waitFor(until.elementLocated(By.xpath('//form//*[@role="alert"][contains(., "To attach a file")]')));
     await driver.wait(until.elementIsEnabled(driver.findElement(inForm("Send"))), 5_000).click();
     await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0, 20_000);
   });
   await driver.wait(async () => (await sentFiles(subject)) !== null, 20_000, "not on the server");
-  assert.deepEqual(await sentFiles(subject), { "dropped.txt": "dropped Grüße" });
+  assert.deepEqual(await sentFiles(subject), { "dropped.txt": "dropped Grüße", "pasted.txt": "pasted" });
 });
 
 test("an attachment is saved to the downloads folder", { skip }, async () => {
@@ -888,7 +915,7 @@ test("Ctrl+A leaves the interface alone and still selects a field's text", { ski
     await openMessage(SUBJECT);
     await selectAll();
     assert.equal(await driver.executeScript("return getSelection().toString()"), "");
-    await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+    await newMessage();
     const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
     await form.findElement(By.css(".editor")).sendKeys("all of this");
     await selectAll();
@@ -908,6 +935,10 @@ test("a narrow window shows the list or the message, with the folders on request
       if (!(await shown(list))) await driver.findElement(By.css('button[aria-label="Back to the list"]')).click();
       await waitFor(() => shown(list));
       await openMessage(SUBJECT);
+      await driver.actions().keyDown(Key.CONTROL).sendKeys("a").keyUp(Key.CONTROL).perform();
+      await waitFor(() => shown(list));
+      await driver.actions().sendKeys(Key.ESCAPE).perform();
+      await waitFor(async () => !(await shown(list)));
       assert.equal(await shown(list), false, "the list stays beside the message");
       assert.ok((await driver.findElement(By.css("article")).getRect()).width > 500, "the message is narrow");
       await driver.findElement(By.css('button[aria-label="Back to the list"]')).click();
@@ -920,4 +951,112 @@ test("a narrow window shows the list or the message, with the folders on request
   } finally {
     await driver.manage().window().setRect(before);
   }
+});
+
+test("the account's name and signature go out with a message, to a suggested address, and typing can be undone", { skip }, async () => {
+  const [earlier, subject] = [`Hello ${Date.now()}`, `Signed ${Date.now()}`];
+  await deliver({ subject: earlier, text: "Hello" });
+  await driver.findElement(By.css('nav.rail button[aria-label="Accounts"]')).click();
+  const details = await driver.wait(until.elementLocated(By.css("dialog[open] details.identity")), 10_000);
+  await details.findElement(By.css("summary")).click();
+  await driver.wait(until.elementLocated(By.css("dialog[open] details.identity input")), 5_000);
+  await set(await details.findElement(By.css("input")), "Jane Doe");
+  await set(await details.findElement(By.css("textarea")), "Jane\nExample Ltd");
+  await driver.findElement(By.css('dialog[open] button[aria-label="Close"]')).click();
+
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await waitFor(until.elementLocated(row(earlier)), 30_000);
+    const form = await write(subject);
+    const editor = await form.findElement(By.css(".editor"));
+    await waitFor(async () => /Example Ltd/.test(await editor.getText()));
+
+    const to = await driver.findElement(By.id("compose-to"));
+    await to.clear();
+    await to.sendKeys("sam");
+    await waitFor(until.elementLocated(By.css('#compose-to-people li[aria-selected="true"]')));
+    await driver.actions().sendKeys(Key.ENTER).perform();
+    await waitFor(async () => (await to.getAttribute("value")) === "Sam Sender <sam@example.org>, ");
+    // Back to the test account, which can be read again.
+    await address(form, subject);
+
+    await editor.click();
+    const press = (key) => driver.actions().keyDown(Key.CONTROL).sendKeys(key).keyUp(Key.CONTROL).perform();
+    await driver.executeScript("getSelection().collapse(arguments[0], 0)", editor);
+    await driver.actions().sendKeys("good morning").perform();
+    await waitFor(async () => /good morning/.test(await editor.getText()));
+    await press("z");
+    await waitFor(async () => !/good morning/.test(await editor.getText()));
+    await press("y");
+    await waitFor(async () => /good morning/.test(await editor.getText()));
+    await driver.findElement(inForm("Send")).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0, 20_000);
+  });
+  await driver.wait(async () => (await sentBodies(subject)) !== null, 20_000, "not on the server");
+  assert.match((await sentBodies(subject)).text, /^good morning\s+Jane\s+Example Ltd$/);
+  const [, { list }] = await jmap([
+    ["Email/query", { filter: sentWith(subject) }],
+    ["Email/get", { "#ids": { resultOf: "0", name: "Email/query", path: "/ids" }, properties: ["from"] }],
+  ]);
+  assert.deepEqual(list[0].from, [{ name: "Jane Doe", email: USER }]);
+});
+
+test("several messages are picked and moved to the trash together, and one Undo brings them back", { skip }, async () => {
+  const batch = `Batch ${Date.now()}`;
+  const subjects = ["a", "b", "c"].map((n) => `${batch} ${n}`);
+  // Above everything else and in this order, so a range holds just them.
+  const receivedAt = (i) => `${new Date(Date.now() + (i + 1) * 60_000).toISOString().slice(0, 19)}Z`;
+  for (const [i, subject] of subjects.entries()) await deliver({ subject, text: "One of several", receivedAt: receivedAt(i) });
+  const picked = (label) =>
+    waitFor(async () => (await driver.findElement(By.css(".list > .picked strong")).then((e) => e.getText()).catch(() => "")) === label);
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    for (const subject of subjects) await waitFor(until.elementLocated(row(subject)), 30_000);
+    const click = (subject, init) =>
+      driver.executeScript("arguments[0].querySelector(arguments[2]).dispatchEvent(new MouseEvent('click', { bubbles: true, ...arguments[1] }))", driver.findElement(row(subject)), init, init.avatar ? ".avatar" : ".subject");
+    // With Shift and the arrows from the open message, and Escape lets go. Sent, not typed, for the lost Shift.
+    const press = (init) => driver.executeScript("document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...arguments[0] }))", init);
+    await openMessage(subjects[2]);
+    await press({ key: "ArrowDown", shiftKey: true });
+    await picked("2 messages selected");
+    await press({ key: "ArrowDown", shiftKey: true });
+    await picked("3 messages selected");
+    await press({ key: "ArrowUp", shiftKey: true });
+    await picked("2 messages selected");
+    await press({ key: "Escape" });
+    await waitFor(async () => (await driver.findElements(By.css(".list > .picked"))).length === 0);
+
+    await click(subjects[2], { avatar: true });
+    await picked("1 message selected");
+    await click(subjects[0], { shiftKey: true });
+    await picked("3 messages selected");
+    await click(subjects[1], { ctrlKey: true });
+    await picked("2 messages selected");
+    await driver.actions().sendKeys(Key.DELETE).perform();
+    await driver.wait(until.elementLocated(By.xpath('//button[normalize-space(.)="Undo"]')), 10_000, "no Undo");
+    await reaches(subjects[0], "trash");
+    await reaches(subjects[2], "trash");
+    assert.equal(await rolesOf(subjects[1]), "inbox", "a message not picked moved too");
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Undo"]')).click();
+    await reaches(subjects[0], "inbox");
+    await reaches(subjects[2], "inbox");
+    await picked("2 messages selected");
+    await driver.findElement(folder("Inbox")).click();
+  });
+});
+
+test("the search shows more messages than the first eight on request", { skip }, async () => {
+  const word = `Many${Date.now()}`;
+  for (let i = 0; i < 10; i++) await deliver({ subject: `${word} ${i}`, text: "One of many" });
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    for (let i = 0; i < 10; i++) await waitFor(until.elementLocated(row(`${word} ${i}`)), 30_000);
+  });
+  const found = () => driver.findElements(By.xpath(`//*[@id="command-results"]/li[@role="option"][contains(., "${word}")]`));
+  await driver.findElement(By.css(".top-bar input")).sendKeys(word);
+  await waitFor(async () => (await found()).length === 8);
+  await driver.findElement(By.id("search-more")).click();
+  await waitFor(async () => (await found()).length === 10);
+  assert.equal((await driver.findElements(By.id("search-more"))).length, 0);
+  await driver.actions().sendKeys(Key.ESCAPE).perform();
 });
