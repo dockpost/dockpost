@@ -36,7 +36,8 @@ test("the same package again installs without asking", async () => {
   // The first installation's notice says the same; with it still up, this would not wait for its own.
   await driver.wait(async () => !(await driver.findElements(By.css(".notice"))).length, 10_000);
   await pick("signed");
-  await byText(driver, "Notes 1.0.0 installed", 60_000);
+  // The page's header reads the same all along, so only the notice tells that the installation is done.
+  await driver.wait(until.elementLocated(By.xpath('//*[contains(@class, "notice") and contains(., "Notes 1.0.0 installed")]')), 60_000);
   assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
 });
 
