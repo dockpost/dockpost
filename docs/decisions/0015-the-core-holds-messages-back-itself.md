@@ -30,6 +30,8 @@ taking it back cannot race with sending it.
 
 ## Dropped files
 
+On Linux replaced by [ADR 16](0016-dropped-files-reach-the-core-on-linux.md).
+
 Files dragged onto a message ([#174](https://github.com/dockpost/dockpost/issues/174)) reach
 the view, not the core as [ADR 13](0013-the-core-sends-files-in-steps-providers-name.md)
 planned. Tauri's own drop handler, which would give the core their paths, turns off dragging

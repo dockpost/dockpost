@@ -57,7 +57,10 @@ impl<T: Transport> Core<T> {
                     .into_iter()
                     .filter(|a| a.uses("mail.store"))
                     .map(|a| {
+                        let identity = self.identity(&a.id)?;
                         Ok(AccountView {
+                            sender_name: identity.name,
+                            signature: identity.signature,
                             first_sync: self.first_sync(&a.id)?,
                             id: a.id.0,
                             name: a.name,
@@ -209,12 +212,25 @@ impl<T: Transport> Core<T> {
                 });
                 to_json(drafts.collect::<Result<Vec<_>, Error>>()?.into_iter())
             }
+            "mail.people" => {
+                let PeopleParams { query } = parse(method, params)?;
+                let words: Vec<&str> = query.split_whitespace().collect();
+                let accounts: Vec<AccountId> = (self.accounts()?.into_iter())
+                    .filter(|a| a.uses("mail.store"))
+                    .map(|a| a.id)
+                    .collect();
+                let people = self.cache().people(&words, &accounts, 8)?;
+                Ok(people
+                    .into_iter()
+                    .map(|(name, email)| serde_json::json!({ "name": name, "email": email }))
+                    .collect())
+            }
             "mail.attach" => {
                 let params: AttachParams = parse(method, params)?;
                 let id = AccountId(params.account);
                 match params.from {
-                    // The app opens the dialog, then calls `attach_files` and asks again.
-                    Source::Word(Word::Dialog) => {
+                    // The app has the paths: it calls `attach_files`, then asks again.
+                    Source::Word(Word::Dialog | Word::Drop) => {
                         self.may_attach(&id, &params.draft)?;
                     }
                     Source::Draft(from) => self.hand_over_files(
@@ -535,6 +551,7 @@ fn save_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
 fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
     Ok(match method {
         "mail.accounts"
+        | "mail.people"
         | "mail.mailboxes"
         | "mail.emails"
         | "mail.message"
@@ -640,6 +657,12 @@ struct AttachParams {
     from: Source,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PeopleParams {
+    query: String,
+}
+
 /// Where attached files come from.
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -662,6 +685,7 @@ struct DroppedFile {
 #[serde(rename_all = "lowercase")]
 enum Word {
     Dialog,
+    Drop,
 }
 
 #[derive(Deserialize)]
@@ -741,6 +765,8 @@ struct AccountView {
     name: String,
     server: String,
     first_sync: bool,
+    sender_name: String,
+    signature: String,
 }
 
 #[derive(Serialize)]

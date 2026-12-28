@@ -14,6 +14,8 @@
     detail?: string;
     shortcut?: string;
     run: () => void | Promise<void>;
+    /** Running it changes the results, so they stay open. */
+    stays?: boolean;
   }
 
   const shortcut = shortcutLabel(navigator.userAgent);
@@ -25,11 +27,25 @@
 
   // Raw: a hit goes to a view through postMessage, which cannot copy a state proxy.
   let found: Hit[] = $state.raw([]);
+  /** There are more emails than the results show. */
+  let truncated = $state(false);
+  /** The user asked for more emails for this query. */
+  let more = $state(false);
   let asked = 0;
+
+  const entriesOf = (group: Group): Entry[] =>
+    found.filter((hit) => hit.group === group).map((hit) => ({ ...hit, run: () => show(hit) }));
 
   const results: Entry[] = $derived([
     ...filterCommands(shell.commands, query).map((c) => ({ ...c, id: `command-${c.id}`, group: "commands" as const })),
-    ...found.map((hit) => ({ ...hit, run: () => show(hit) })),
+    ...entriesOf("mail"),
+    ...(!truncated || !found.some((hit) => hit.group === "mail")
+      ? []
+      : more
+        ? [{ id: "search-more", group: "mail" as const, title: t("search.narrow"), stays: true, run: () => {} }]
+        : [{ id: "search-more", group: "mail" as const, title: t("search.more"), stays: true, run: () => void (more = true) }]),
+    ...entriesOf("calendar"),
+    ...entriesOf("tasks"),
   ]);
   const activeId = $derived(results[selected]?.id);
 
@@ -40,14 +56,20 @@
   // Searches once typing pauses; an answer to an older query is dropped.
   $effect(() => {
     const words = query.trim();
+    const all = more;
     const n = ++asked;
     if (words.length < 2) {
       found = [];
+      truncated = false;
       return;
     }
     const timer = setTimeout(() => {
-      search(words).then(
-        (r) => n === asked && (found = hits(r, shell.views, wanted(), t("search.untitled"))),
+      search(words, all).then(
+        (r) => {
+          if (n !== asked) return;
+          found = hits(r, shell.views, wanted(), t("search.untitled"));
+          truncated = r.moreEmails;
+        },
         () => {},
       );
     }, 150);
@@ -69,6 +91,7 @@
 
   function open() {
     query = "";
+    more = false;
     selected = 0;
     shell.paletteOpen = true;
   }
@@ -83,7 +106,7 @@
 
   function run(entry: Entry | undefined) {
     if (!entry) return;
-    close(true);
+    if (!entry.stays) close(true);
     void entry.run();
   }
 
@@ -117,7 +140,7 @@
       bind:value={query}
       onfocus={() => !shell.paletteOpen && open()}
       onblur={() => shell.paletteOpen && close(false)}
-      oninput={() => ((selected = 0), (shell.paletteOpen = true))}
+      oninput={() => ((selected = 0), (more = false), (shell.paletteOpen = true))}
       onkeydown={onKeydown}
       role="combobox"
       aria-label={t("palette.label")}

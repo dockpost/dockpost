@@ -35,6 +35,10 @@
     "allow-window-returns",
     "allow-set-badge",
     "allow-window-view",
-    "allow-search"
+    "allow-search",
+    "allow-cancel-sign-in",
+    "allow-account-identity",
+    "allow-set-account-identity",
+    "allow-drop-events"
   ]
 }

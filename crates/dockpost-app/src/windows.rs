@@ -2,6 +2,7 @@
 //! the shell listens on.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -10,6 +11,41 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// Files dropped on a window that its view has not taken yet. Only on Linux: file managers
+/// there may hand the web view an address it cannot read, so the paths come from the window
+/// itself. Elsewhere that would turn off dragging inside views, and views get the files.
+#[derive(Default)]
+pub struct Drops {
+    pub listeners: Listeners<usize>,
+    waiting: Mutex<HashMap<String, Vec<PathBuf>>>,
+}
+
+impl Drops {
+    fn waiting(&self) -> MutexGuard<'_, HashMap<String, Vec<PathBuf>>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps what was dropped, unless it is no file, such as a link from a browser.
+    pub fn dropped(&self, window: &str, paths: &[PathBuf]) {
+        let files: Vec<_> = paths.iter().filter(|p| p.is_file()).cloned().collect();
+        if !files.is_empty() {
+            let count = files.len();
+            self.waiting().insert(window.to_owned(), files);
+            self.listeners.send_to(window, count);
+        }
+    }
+
+    /// The files dropped last, once.
+    pub fn take(&self, window: &str) -> Vec<PathBuf> {
+        self.waiting().remove(window).unwrap_or_default()
+    }
+
+    pub fn forget(&self, window: &str) {
+        self.waiting().remove(window);
+        self.listeners.forget(window);
+    }
+}
 
 /// One channel per window, by its label.
 pub struct Listeners<T>(Mutex<HashMap<String, Channel<T>>>);
@@ -140,14 +176,14 @@ pub fn open(app: &AppHandle, view: String, title: &str, data: Value) -> Result<(
     windows
         .open()
         .insert(label.clone(), Assignment { view, data });
-    let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title(if title.is_empty() { "Dockpost" } else { &title })
         .inner_size(860.0, 720.0)
-        .min_inner_size(480.0, 360.0)
-        // Views take dropped files themselves; see tauri.conf.json's `dragDropEnabled`.
-        .disable_drag_drop_handler()
-        .build();
-    if let Err(e) = built {
+        .min_inner_size(480.0, 360.0);
+    // As `dragDropEnabled` in tauri.conf.json and tauri.linux.conf.json; see `Drops`.
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.disable_drag_drop_handler();
+    if let Err(e) = builder.build() {
         windows.forget(&label);
         let detail = e.to_string();
         return Err(ErrorInfo::new(
@@ -157,4 +193,26 @@ pub fn open(app: &AppHandle, view: String, title: &str, data: Value) -> Result<(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_files_wait_for_their_window_and_are_taken_once() {
+        let file = std::env::temp_dir().join(format!("dockpost-drop-{}", std::process::id()));
+        std::fs::write(&file, "notes").unwrap();
+        let drops = Drops::default();
+
+        drops.dropped(
+            "main",
+            &[file.clone(), PathBuf::from("https:/example.com/page")],
+        );
+
+        assert!(drops.take("view-1").is_empty());
+        assert_eq!(drops.take("main"), std::slice::from_ref(&file));
+        assert!(drops.take("main").is_empty());
+        std::fs::remove_file(file).unwrap();
+    }
 }

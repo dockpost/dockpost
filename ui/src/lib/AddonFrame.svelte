@@ -3,7 +3,7 @@
 
   import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
   import { badgeCount } from "./badges";
-  import { addonCall, closeViewWindow, measureLog, onSyncEvents, openViewWindow } from "./core";
+  import { addonCall, closeViewWindow, measureLog, onFilesDropped, onSyncEvents, openViewWindow } from "./core";
   import { t, viewLanguage, wanted } from "./i18n.svelte";
   import { connected, deliver, registerCommand, shell, unregisterCommands, show } from "./shell.svelte";
 
@@ -15,6 +15,8 @@
   let disconnect: (() => void) | undefined;
   let sendLanguage: ((language: string) => void) | undefined = $state();
   let sentLanguage = "";
+  /** The files dropped last on the window were dropped on this view. */
+  let gotFiles = false;
   const measure = import.meta.env.VITE_MEASURE ? measureLog : undefined;
   const created = performance.now();
   let loaded = 0;
@@ -86,10 +88,19 @@
         deliver(target, { kind: "event", name: "action", data: { id, data } });
         return null;
       }
+      // Only the view the files were dropped on may take them.
+      if (method === "mail.attach" && (params as { from?: unknown } | null)?.from === "drop" && !gotFiles) {
+        throw "no files were dropped on this view";
+      }
       return addonCall(addon, method, params);
     };
     const send = serve(port1, view.id, call, measure);
     const offDelivery = connected(view.id, send);
+    const offDrop = onFilesDropped((count) => {
+      // The view the user sees, unless a dialog lies over it.
+      gotFiles = !!frame?.offsetParent && !document.querySelector("dialog[open]");
+      if (gotFiles) send({ kind: "event", name: "filesDropped", data: { count } });
+    });
     sendLanguage = (language) => {
       sentLanguage = language;
       send({ kind: "event", name: "language", data: { language } });
@@ -121,6 +132,7 @@
       unsubscribe();
       unregisterCommands(prefix);
       offDelivery();
+      offDrop();
       sendLanguage = undefined;
       port1.close();
     };

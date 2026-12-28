@@ -13,6 +13,7 @@
     "allow-link-events",
     "allow-open-link",
     "allow-open-view-window",
-    "allow-close-view-window"
+    "allow-close-view-window",
+    "allow-drop-events"
   ]
 }

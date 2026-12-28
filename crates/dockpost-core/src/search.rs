@@ -9,13 +9,17 @@ use crate::http::Transport;
 use crate::tasks::TaskView;
 use crate::{Core, Error};
 
-/// How many hits of each kind one search returns.
-const PER_KIND: u64 = 8;
+/// How many hits of each kind a search returns, and how many emails once the user asks for more.
+const PER_KIND: usize = 8;
+const MORE_EMAILS: usize = 100;
 
 /// What a search found, each kind in the shapes views get from the SDK.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     emails: Vec<EmailHit>,
+    /// There are more emails than these.
+    more_emails: bool,
     events: Vec<EventView>,
     tasks: Vec<TaskView>,
 }
@@ -29,7 +33,8 @@ struct EmailHit {
 impl<T: Transport> Core<T> {
     /// The emails, events and tasks that contain every word of `query`, among the accounts
     /// that use each kind.
-    pub fn search(&self, query: &str) -> Result<SearchResults, Error> {
+    pub fn search(&self, query: &str, more: bool) -> Result<SearchResults, Error> {
+        let limit = if more { MORE_EMAILS } else { PER_KIND };
         let words: Vec<&str> = query.split_whitespace().collect();
         let accounts = self.accounts()?;
         let using = |contract: &str| -> Vec<AccountId> {
@@ -40,22 +45,29 @@ impl<T: Transport> Core<T> {
                 .collect()
         };
         let cache = self.cache();
+        let emails = cache.search_emails(&words, &using("mail.store"), limit as u64 + 1)?;
         Ok(SearchResults {
-            emails: cache
-                .search_emails(&words, &using("mail.store"), PER_KIND)?
+            more_emails: emails.len() > limit,
+            emails: emails
                 .into_iter()
+                .take(limit)
                 .map(|e| EmailHit {
                     account: e.account.0.clone(),
                     email: e.into(),
                 })
                 .collect(),
             events: cache
-                .search_events(&words, &using("calendar.store"), Timestamp::now(), PER_KIND)?
+                .search_events(
+                    &words,
+                    &using("calendar.store"),
+                    Timestamp::now(),
+                    PER_KIND as u64,
+                )?
                 .into_iter()
                 .map(EventView::from)
                 .collect(),
             tasks: cache
-                .search_tasks(&words, &using("tasks.store"), PER_KIND)?
+                .search_tasks(&words, &using("tasks.store"), PER_KIND as u64)?
                 .into_iter()
                 .map(TaskView::from)
                 .collect(),

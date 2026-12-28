@@ -3,6 +3,8 @@ import type { CalendarEvent, Email, Events, Task } from "@dockpost/sdk";
 /** What the core's search found, in the shapes the SDK gives views. */
 export interface SearchResults {
   emails: { account: string; email: Email }[];
+  /** There are more emails than these. */
+  moreEmails: boolean;
   events: CalendarEvent[];
   tasks: Task[];
 }

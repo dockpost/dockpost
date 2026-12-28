@@ -57,6 +57,18 @@ export const addAccountOAuth = (service: Service, issuer: string, clientId: stri
     loginHint: address.includes("@") ? address.trim() : null,
   });
 
+/** Gives up the browser sign-in that `addAccountOAuth` waits for; it rejects. */
+export const cancelSignIn = () => invoke<void>("cancel_sign_in");
+
+/** The name others see on an account's messages, and the signature below them. */
+export interface Identity {
+  name: string;
+  signature: string;
+}
+
+export const accountIdentity = (id: string) => invoke<Identity>("account_identity", { id });
+export const setAccountIdentity = (id: string, identity: Identity) => invoke<void>("set_account_identity", { id, identity });
+
 /** Switches one of an account's contracts on or off. */
 export const setContract = (id: string, contract: string, enabled: boolean) =>
   invoke<void>("set_contract", { id, contract, enabled });
@@ -90,6 +102,22 @@ export function onSyncEvents(listener: (event: SyncEvent) => void): () => void {
     });
   }
   return () => syncListeners.delete(listener);
+}
+
+const dropListeners = new Set<(count: number) => void>();
+let dropChannel: Promise<void> | undefined;
+
+/** Calls `listener` with their number when files were dropped on this window and wait in the core, until the returned function is called. */
+export function onFilesDropped(listener: (count: number) => void): () => void {
+  dropListeners.add(listener);
+  if (!dropChannel) {
+    const channel = new Channel<number>();
+    channel.onmessage = (count) => dropListeners.forEach((l) => l(count));
+    dropChannel = invoke<void>("drop_events", { channel }).catch(() => {
+      dropChannel = undefined;
+    });
+  }
+  return () => dropListeners.delete(listener);
 }
 
 /** Writes a line to the app's terminal; only builds made with VITE_MEASURE=1 call it. */
@@ -258,4 +286,5 @@ export function onWindowReturns(listener: (closed: ClosedWindow) => void): Promi
 
 export const setBadge = (count: number) => invoke<void>("set_badge", { count });
 /** The emails, events and tasks in the cache that contain every word of `query`. */
-export const search = (query: string) => invoke<SearchResults>("search", { query });
+/** `more` asks for more emails than the first few. */
+export const search = (query: string, more: boolean) => invoke<SearchResults>("search", { query, more });

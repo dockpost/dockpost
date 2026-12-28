@@ -27,6 +27,10 @@ export interface Account {
   server: string;
   /** Its first mail sync is still running: more messages are on their way. Since `mail.store` 1.4. */
   firstSync: boolean;
+  /** The name others see on messages from it; empty if the user set none. Since `mail.store` 1.6. */
+  senderName: string;
+  /** The plain text to put below messages from it, or empty. Since `mail.store` 1.6. */
+  signature: string;
 }
 
 export interface Mailbox {
@@ -333,6 +337,11 @@ export interface Events {
   show: { kind: "email"; account: string; email: Email } | { kind: "event"; event: CalendarEvent } | { kind: "task"; task: Task };
   /** A window of this view's own closed through `shell.closeWindow`, handing back `data`. Since 1.2. */
   windowClosed: { data: unknown };
+  /**
+   * The user dropped files on this view, on a system where the app gets them and the view does
+   * not: `mail.attach()` from `"drop"` attaches them. Since 1.8.
+   */
+  filesDropped: { count: number };
 }
 
 export interface Dockpost {
@@ -343,6 +352,11 @@ export interface Dockpost {
   mail: {
     accounts(): Promise<Account[]>;
     mailboxes(account: string): Promise<Mailbox[]>;
+    /**
+     * People from the mail on this device whose name or address contains every word of `query`,
+     * at most eight, those written to most often first. Since `mail.store` 1.6. Needs `mail:read`.
+     */
+    people(query: string): Promise<Address[]>;
     /** One page of a mailbox, newest first. */
     emails(page: EmailPage): Promise<Email[]>;
     /**
@@ -394,10 +408,11 @@ export interface Dockpost {
      * Adds files to a saved draft and resolves to all its files: `"dialog"` lets the user
      * choose them, another draft hands over its own, such as when the sender changes, an
      * email (since 1.4) has its attachments copied, such as to forward them, and `File`s (since
-     * 1.5) are those the user dropped on the view. Fails with `files-unsupported` if the account cannot send files, and with `files-too-large`.
+     * 1.5) are those the user dropped on the view, `"drop"` (since 1.6) those a `filesDropped`
+     * event announced. Fails with `files-unsupported` if the account cannot send files, and with `files-too-large`.
      * Since `mail.store` 1.3. Needs `mail:write`.
      */
-    attach(params: { account: string; draft: string; from: "dialog" | { account: string; draft: string } | EmailRef | File[] }): Promise<DraftFile[]>;
+    attach(params: { account: string; draft: string; from: "dialog" | "drop" | { account: string; draft: string } | EmailRef | File[] }): Promise<DraftFile[]>;
     /** Removes a file from a draft and resolves to the ones left. Since `mail.store` 1.3. Needs `mail:write`. */
     detach(params: { account: string; draft: string; file: number }): Promise<DraftFile[]>;
     /**
@@ -495,14 +510,29 @@ export function quietContextMenu(win: Window = window): void {
   });
 }
 
+/** Something inside the view is being dragged, such as a link in a text. */
+let draggingOwn = false;
+
+/**
+ * Whether a drag brings files from outside the view. Some file managers on Linux offer only a
+ * list of addresses, which looks like a link from a browser. Since 1.8.
+ */
+export function bringsFiles(event: DragEvent): boolean {
+  const types = event.dataTransfer?.types ?? [];
+  return !draggingOwn && (types.includes("Files") || types.includes("text/uri-list"));
+}
+
 /**
  * Files dropped where nothing takes them do nothing: the webview would open them in place of
  * the view. A `dragover` handler that calls `preventDefault()` takes them.
  */
 export function refuseStrayFiles(win: Window = window): void {
+  win.addEventListener("dragstart", () => (draggingOwn = true), true);
+  // A new drag from outside begins with the button pressed there, so any press or move here ends the old one.
+  for (const name of ["dragend", "pointerdown", "pointermove"]) win.addEventListener(name, () => (draggingOwn = false), true);
   for (const name of ["dragover", "drop"] as const) {
     win.addEventListener(name, (event) => {
-      if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+      if (event.defaultPrevented || !event.dataTransfer || !bringsFiles(event)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "none";
     });
@@ -617,6 +647,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
     mail: {
       accounts: () => call("mail.accounts"),
       mailboxes: (account) => call("mail.mailboxes", { account }),
+      people: (query) => call("mail.people", { query }),
       emails: (page) => call("mail.emails", page),
       message: (ref, options) => call("mail.message", options?.loadRemote ? { ...ref, loadRemote: true } : ref),
       content: (ref) => call("mail.content", ref),
