@@ -2051,6 +2051,50 @@ async fn tells_whom_a_graph_message_went_to() {
     assert!(of("AAMk2").await.unwrap().is_null());
 }
 
+#[tokio::test]
+async fn offers_to_leave_the_list_a_graph_message_came_from() {
+    let fields = "?$select=internetMessageHeaders";
+    let headers = serde_json::json!({ "id": "AAMk1", "internetMessageHeaders": [
+        { "name": "Received", "value": "from mx.example.org" },
+        { "name": "List-Unsubscribe", "value": "<https://news.example.org/u>, <mailto:leave@example.org>" },
+        { "name": "List-Unsubscribe-Post", "value": "List-Unsubscribe=One-Click" }] });
+    let server = graph_server()
+        .route(
+            &format!("GET {GRAPH}/me/messages/AAMk1{fields}"),
+            200,
+            None,
+            &headers.to_string(),
+        )
+        .route(
+            &format!("GET {GRAPH}/me/messages/AAMk2{fields}"),
+            200,
+            None,
+            r#"{ "id": "AAMk2" }"#,
+        )
+        .route(
+            &format!("GET {GRAPH}/me/messages/AAMk3{fields}"),
+            404,
+            None,
+            "{}",
+        );
+    let (core, account) = graph_account(server).await;
+    let reader = addon(r#"["mail:read"]"#);
+    let of = |email: &str| {
+        let params = serde_json::json!({ "account": account.id.0, "email": email });
+        core.addon_call(&reader, "mail.canUnsubscribe", params)
+    };
+
+    let list = of("AAMk1").await.unwrap();
+
+    assert_eq!(
+        list,
+        serde_json::json!({ "how": "one-click", "target": "news.example.org" })
+    );
+    // Written by the user, and gone.
+    assert!(of("AAMk2").await.unwrap().is_null());
+    assert!(of("AAMk3").await.unwrap().is_null());
+}
+
 /// A message to send from the Graph account.
 fn graph_outgoing(draft: Option<&str>, reply_to: Option<&str>) -> addons::Outgoing {
     addons::Outgoing {

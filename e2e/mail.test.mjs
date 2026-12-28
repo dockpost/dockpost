@@ -68,8 +68,9 @@ const toolbar = (label) => By.xpath(`//article//button[normalize-space(.)="${lab
 
 /** Opens the message with `subject` in the open folder. */
 async function openMessage(subject) {
-  await waitFor(until.elementLocated(row(subject)), 30_000);
-  await driver.findElement(row(subject)).findElement(By.css("button")).click();
+  // The row of the folder before may still be there and go away before the click.
+  const click = () => driver.findElement(row(subject)).findElement(By.css("button")).click();
+  await waitFor(() => click().then(() => true, () => false), 30_000);
   await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === subject);
 }
 
@@ -178,7 +179,7 @@ async function upload(text) {
   return (await response.json()).blobId;
 }
 
-async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc }) {
+async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc, headers }) {
   const [{ list }] = await jmap([["Mailbox/get", {}]]);
   const inbox = list.find((m) => m.role === "inbox").id;
   const type = html ? "text/html" : "text/plain";
@@ -192,6 +193,7 @@ async function deliver({ subject, text, html, attachment, to = [{ email: USER }]
             from: [{ name: "Sam Sender", email: "sam@example.org" }],
             to,
             ...(cc && { cc }),
+            ...headers,
             subject,
             [html ? "htmlBody" : "textBody"]: [{ partId: "1", type }],
             bodyValues: { 1: { value: html ?? text } },
@@ -654,6 +656,94 @@ test("files stay with a draft, can be removed, and go out with the message", { s
   });
   await driver.wait(async () => (await sentFiles(subject)) !== null, 20_000, "not on the server");
   assert.deepEqual(await sentFiles(subject), { [PICKED[0]]: `content of ${PICKED[0]}` });
+});
+
+/** Opens a new message to the test account and returns its form. */
+async function write(subject) {
+  await driver.findElement(By.xpath('//nav//button[normalize-space(.)="New message"]')).click();
+  const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+  await address(form, subject);
+  return form;
+}
+
+const inForm = (label) => By.xpath(`//form//button[normalize-space(.)="${label}"]`);
+const subjectField = By.xpath('//form//label[span[normalize-space(.)="Subject"]]//input');
+const reopened = (subject) =>
+  waitFor(async () => (await driver.findElement(subjectField).then((i) => i.getAttribute("value")).catch(() => "")) === subject);
+
+test("Undo takes a message back before it goes out", { skip }, async () => {
+  const subject = `Taken back ${Date.now()}`;
+  await inView("Mail", async () => {
+    await write(subject);
+    await driver.findElement(inForm("Send")).click();
+    await driver.wait(until.elementLocated(By.xpath('//*[@role="status"]//button[normalize-space(.)="Undo"]')), 5_000, "no undo").click();
+    await reopened(subject);
+    // Longer than the message would have waited.
+    await driver.sleep(10_000);
+    assert.equal(await sentBodies(subject), null, "it went out all the same");
+    await driver.findElement(inForm("Discard")).click();
+  });
+});
+
+test("a message planned for later waits above the list, can be edited, and goes out on request", { skip }, async () => {
+  const subject = `Planned ${Date.now()}`;
+  const waiting = (label) => By.xpath(`//*[contains(@class, "outbox")][contains(., "Goes out") and contains(., "${subject}")]//button[normalize-space(.)="${label}"]`);
+  const plan = async () => {
+    await driver.findElement(inForm("Send later")).click();
+    await driver.wait(until.elementLocated(By.xpath('//form//button[starts-with(normalize-space(.), "Tomorrow")]')), 5_000).click();
+  };
+  await inView("Mail", async () => {
+    await write(subject);
+    await plan();
+    await driver.wait(until.elementLocated(waiting("Edit")), 10_000, "not in the outbox").click();
+    await reopened(subject);
+    await plan();
+    await driver.wait(until.elementLocated(waiting("Send now")), 10_000, "not in the outbox again");
+    assert.equal(await sentBodies(subject), null, "it went out at once");
+    await driver.findElement(waiting("Send now")).click();
+  });
+  await driver.wait(async () => (await sentBodies(subject)) !== null, 20_000, "not on the server");
+});
+
+test("Unsubscribe shows for a mailing list only and writes to the address the list gives", { skip }, async () => {
+  const [plain, list] = [`Not a list ${Date.now()}`, `Newsletter ${Date.now()}`];
+  await deliver({ subject: plain, text: "Hello" });
+  await deliver({ subject: list, text: "News", headers: { "header:List-Unsubscribe": " <mailto:leave@example.org?subject=stop>" } });
+  const link = By.xpath('//article//button[normalize-space(.)="Unsubscribe"]');
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(list);
+    await driver.wait(until.elementLocated(link), 10_000, "no Unsubscribe").click();
+    const dialog = await driver.wait(until.elementLocated(By.css("dialog[open]")), 5_000);
+    assert.match(await dialog.getText(), /leave@example\.org/);
+    await dialog.findElement(By.xpath('.//button[normalize-space(.)="Write the message"]')).click();
+    await reopened("stop");
+    const to = await driver.findElement(By.xpath('//form//label[span[normalize-space(.)="To"]]//input')).getAttribute("value");
+    assert.equal(to, "leave@example.org");
+    await driver.findElement(inForm("Discard")).click();
+    await openMessage(plain);
+    await driver.sleep(1_000);
+    assert.equal((await driver.findElements(link)).length, 0, "Unsubscribe on a personal message");
+  });
+});
+
+test("files dropped on the form go out with the message", { skip }, async () => {
+  const subject = `Dropped ${Date.now()}`;
+  await inView("Mail", async () => {
+    const form = await write(subject);
+    // The driver cannot drag from the desktop; these are the events a drop sends.
+    await driver.executeScript(
+      `const data = new DataTransfer();
+      data.items.add(new File(["dropped Grüße"], "dropped.txt", { type: "text/plain" }));
+      for (const type of ["dragover", "drop"]) arguments[0].dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));`,
+      form,
+    );
+    await waitFor(until.elementLocated(By.css('form.compose ul .name[title="dropped.txt"]')));
+    await driver.wait(until.elementIsEnabled(driver.findElement(inForm("Send"))), 5_000).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0, 20_000);
+  });
+  await driver.wait(async () => (await sentFiles(subject)) !== null, 20_000, "not on the server");
+  assert.deepEqual(await sentFiles(subject), { "dropped.txt": "dropped Grüße" });
 });
 
 test("an attachment is saved to the downloads folder", { skip }, async () => {

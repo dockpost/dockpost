@@ -12,9 +12,9 @@
       "color": "#3555e0",
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3 7 9 6 9-6\"/></svg>",
       "highlights": [
+        "Undo a sent message, or send it later",
         "Reply to all, and forward with the attachments",
-        "Drag a message onto a folder",
-        "Formatting, attachments and drafts",
+        "Unsubscribe from newsletters",
         "A key for every action"
       ],
       "screenshots": [
@@ -155,6 +155,27 @@
             "See whom a message went to.",
             "Mail shows up while the first sync still runs.",
             "Works in narrow windows."
+          ]
+        },
+        {
+          "version": "0.6.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.6.0/dockpost.mail-classic-0.6.0.zip",
+          "sha256": "c5390d357bec0dd6e95064af9d452d3077204f49c3a3d24affb59906664d6837",
+          "requires": [
+            "mail.store ^1.5"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Undo a message right after sending it.",
+            "Send a message later, at a time you choose.",
+            "Unsubscribe from newsletters.",
+            "Drop files on a message to attach them."
           ]
         }
       ]
@@ -363,6 +384,18 @@
           "changes": [
             "Shows whom a message went to."
           ]
+        },
+        {
+          "version": "0.6.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.6.0/dockpost.jmap-0.6.0.zip",
+          "sha256": "c149635f3949d53e3e4fa0782ada71fd58d30f32f5c87acbf5d8fe50885d1026",
+          "requires": [],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Unsubscribe from newsletters."
+          ]
         }
       ]
     },
@@ -444,6 +477,21 @@
           "verified": false,
           "changes": [
             "Shows whom a message went to."
+          ]
+        },
+        {
+          "version": "0.6.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.6.0/dockpost.graph-0.6.0.zip",
+          "sha256": "561ed4adec158cd4283e989c256079c3c77b1d1fb5f41463c248ee19cc5ffaf1",
+          "requires": [],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Unsubscribe from newsletters."
           ]
         }
       ]
