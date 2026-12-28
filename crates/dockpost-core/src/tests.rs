@@ -88,6 +88,9 @@ impl Transport for FakeServer {
         on_line: &mut (dyn FnMut(&str) + Send),
     ) -> Result<u16, HttpError> {
         let response = self.respond(request);
+        if response.status == 200 {
+            on_line("");
+        }
         response.body.split('\n').for_each(on_line);
         Ok(response.status)
     }
@@ -745,6 +748,19 @@ async fn starts_over_when_the_server_cannot_calculate_changes() {
 
 #[tokio::test]
 async fn watching_syncs_again_when_the_server_pushes_a_change() {
+    let event = r#"data: {"@type":"StateChange","changed":{"A13824":{"Email":"s2"}}}"#;
+    let pushed = [": connected", "event: state", event, ""].join("\n");
+    watch_a_change(&pushed).await;
+}
+
+/// The server does not report what changed before it listened.
+#[tokio::test]
+async fn watching_finds_a_change_from_before_push_was_connected() {
+    watch_a_change(": connected").await;
+}
+
+/// Watches an account to which a message comes after the first sync.
+async fn watch_a_change(stream: &str) {
     let events =
         "https://sync.example.com/events?types={types}&closeafter={closeafter}&ping={ping}";
     let session = session("sync.example.com").replace(
@@ -764,13 +780,6 @@ async fn watching_syncs_again_when_the_server_pushes_a_change() {
         emails("s2", &[("e2", "Pushed")]),
         emails("s2", &[]),
     ]);
-    let stream = [
-        ": connected",
-        "event: state",
-        r#"data: {"@type":"StateChange","changed":{"A13824":{"Email":"s2"}}}"#,
-        "",
-    ]
-    .join("\n");
     let server = server("sync.example.com")
         .route(
             "GET https://sync.example.com/jmap/session",
@@ -784,7 +793,7 @@ async fn watching_syncs_again_when_the_server_pushes_a_change() {
             "GET https://sync.example.com/events?types=Email,Mailbox&closeafter=no&ping=60",
             200,
             None,
-            &stream,
+            stream,
         );
     let (core, id) = synced_account(server).await;
     let mut reports = Vec::new();

@@ -93,7 +93,8 @@ pub trait Transport: Send + Sync + 'static {
     }
 
     /// Opens a long-lived response, such as an EventSource stream, and hands each
-    /// line to `on_line` as it arrives. Returns the HTTP status once the stream ends.
+    /// line to `on_line` as it arrives, after an empty one once the server has accepted.
+    /// Returns the HTTP status once the stream ends.
     fn listen(
         &self,
         request: HttpRequest,
@@ -178,6 +179,7 @@ impl Transport for ReqwestTransport {
         if status != 200 {
             return Ok(status);
         }
+        on_line("");
         let mut pending = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(failure)? {
             pending.extend_from_slice(&chunk);
