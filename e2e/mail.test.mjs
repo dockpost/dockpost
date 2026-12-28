@@ -748,11 +748,23 @@ test("files dropped on the form go out with the message", { skip }, async () => 
       form,
     );
     await waitFor(until.elementLocated(By.css('form.compose ul .name[title="dropped.txt"]')));
+    // Pasting: a file is attached, and a file's bare address leaves the text alone.
+    const paste = (script) =>
+      driver.executeScript(
+        `const data = new DataTransfer(); ${script}
+        arguments[0].dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));`,
+        form.findElement(By.css(".editor")),
+      );
+    await driver.wait(until.elementIsEnabled(driver.findElement(inForm("Send"))), 5_000);
+    await paste('data.items.add(new File(["pasted"], "pasted.txt", { type: "text/plain" }));');
+    await waitFor(until.elementLocated(By.css('form.compose ul .name[title="pasted.txt"]')));
+    await paste('data.setData("text/plain", "file:///home/jane/notes.txt");');
+    await waitFor(until.elementLocated(By.xpath('//form//*[@role="alert"][contains(., "To attach a file")]')));
     await driver.wait(until.elementIsEnabled(driver.findElement(inForm("Send"))), 5_000).click();
     await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0, 20_000);
   });
   await driver.wait(async () => (await sentFiles(subject)) !== null, 20_000, "not on the server");
-  assert.deepEqual(await sentFiles(subject), { "dropped.txt": "dropped Grüße" });
+  assert.deepEqual(await sentFiles(subject), { "dropped.txt": "dropped Grüße", "pasted.txt": "pasted" });
 });
 
 test("an attachment is saved to the downloads folder", { skip }, async () => {
@@ -996,6 +1008,18 @@ test("several messages are picked and moved to the trash together, and one Undo 
     for (const subject of subjects) await waitFor(until.elementLocated(row(subject)), 30_000);
     const click = (subject, init) =>
       driver.executeScript("arguments[0].querySelector(arguments[2]).dispatchEvent(new MouseEvent('click', { bubbles: true, ...arguments[1] }))", driver.findElement(row(subject)), init, init.avatar ? ".avatar" : ".subject");
+    // With Shift and the arrows from the open message, and Escape lets go. Sent, not typed, for the lost Shift.
+    const press = (init) => driver.executeScript("document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...arguments[0] }))", init);
+    await openMessage(subjects[2]);
+    await press({ key: "ArrowDown", shiftKey: true });
+    await picked("2 messages selected");
+    await press({ key: "ArrowDown", shiftKey: true });
+    await picked("3 messages selected");
+    await press({ key: "ArrowUp", shiftKey: true });
+    await picked("2 messages selected");
+    await press({ key: "Escape" });
+    await waitFor(async () => (await driver.findElements(By.css(".list > .picked"))).length === 0);
+
     await click(subjects[2], { avatar: true });
     await picked("1 message selected");
     await click(subjects[0], { shiftKey: true });
