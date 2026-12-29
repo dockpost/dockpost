@@ -55,6 +55,7 @@ impl Error {
             Error::AddonInUse(_) => "addon-in-use",
             Error::FilesUnsupported => "files-unsupported",
             Error::FilesTooLarge(_) => "files-too-large",
+            Error::Unsupported => "unsupported",
         }
     }
 
@@ -86,7 +87,8 @@ impl Error {
             Error::Unauthorized
             | Error::NothingOffered
             | Error::MissingCredentials
-            | Error::FilesUnsupported => {
+            | Error::FilesUnsupported
+            | Error::Unsupported => {
                 return Vec::new();
             }
         };

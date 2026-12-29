@@ -2501,16 +2501,24 @@ async fn signs_in_to_outlook_with_the_registered_app() {
         ..OAuthProvider::default()
     };
 
+    // What the add-on's manifest asks for, whichever version this runs with.
+    let outlook = addons::Provider::<FakeServer>::graph().unwrap();
+    let scopes = outlook
+        .account
+        .unwrap()
+        .oauth
+        .unwrap()
+        .scopes
+        .join(" ")
+        .leak();
+    assert!(scopes.starts_with("User.Read Mail.ReadWrite"));
+
     let account = core
         .add_account_with_oauth(
             &found[0].provider,
             &found[0].server,
             &hinted,
-            browser_for(
-                "M.C5-code",
-                "05d9f99d-cf94-4861-82d3-bec4e1ad5762",
-                "User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Tasks.ReadWrite offline_access",
-            ),
+            browser_for("M.C5-code", "05d9f99d-cf94-4861-82d3-bec4e1ad5762", scopes),
         )
         .await
         .unwrap();
@@ -4153,4 +4161,152 @@ async fn messages_carry_the_name_the_user_set() {
         .unwrap();
     assert_eq!(accounts[0]["senderName"], "Jane  Bcc: x");
     assert_eq!(accounts[0]["signature"], "Jane");
+}
+
+fn folder(account: &AccountId, id: &str, parent: Option<&str>, role: Option<Role>) -> Mailbox {
+    Mailbox {
+        account: account.clone(),
+        remote_id: id.to_owned(),
+        name: id.to_owned(),
+        parent: parent.map(str::to_owned),
+        role,
+        sort_order: 0,
+        total: 0,
+        unread: 0,
+    }
+}
+
+#[tokio::test]
+async fn folders_change_at_once_and_go_through_the_trash() {
+    let (core, _, _, dir) = account_with_draft("folders", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "me");
+    core.cache()
+        .upsert_mailboxes(&[
+            folder(&id, "inbox", None, Some(Role::Inbox)),
+            folder(&id, "trash", None, Some(Role::Trash)),
+            folder(&id, "work", None, None),
+            folder(&id, "plans", Some("work"), None),
+        ])
+        .unwrap();
+    let writer = addon(r#"["mail:write"]"#);
+    let call = |method: &'static str, mut params: serde_json::Value| {
+        params["account"] = id.0.clone().into();
+        core.addon_call(&writer, method, params)
+    };
+    let parent = |folder: &str| {
+        let folders = core.cache().mailboxes(&id).unwrap();
+        let found = folders.into_iter().find(|f| f.remote_id == folder);
+        found.map(|f| (f.name, f.parent))
+    };
+
+    let create = serde_json::json!({ "name": " Trips ", "parent": "work" });
+    let created = call("mail.createFolder", create).await.unwrap();
+    assert_eq!(created, serde_json::json!({ "id": "id-Trips" }));
+    let trips = Some(("Trips".to_owned(), Some("work".to_owned())));
+    assert_eq!(parent("id-Trips"), trips);
+    // Only a new name: the folder stays where it is.
+    let rename = serde_json::json!({ "mailbox": "plans", "name": "Ideas" });
+    call("mail.updateFolder", rename).await.unwrap();
+    let ideas = Some(("Ideas".to_owned(), Some("work".to_owned())));
+    assert_eq!(parent("plans"), ideas);
+    let to_top = serde_json::json!({ "mailbox": "plans", "parent": null });
+    call("mail.updateFolder", to_top).await.unwrap();
+    assert_eq!(parent("plans"), Some(("Ideas".to_owned(), None)));
+
+    for refused in [
+        serde_json::json!({ "mailbox": "inbox", "name": "Mine" }),
+        serde_json::json!({ "mailbox": "work", "name": " " }),
+        serde_json::json!({ "mailbox": "work", "parent": "work" }),
+        serde_json::json!({ "mailbox": "work", "parent": "id-Trips" }),
+        serde_json::json!({ "mailbox": "work", "parent": "nowhere" }),
+    ] {
+        let error = call("mail.updateFolder", refused.clone()).await;
+        assert!(
+            matches!(error, Err(Error::InvalidParams(_))),
+            "{refused}: {error:?}"
+        );
+    }
+    let inbox = call(
+        "mail.removeFolder",
+        serde_json::json!({ "mailbox": "inbox" }),
+    );
+    assert!(matches!(inbox.await, Err(Error::InvalidParams(_))));
+
+    let work = serde_json::json!({ "mailbox": "work" });
+    let removed = call("mail.removeFolder", work.clone()).await.unwrap();
+    assert_eq!(removed, serde_json::json!({ "gone": false }));
+    let in_trash = Some(("work".to_owned(), Some("trash".to_owned())));
+    assert_eq!(parent("work"), in_trash);
+    let removed = call("mail.removeFolder", work).await.unwrap();
+    assert_eq!(removed, serde_json::json!({ "gone": true }));
+    assert_eq!((parent("work"), parent("id-Trips")), (None, None));
+    assert!(parent("plans").is_some());
+}
+
+#[tokio::test]
+async fn rules_reach_the_provider_only_when_they_make_sense() {
+    let (core, _, _, dir) = account_with_draft("rules", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "me");
+    core.cache()
+        .upsert_mailboxes(&[folder(&id, "news", None, None)])
+        .unwrap();
+    let writer = addon(r#"["mail:read", "mail:write"]"#);
+
+    let listed = core.addon_call(
+        &writer,
+        "mail.rules",
+        serde_json::json!({ "account": id.0 }),
+    );
+    let listed = listed.await.unwrap();
+    assert_eq!(listed["others"], true);
+    let mut rule = listed["rules"][0].clone();
+    assert_eq!(rule["moveTo"], "news");
+
+    let save = |rule: serde_json::Value| {
+        let params = serde_json::json!({ "account": id.0, "rule": rule });
+        core.addon_call(&writer, "mail.saveRule", params)
+    };
+    rule["from"] = serde_json::json!([" news@example.com ", ""]);
+    save(rule.clone()).await.unwrap();
+    for (field, value) in [
+        ("from", serde_json::json!([" "])),
+        ("from", serde_json::json!(["a\r\nb"])),
+        ("moveTo", serde_json::json!(null)),
+        ("moveTo", serde_json::json!("nowhere")),
+    ] {
+        let mut wrong = rule.clone();
+        wrong[field] = value;
+        let error = save(wrong).await;
+        assert!(
+            matches!(error, Err(Error::InvalidParams(_))),
+            "{field}: {error:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_printed_message_has_its_head_above_it_as_plain_text() {
+    let (core, _, _, dir) = account_with_draft("printed", with_files()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "me");
+    let params = serde_json::json!({
+        "account": id.0,
+        "email": "pictured",
+        "title": "Plans <b>now</b>",
+        "lines": ["From: Jane <jane@example.com>"],
+    });
+
+    let reader = addon(r#"["mail:read"]"#);
+    let printed = core.addon_call(&reader, "mail.print", params);
+    let url = printed.await.unwrap()["url"].as_str().unwrap().to_owned();
+
+    let html = core.rendered(url.rsplit('/').next().unwrap()).unwrap().html;
+    let head = html.find("Plans&#32;&lt;b&gt;now").unwrap();
+    assert!(
+        html.contains("From:&#32;Jane&#32;&lt;jane@example.com&gt;"),
+        "{html}"
+    );
+    assert!(head < html.find("Look: <img").unwrap());
 }

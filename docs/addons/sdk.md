@@ -55,7 +55,8 @@ Mail of every account that offers it. Each call needs the permission shown.
 `(): Promise<Account[]>` · `mail:read`. The accounts with mail: `id`, `name`,
 `server` and `firstSync`, and since `mail.store` 1.6 `senderName` and `signature`, which the
 user sets in Dockpost and which are empty until then. Dockpost puts the name on messages
-itself; the signature is plain text for the view to put below a message.
+itself; the signature is plain text for the view to put below a message. `features` (since 1.9)
+names what the account can do beyond that: `folders` and `rules`.
 
 ### mail.mailboxes()
 
@@ -140,6 +141,54 @@ is the current set without the source, plus the archive.
 `(ref: EmailRef): Promise<void>` · `mail:write`. Since `mail.store` 1.4. Removes an email
 for good, on the server and in the cache. Nothing brings it back, so ask first. What people
 call deleting is `mail.update()` into the mailbox with the role `trash`.
+
+### mail.print()
+
+`({ account, email, title, lines, loadRemote? }): Promise<void>` · `mail:read`. Since
+`mail.store` 1.9. Opens the email in a window of its own and the system's print dialog, where it
+can be saved as a PDF too. `title` and `lines` are plain text that stands above it, such as the
+subject, the people and the date in the user's language. Remote images are printed if the sender
+is trusted, or with `loadRemote`.
+
+### mail.createFolder()
+
+`({ account, name, parent? }): Promise<{ id }>` · `mail:write`. Since `mail.store` 1.9. Creates a
+folder inside `parent` or at the top. This and the two calls below change the server at once and
+fail without a connection. An account without `folders` in its `features` refuses them with
+`unsupported`.
+
+### mail.updateFolder()
+
+`({ account, mailbox, name?, parent? }): Promise<void>` · `mail:write`. Since `mail.store` 1.9.
+Renames a folder, moves it with all it holds into `parent`, or both. `parent: null` moves it to the
+top; without `parent` it stays where it is. Folders with a `role` stay as they are. A folder can
+have another `id` after it moved: read `mail.mailboxes()` again after the next `mail.synced`.
+
+### mail.removeFolder()
+
+`({ account, mailbox }): Promise<{ gone }>` · `mail:write`. Since `mail.store` 1.9. Moves a folder
+with all it holds into the trash. One that is somewhere in the trash already goes for good, with
+its emails and folders: ask first. `gone` says which it was.
+
+### mail.rules()
+
+`(account: string): Promise<{ rules, others }>` · `mail:read`. Since `mail.store` 1.9. The rules by
+which the server sorts incoming mail, also while Dockpost is not running, each
+`{ id, enabled, from, to, subject, moveTo, markSeen }`. A rule fits an email that contains one text
+of each list that is not empty; `to` includes `Cc`. The first rule that fits is the last. `others`
+says that the server has rules too that cannot be shown this way, such as from another program;
+they stay as they are. Only for accounts with `rules` in their `features`. It asks the server, so
+it fails without a connection.
+
+### mail.saveRule()
+
+`({ account, rule }): Promise<void>` · `mail:write`. Since `mail.store` 1.9. Changes the rule with
+that `id`, or adds one without an `id` at the end. A rule needs a text to look for, and `moveTo` or
+`markSeen`. It works on what arrives from then on.
+
+### mail.removeRule()
+
+`({ account, id }): Promise<void>` · `mail:write`. Since `mail.store` 1.9. Removes a rule.
 
 ### mail.drafts()
 

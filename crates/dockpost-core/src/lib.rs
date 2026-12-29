@@ -10,6 +10,7 @@ mod api;
 mod calendar;
 mod discovery;
 mod error_info;
+mod folders;
 mod http;
 mod oauth;
 mod outbox;
@@ -94,6 +95,8 @@ pub enum Error {
     AddonInUse(String),
     #[error("this account's provider cannot send files")]
     FilesUnsupported,
+    #[error("this account's provider cannot do this")]
+    Unsupported,
     #[error("a message holds at most {0} MB of files")]
     FilesTooLarge(u64),
 }

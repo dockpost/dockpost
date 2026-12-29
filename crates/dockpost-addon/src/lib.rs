@@ -124,7 +124,7 @@ pub enum Error {
 
 /// The contracts this Dockpost serves to add-ons, and their versions; see docs/addons/versioning.md.
 pub const CONTRACTS: &[(&str, &str)] = &[
-    ("mail.store", "1.8.0"),
+    ("mail.store", "1.9.0"),
     ("calendar.store", "1.0.0"),
     ("tasks.store", "1.0.0"),
 ];

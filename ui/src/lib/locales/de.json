@@ -106,6 +106,7 @@
   "error.addon-files": "Die Dateien des Add-ons ließen sich nicht ändern ({detail})",
   "error.addon-in-use": "Konten nutzen dieses Add-on noch; entferne sie zuerst",
   "error.files-unsupported": "Dieses Konto kann noch keine Dateien senden",
+  "error.unsupported": "Das geht mit diesem Konto nicht",
   "error.files-too-large": "Eine Nachricht fasst höchstens {limit} MB an Dateien",
   "addons.unsigned": "Nicht signiert: Niemand kann sagen, wer dieses Paket gemacht hat oder ob es verändert wurde. Installiere es nur, wenn du der Quelle vertraust.",
   "addons.keyChanged": "Mit einem anderen Autorenschlüssel ({key}) signiert als die installierte Version. Installiere es nur, wenn du weißt, warum sich der Schlüssel geändert hat.",

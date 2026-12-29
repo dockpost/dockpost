@@ -329,6 +329,8 @@ async fn addon_call(
             .await?;
         return Ok(core.addon_call(&manifest, &method, params).await?);
     }
+    let account = AccountId(params["account"].as_str().unwrap_or_default().to_owned());
+    let title = params["title"].as_str().unwrap_or_default().to_owned();
     let result = core.addon_call(&manifest, &method, params).await?;
     if method == "mail.sync" {
         // A fresh watcher syncs at once, without the retry delay, and tells every window.
@@ -336,6 +338,17 @@ async fn addon_call(
         for id in ids {
             watch(&app, AccountId(id));
         }
+        return Ok(serde_json::Value::Null);
+    }
+    if matches!(
+        method.as_str(),
+        "mail.createFolder" | "mail.updateFolder" | "mail.removeFolder"
+    ) {
+        // The server may have changed more than the cache was told, such as a moved folder's ID.
+        watch(&app, account);
+    }
+    if method == "mail.print" {
+        windows::print(&app, &title, result["url"].as_str().unwrap_or_default())?;
         return Ok(serde_json::Value::Null);
     }
     if let ("mail.unsubscribe", Some(page)) = (method.as_str(), result["open"].as_str()) {

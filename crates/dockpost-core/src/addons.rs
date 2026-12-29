@@ -27,14 +27,16 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.7.0;
-                export dockpost:provider/mail-attachments@1.7.0;
-                export dockpost:provider/mail-files@1.7.0;
-                export dockpost:provider/mail-recipients@1.7.0;
-                export dockpost:provider/mail-headers@1.7.0;
-                export dockpost:provider/mail-bodies@1.7.0;
-                export dockpost:provider/mail-search@1.7.0;
-                export dockpost:provider/mail-embedded@1.7.0;
+                include dockpost:provider/mail-html-provider@1.8.0;
+                export dockpost:provider/mail-attachments@1.8.0;
+                export dockpost:provider/mail-files@1.8.0;
+                export dockpost:provider/mail-recipients@1.8.0;
+                export dockpost:provider/mail-headers@1.8.0;
+                export dockpost:provider/mail-bodies@1.8.0;
+                export dockpost:provider/mail-search@1.8.0;
+                export dockpost:provider/mail-embedded@1.8.0;
+                export dockpost:provider/mail-folders@1.8.0;
+                export dockpost:provider/mail-rules@1.8.0;
             }
         ",
         path: "../../wit",
@@ -94,9 +96,11 @@ use bindings::exports::dockpost::provider::mail_attachments as files;
 use bindings::exports::dockpost::provider::mail_bodies as bodies;
 use bindings::exports::dockpost::provider::mail_embedded as embedded;
 use bindings::exports::dockpost::provider::mail_files as sending;
+use bindings::exports::dockpost::provider::mail_folders as folders;
 use bindings::exports::dockpost::provider::mail_headers as headers;
 use bindings::exports::dockpost::provider::mail_html as html;
 use bindings::exports::dockpost::provider::mail_recipients as recipients;
+use bindings::exports::dockpost::provider::mail_rules as rules;
 use bindings::exports::dockpost::provider::mail_search as search;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
@@ -236,6 +240,8 @@ struct MailPre<T: Transport> {
     bodies: Option<bodies::GuestIndices>,
     search: Option<search::GuestIndices>,
     embedded: Option<embedded::GuestIndices>,
+    folders: Option<folders::GuestIndices>,
+    rules: Option<rules::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -344,6 +350,9 @@ impl<T: Transport> Provider<T> {
                         search: search::GuestIndices::new(&pre).ok(),
                         // Since provider 1.7.
                         embedded: embedded::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.8.
+                        folders: folders::GuestIndices::new(&pre).ok(),
+                        rules: rules::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -477,6 +486,18 @@ impl<T: Transport> Provider<T> {
             .map(|embedded| embedded.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let folders = pre
+            .folders
+            .as_ref()
+            .map(|folders| folders.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
+        let rules = pre
+            .rules
+            .as_ref()
+            .map(|rules| rules.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
@@ -488,6 +509,8 @@ impl<T: Transport> Provider<T> {
             bodies,
             search,
             embedded,
+            folders,
+            rules,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -506,12 +529,26 @@ impl<T: Transport> Provider<T> {
             mail.bodies = None;
             mail.search = None;
             mail.embedded = None;
+            mail.folders = None;
+            mail.rules = None;
         }
     }
 
     /// Whether messages with files can go out through it.
     pub(crate) fn sends_files(&self) -> bool {
         self.mail.as_ref().is_some_and(|m| m.sending.is_some())
+    }
+
+    /// What views can offer beyond reading and writing mail.
+    pub(crate) fn features(&self) -> Vec<&'static str> {
+        let mail = self.mail.as_ref();
+        [
+            ("folders", mail.is_some_and(|m| m.folders.is_some())),
+            ("rules", mail.is_some_and(|m| m.rules.is_some())),
+        ]
+        .into_iter()
+        .filter_map(|(name, has)| has.then_some(name))
+        .collect()
     }
 
     /// Whether it hands out many bodies at once.
@@ -825,6 +862,10 @@ pub(crate) struct Instance<T: Transport> {
     search: Option<search::Guest>,
     /// Only for providers that name the images inside a message.
     embedded: Option<embedded::Guest>,
+    /// Only for providers whose folders can be changed.
+    folders: Option<folders::Guest>,
+    /// Only for providers whose server sorts mail by rules.
+    rules: Option<rules::Guest>,
     account: store::Account,
     limits: Limits,
 }
@@ -832,6 +873,7 @@ pub(crate) struct Instance<T: Transport> {
 pub(crate) use embedded::Image;
 pub(crate) use files::Attachment;
 pub(crate) use recipients::Addressees;
+pub(crate) use rules::{Rule, Rules};
 pub(crate) use sending::File;
 pub(crate) use store::{Changes, EmailUpdate, MessageBody, Outgoing, States};
 
@@ -987,6 +1029,64 @@ impl<T: Transport> Instance<T> {
         };
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let call = embedded.call_images(&mut self.store, &self.account, email);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn create_folder(
+        &mut self,
+        name: &str,
+        parent: Option<&str>,
+    ) -> Result<String, Error> {
+        let folders = self.folders.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = folders.call_create(&mut self.store, &self.account, name, parent);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn rename_folder(&mut self, mailbox: &str, name: &str) -> Result<(), Error> {
+        let folders = self.folders.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = folders.call_rename(&mut self.store, &self.account, mailbox, name);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// Returns the ID it has there.
+    pub(crate) async fn move_folder(
+        &mut self,
+        mailbox: &str,
+        parent: Option<&str>,
+    ) -> Result<String, Error> {
+        let folders = self.folders.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = folders.call_reparent(&mut self.store, &self.account, mailbox, parent);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn remove_folder(&mut self, mailbox: &str) -> Result<(), Error> {
+        let folders = self.folders.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = folders.call_remove(&mut self.store, &self.account, mailbox);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn rules(&mut self) -> Result<Rules, Error> {
+        let rules = self.rules.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = rules.call_all(&mut self.store, &self.account);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn save_rule(&mut self, rule: &Rule) -> Result<(), Error> {
+        let rules = self.rules.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = rules.call_save(&mut self.store, &self.account, rule);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn remove_rule(&mut self, id: &str) -> Result<(), Error> {
+        let rules = self.rules.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = rules.call_remove(&mut self.store, &self.account, id);
         Ok(within(self.limits, call).await??)
     }
 
