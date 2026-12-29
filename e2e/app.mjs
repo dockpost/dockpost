@@ -1,10 +1,11 @@
 // Starts the app under tauri-driver with a profile of its own and hands back a WebDriver
 // session; scripts/e2e.sh sets up the display, D-Bus and keyring around it.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 
 import { Builder, By, until } from "selenium-webdriver";
 
@@ -92,6 +93,24 @@ export async function launch({ setup = false } = {}) {
     },
   };
 }
+
+const DESKTOP = join(import.meta.dirname, "desktop.py");
+
+/** Shows the session's notifications: `shown` holds them, `click` clicks one. */
+export async function notifications() {
+  const daemon = spawn("python3", [DESKTOP, "notifications"], { stdio: ["pipe", "pipe", "inherit"] });
+  const shown = [];
+  const lines = createInterface({ input: daemon.stdout });
+  await new Promise((resolve, reject) => {
+    daemon.once("exit", () => reject(new Error("no notifications: is python3-gi installed?")));
+    lines.once("line", resolve);
+  });
+  lines.on("line", (line) => shown.push(JSON.parse(line)));
+  return { shown, click: ({ id }) => daemon.stdin.write(`${id}\n`), stop: () => daemon.kill() };
+}
+
+/** Closes the window with this title the way its close button does. */
+export const closeWindow = (title) => execFileSync("python3", [DESKTOP, "close", title]);
 
 /** The element whose text contains `text`, once it shows. */
 export function byText(driver, text, timeout = 10_000) {

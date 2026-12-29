@@ -40,6 +40,9 @@
     "allow-cancel-sign-in",
     "allow-account-identity",
     "allow-set-account-identity",
-    "allow-drop-events"
+    "allow-drop-events",
+    "allow-set-desktop",
+    "allow-opened-events",
+    "allow-quit"
   ]
 }

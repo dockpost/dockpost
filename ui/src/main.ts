@@ -4,7 +4,7 @@ import { mount } from "svelte";
 
 import App from "./App.svelte";
 import "./lib/tokens.css";
-import { windowView } from "./lib/core";
+import { quit, windowView } from "./lib/core";
 import { language, t } from "./lib/i18n.svelte";
 import { notify, registerCommand, shell } from "./lib/shell.svelte";
 import { applyTheme, loadTheme, saveTheme, type Theme } from "./lib/theme";
@@ -76,6 +76,14 @@ registerCommand({
       notify(t("core.unreachable"));
     }
   },
+});
+
+registerCommand({
+  id: "quit",
+  get title() {
+    return t("command.quit");
+  },
+  run: quit,
 });
 
 const target = document.getElementById("app");

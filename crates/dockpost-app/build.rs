@@ -42,6 +42,9 @@ fn main() {
         "search",
         "search_server",
         "drop_events",
+        "set_desktop",
+        "opened_events",
+        "quit",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build failed");

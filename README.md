@@ -139,7 +139,7 @@ docker rm -f dockpost-stalwart   # when done
 The end-to-end tests in `e2e/` drive a build of the app through its UI with
 WebDriver, headless and in a throwaway session (own X server, D-Bus, keyring and
 data folders). On Linux they need `tauri-driver` (`cargo install tauri-driver --locked`),
-WebKitWebDriver (`webkit2gtk-driver`), `xvfb-run` and `gnome-keyring`:
+WebKitWebDriver (`webkit2gtk-driver`), `xvfb-run`, `gnome-keyring` and `python3-gi`:
 
 ```sh
 npm run e2e

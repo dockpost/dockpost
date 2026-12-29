@@ -127,7 +127,7 @@ pub struct Closed {
 pub type Returns = Listeners<Closed>;
 
 /// The main window's label, as in tauri.conf.json.
-const MAIN: &str = "main";
+pub const MAIN: &str = "main";
 
 fn refused(message: &str) -> ErrorInfo {
     ErrorInfo::new("invalid-params", message.to_owned(), &[("detail", message)])

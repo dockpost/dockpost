@@ -42,7 +42,7 @@ jobs:
       - name: Install Tauri's system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev
 
       # The app crate embeds the built UI, so it must exist before cargo compiles it.
       - name: Build the UI
@@ -108,7 +108,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev \
-            webkit2gtk-driver xvfb gnome-keyring dbus-daemon
+            libayatana-appindicator3-dev webkit2gtk-driver xvfb gnome-keyring dbus-daemon python3-gi
 
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install

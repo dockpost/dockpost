@@ -105,9 +105,10 @@ answers; if it is empty, answer the sender. Null if its provider cannot tell, in
 ### mail.attachments()
 
 `(ref: EmailRef): Promise<Attachment[]>` · `mail:read`. Since `mail.store` 1.2. The
-email's attachments, each `{ id, name, type, size }`: `name` is the file name the sender
-gave, or null; `type` a media type such as `application/pdf`; `size` in bytes. Empty if
-the email has none or its provider serves no attachments.
+email's attachments, each `{ id, name, type, size, embedded }`: `name` is the file name the sender
+gave, or null; `type` a media type such as `application/pdf`; `size` in bytes. `embedded`
+(since 1.8) marks an image that the message shows in its text, which a list of attachments can
+leave out. Empty if the email has none or its provider serves no attachments.
 
 ### mail.saveAttachment()
 
@@ -152,10 +153,22 @@ device at once and saves it to the server when reachable. Pass `draft` to update
 `message.html` (since `mail.store` 1.1) is the formatted body, with `message.text` as its
 plain-text alternative; the core keeps only formatting, lists, quotes and links of it.
 
+### mail.editDraft()
+
+`(ref: EmailRef): Promise<{ id }>` · `mail:write`. Since `mail.store` 1.8. Takes over a draft
+from the server that was written elsewhere, such as on another device, with its text,
+recipients and files, and resolves to the draft here, to be read from `mail.drafts()`. If that
+email is a draft here already, it is that one. Saving or sending the draft replaces the
+server's copy. One that has files from the server stays on this device until it is sent, since
+drafts are saved without their files. Fails with `invalid-params` if the email is no draft or
+is gone.
+
 ### mail.discardDraft()
 
-`({ account, draft }): Promise<void>` · `mail:write`. Removes a draft here and on the
-server.
+`({ account, draft, keepOnServer? }): Promise<void>` · `mail:write`. Removes a draft here and
+on the server. With `keepOnServer` (since `mail.store` 1.8) it goes only from this device, such
+as after `mail.editDraft()` when the user changed nothing; that fails with `invalid-params` if
+the server does not have the draft as it is here.
 
 ### mail.attach()
 

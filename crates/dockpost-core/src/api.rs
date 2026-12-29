@@ -3,7 +3,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 use base64::Engine as _;
 use dockpost_addon::{Manifest, Permission};
@@ -11,10 +11,10 @@ use dockpost_cache::{DraftFile, Holder};
 use dockpost_model::{AccountId, Address, Email, Mailbox};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
+use tokio::sync::OnceCell;
 use url::Url;
 
-use crate::addons::{Attachment, EmailUpdate, Instance, store};
+use crate::addons::{Attachment, EmailUpdate, Image, Instance, store};
 use crate::http::{HttpRequest, Method, Transport};
 use crate::outbox::{Message, fits, size};
 use crate::render::{self, Rendered};
@@ -30,9 +30,22 @@ const MAX_STORED_BYTES: u64 = 1 << 20;
 const MAX_KEY_LENGTH: usize = 200;
 /// The largest attachment Dockpost downloads.
 const MAX_ATTACHMENT: usize = 256 << 20;
+/// The largest image shown inside a message.
+const MAX_IMAGE: usize = 20 << 20;
 /// How much larger than its content a server may say a file is: Graph counts some
 /// hundred bytes of properties.
 const SIZE_SLACK: u64 = 4096;
+
+/// A rendered message, for the app to serve under its unguessable token.
+#[derive(Clone)]
+pub(crate) struct Page {
+    token: String,
+    rendered: Rendered,
+    account: AccountId,
+    email: String,
+    /// The images inside it, asked for with the first one shown.
+    images: Arc<OnceCell<Vec<Image>>>,
+}
 
 impl<T: Transport> Core<T> {
     /// Runs `method` for the add-on `manifest` describes, if its permissions allow it.
@@ -164,7 +177,7 @@ impl<T: Transport> Core<T> {
             }
             "mail.attachments" => {
                 let params: EmailParams = parse(method, params)?;
-                let attachments = self
+                let (attachments, shown) = self
                     .attachments(&AccountId(params.account), &params.email)
                     .await?;
                 to_json(attachments.into_iter().map(|a| {
@@ -173,6 +186,7 @@ impl<T: Transport> Core<T> {
                         "name": a.name,
                         "type": a.media_type,
                         "size": a.size,
+                        "embedded": shown.contains(&a.id),
                     })
                 }))
             }
@@ -270,6 +284,13 @@ impl<T: Transport> Core<T> {
                 self.cache().remove_file(&id, &params.draft, params.file)?;
                 Ok(file_views(self.draft_files(&id, &params.draft)?))
             }
+            "mail.editDraft" => {
+                let params: EmailParams = parse(method, params)?;
+                let id = self
+                    .edit_draft(&AccountId(params.account), &params.email)
+                    .await?;
+                Ok(serde_json::json!({ "id": id }))
+            }
             "mail.saveDraft" => {
                 let params: DraftParams = parse(method, params)?;
                 let id = self
@@ -278,9 +299,13 @@ impl<T: Transport> Core<T> {
                 Ok(serde_json::json!({ "id": id }))
             }
             "mail.discardDraft" => {
-                let params: DraftRef = parse(method, params)?;
-                self.discard_draft(&AccountId(params.account), &params.draft)
-                    .await?;
+                let params: DiscardParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                if params.keep_on_server {
+                    self.let_go_of_draft(&id, &params.draft)?;
+                } else {
+                    self.discard_draft(&id, &params.draft).await?;
+                }
                 Ok(Value::Null)
             }
             "mail.send" => {
@@ -338,13 +363,45 @@ impl<T: Transport> Core<T> {
         }
     }
 
+    /// An email as views get it, such as for their `show` event.
+    pub fn email_view(&self, id: &AccountId, email: &str) -> Result<Option<Value>, Error> {
+        let email = self.cache().email(id, email)?;
+        let view = |e| serde_json::to_value(EmailView::from(e)).expect("views always serialize");
+        Ok(email.map(view))
+    }
+
     /// The rendered message a `mail.message` URL names, for the app to serve.
     pub fn rendered(&self, token: &str) -> Option<Rendered> {
+        self.page(token).map(|page| page.rendered)
+    }
+
+    fn page(&self, token: &str) -> Option<Page> {
         let pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
-        pages
+        pages.iter().find(|page| page.token == token).cloned()
+    }
+
+    /// An image inside the message rendered as `token`: its type and its bytes.
+    pub async fn embedded_image(
+        &self,
+        token: &str,
+        content_id: &str,
+    ) -> Result<Option<(String, Vec<u8>)>, Error> {
+        let Some(page) = self.page(token) else {
+            return Ok(None);
+        };
+        let mut provider = self.start(&page.account).await?;
+        let images = page
+            .images
+            .get_or_try_init(|| provider.images(&page.email))
+            .await?;
+        let found = images
             .iter()
-            .find(|(t, _)| t == token)
-            .map(|(_, page)| page.clone())
+            .find(|i| i.content_id == content_id && i.file.media_type.starts_with("image/"));
+        let Some(Image { file, .. }) = found else {
+            return Ok(None);
+        };
+        let bytes = self.download(&mut provider, file, MAX_IMAGE).await?;
+        Ok(Some((file.media_type.clone(), bytes)))
     }
 
     async fn message(
@@ -361,19 +418,46 @@ impl<T: Transport> Core<T> {
         let Some(body) = self.body(id, email).await? else {
             return Ok(None);
         };
-        let page = render::message(body.html.as_deref(), body.text.as_deref(), remote_allowed);
         let token = oauth::random_token()?;
+        let (html, text) = (body.html.as_deref(), body.text.as_deref());
+        let rendered = render::message(&token, html, text, remote_allowed);
         let mut pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
         if pages.len() == MAX_RENDERED {
             pages.pop_front();
         }
-        pages.push_back((token.clone(), page.clone()));
-        Ok(Some((token, page)))
+        pages.push_back(Page {
+            token: token.clone(),
+            rendered: rendered.clone(),
+            account: id.clone(),
+            email: email.to_owned(),
+            images: Arc::default(),
+        });
+        Ok(Some((token, rendered)))
     }
 
-    async fn attachments(&self, id: &AccountId, email: &str) -> Result<Vec<Attachment>, Error> {
+    /// An email's attachments, and the IDs of those its text shows.
+    async fn attachments(
+        &self,
+        id: &AccountId,
+        email: &str,
+    ) -> Result<(Vec<Attachment>, Vec<String>), Error> {
         let mut provider = self.start(id).await?;
-        provider.attachments(email).await
+        let attachments = provider.attachments(email).await?;
+        if attachments.is_empty() {
+            return Ok((attachments, Vec::new()));
+        }
+        let html = self.body(id, email).await?.and_then(|body| body.html);
+        let shown = html.as_deref().map(render::embedded).unwrap_or_default();
+        if shown.is_empty() {
+            return Ok((attachments, Vec::new()));
+        }
+        let images = provider.images(email).await?;
+        let shown = images
+            .into_iter()
+            .filter(|i| shown.contains(&i.content_id) && i.file.media_type.starts_with("image/"))
+            .map(|i| i.file.id)
+            .collect();
+        Ok((attachments, shown))
     }
 
     /// An instance of the provider that serves the account.
@@ -391,25 +475,51 @@ impl<T: Transport> Core<T> {
     ) -> Result<(), Error> {
         let held = size(&self.may_attach(id, draft)?);
         let mut provider = self.start(from).await?;
-        let attachments = provider.attachments(email).await?;
-        fits(
-            attachments
-                .iter()
-                .fold(held, |sum, a| sum.saturating_add(a.size)),
-        )?;
-        let mut files = Vec::new();
-        for attachment in &attachments {
-            files.push(self.download(&mut provider, attachment).await?);
-        }
-        // Again, with the sizes they turned out to have, and the draft as it is by now.
+        let files = self.files_of(&mut provider, email, held).await?;
+        // Again, with the draft as it is by now.
         let held = size(&self.may_attach(id, draft)?);
-        fits(files.iter().fold(held, |sum, f| sum + f.len() as u64))?;
+        fits(
+            files
+                .iter()
+                .fold(held, |sum, f| sum + f.content.len() as u64),
+        )?;
         let cache = self.cache();
-        for (attachment, content) in attachments.iter().zip(&files) {
-            let name = file_name(attachment.name.as_deref());
-            cache.add_file(id, draft, &name, &attachment.media_type, content)?;
+        for file in &files {
+            cache.add_file(id, draft, &file.name, &file.media_type, &file.content)?;
         }
         Ok(())
+    }
+
+    /// Downloads the files of an email, images inside its text included, for a draft that
+    /// holds `held` bytes already.
+    pub(crate) async fn files_of(
+        &self,
+        provider: &mut Instance<T>,
+        email: &str,
+        held: u64,
+    ) -> Result<Vec<Downloaded>, Error> {
+        let mut attachments = provider.attachments(email).await?;
+        for Image { file, .. } in provider.images(email).await? {
+            if !attachments.iter().any(|a| a.id == file.id) {
+                attachments.push(file);
+            }
+        }
+        let sizes = attachments.iter().map(|a| a.size);
+        fits(sizes.fold(held, u64::saturating_add))?;
+        let mut files = Vec::new();
+        let mut total = held;
+        for attachment in attachments {
+            let content = self.download(provider, &attachment, MAX_ATTACHMENT).await?;
+            // The size it turned out to have.
+            total += content.len() as u64;
+            fits(total)?;
+            files.push(Downloaded {
+                name: file_name(attachment.name.as_deref()),
+                media_type: attachment.media_type,
+                content,
+            });
+        }
+        Ok(files)
     }
 
     /// Downloads one attachment into the downloads folder, under a name no other file has
@@ -432,7 +542,7 @@ impl<T: Transport> Core<T> {
             .ok_or_else(|| {
                 Error::InvalidParams(format!("mail.saveAttachment: no attachment {attachment}"))
             })?;
-        let bytes = self.download(&mut provider, &found).await?;
+        let bytes = self.download(&mut provider, &found, MAX_ATTACHMENT).await?;
         std::fs::create_dir_all(&dir).map_err(|e| Error::Addon(e.to_string()))?;
         save_new(&dir, &file_name(found.name.as_deref()), &bytes)
             .map_err(|e| Error::Addon(format!("cannot save the attachment: {e}")))
@@ -442,6 +552,7 @@ impl<T: Transport> Core<T> {
         &self,
         provider: &mut Instance<T>,
         found: &Attachment,
+        limit: usize,
     ) -> Result<Vec<u8>, Error> {
         let url = Url::parse(&found.url).map_err(|_| Error::InvalidServer(found.url.clone()))?;
         let mut attempts = 0;
@@ -453,7 +564,7 @@ impl<T: Transport> Core<T> {
                 headers: Vec::new(),
                 body: None,
             };
-            let (status, bytes) = self.http.fetch(request, MAX_ATTACHMENT).await?;
+            let (status, bytes) = self.http.fetch(request, limit).await?;
             if status != 200 {
                 return Err(Error::HttpStatus(status));
             }
@@ -502,6 +613,13 @@ impl<T: Transport> Core<T> {
             .and_then(|e| e.from.into_iter().next())
             .map(|a| a.email))
     }
+}
+
+/// A file of an email, on its way into a draft.
+pub(crate) struct Downloaded {
+    pub(crate) name: String,
+    pub(crate) media_type: String,
+    pub(crate) content: Vec<u8>,
 }
 
 /// A file name from the one the sender gave: no folders, nothing hidden, never empty.
@@ -566,6 +684,7 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         "mail.update"
         | "mail.remove"
         | "mail.allowRemoteContent"
+        | "mail.editDraft"
         | "mail.saveDraft"
         | "mail.discardDraft"
         | "mail.attach"
@@ -694,6 +813,16 @@ struct DetachParams {
     account: String,
     draft: String,
     file: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct DiscardParams {
+    account: String,
+    draft: String,
+    /// Forgets only what this device holds of it.
+    #[serde(default)]
+    keep_on_server: bool,
 }
 
 #[derive(Deserialize)]

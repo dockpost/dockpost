@@ -117,6 +117,8 @@ export interface Attachment {
   type: string;
   /** In bytes. */
   size: number;
+  /** An image the message shows in its text, so it need not be listed. Since `mail.store` 1.8. */
+  embedded: boolean;
 }
 
 /** Changes to one email; leave out what stays as it is. Moving replaces `mailboxes`. */
@@ -413,7 +415,19 @@ export interface Dockpost {
     drafts(account: string): Promise<Draft[]>;
     /** Keeps a draft here at once and on the server when reachable. Needs `mail:write`. */
     saveDraft(params: { account: string; draft?: string; message: OutgoingMessage }): Promise<{ id: string }>;
-    discardDraft(params: { account: string; draft: string }): Promise<void>;
+    /**
+     * Takes over a draft that was written elsewhere, such as on another device, and resolves to
+     * the draft here, with its text, recipients and files; the same one if it is open already.
+     * Saving or sending that replaces the server's copy; while it has files from there, only
+     * sending does. Since `mail.store` 1.8. Needs `mail:write`.
+     */
+    editDraft(ref: EmailRef): Promise<{ id: string }>;
+    /**
+     * Removes a draft here and on the server. With `keepOnServer` (since `mail.store` 1.8) only
+     * here, such as after `editDraft` when the user changed nothing; it fails if the server does
+     * not have the draft as it is here. Needs `mail:write`.
+     */
+    discardDraft(params: { account: string; draft: string; keepOnServer?: boolean }): Promise<void>;
     /**
      * Adds files to a saved draft and resolves to all its files: `"dialog"` lets the user
      * choose them, another draft hands over its own, such as when the sender changes, an
@@ -670,6 +684,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       remove: (ref) => call("mail.remove", ref),
       drafts: (account) => call("mail.drafts", { account }),
       saveDraft: (params) => call("mail.saveDraft", params),
+      editDraft: (ref) => call("mail.editDraft", ref),
       discardDraft: (params) => call("mail.discardDraft", params),
       attach: async ({ from, ...draft }) => {
         if (!Array.isArray(from)) return call("mail.attach", { ...draft, from });

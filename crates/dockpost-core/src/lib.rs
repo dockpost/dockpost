@@ -126,8 +126,8 @@ pub struct Core<T: Transport> {
     addon_data: Option<(PathBuf, [u8; 32])>,
     /// Where saved attachments go; without it they cannot be saved.
     downloads: Option<PathBuf>,
-    /// Rendered messages by the unguessable token in their URL, newest last.
-    pages: Mutex<VecDeque<(String, render::Rendered)>>,
+    /// Rendered messages, newest last.
+    pages: Mutex<VecDeque<api::Page>>,
     /// One outbox replay at a time, so nothing is sent or changed twice.
     flushing: tokio::sync::Mutex<()>,
     /// Wakes [`Core::next_due`] when a message is held back.

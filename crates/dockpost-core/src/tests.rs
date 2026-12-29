@@ -2,7 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Once;
 
 use super::*;
-use dockpost_model::Timestamp;
+use dockpost_model::{Email, Role, Timestamp};
 
 const PASSWORD: &str = "correct horse battery staple";
 
@@ -3217,7 +3217,7 @@ async fn an_attachment_is_saved_under_a_name_no_other_file_has() {
 
     assert_eq!(
         listed,
-        serde_json::json!([{ "id": "1", "name": "report.pdf", "type": "application/pdf", "size": 4 }]),
+        serde_json::json!([{ "id": "1", "name": "report.pdf", "type": "application/pdf", "size": 4, "embedded": false }]),
         "the view never sees where the file is"
     );
     assert_eq!(first["path"], dir.join("report.pdf").to_str().unwrap());
@@ -3560,6 +3560,177 @@ async fn the_server_finds_what_is_not_on_the_device() {
     );
     assert_eq!(found["emails"][1]["email"]["id"], "old");
     assert_eq!(subject(&core, &id, "old").as_deref(), Some("Subject old"));
+}
+
+/// An email of the account `me`, a moment old, in a mailbox called like its role.
+fn cached(core: &Core<FakeServer>, id: &AccountId, email: &str, role: Role) {
+    let mailbox = format!("{role:?}").to_lowercase();
+    let mut cache = core.cache();
+    cache
+        .upsert_mailboxes(&[Mailbox {
+            account: id.clone(),
+            remote_id: mailbox.clone(),
+            name: mailbox.clone(),
+            parent: None,
+            role: Some(role),
+            sort_order: 0,
+            total: 0,
+            unread: 0,
+        }])
+        .unwrap();
+    let email = Email {
+        account: id.clone(),
+        remote_id: email.to_owned(),
+        thread: "talk".to_owned(),
+        mailboxes: vec![mailbox],
+        flags: Default::default(),
+        from: Vec::new(),
+        to: Vec::new(),
+        subject: format!("Subject {email}"),
+        received_at: Timestamp::now(),
+        preview: String::new(),
+        size: 0,
+        has_attachment: true,
+    };
+    cache.upsert_emails(&[email]).unwrap();
+}
+
+fn with_files() -> FakeServer {
+    let server = "GET https://me.example.com/files";
+    FakeServer::default()
+        .route(&format!("{server}/pictured"), 200, None, "%PDF")
+        .route(&format!("{server}/logo"), 200, None, "PNG")
+}
+
+#[tokio::test]
+async fn an_image_inside_a_message_shows_in_its_place_and_not_among_the_attachments() {
+    let (core, _, _, dir) = account_with_draft("pictured", with_files()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "me");
+    let reader = addon(r#"["mail:read"]"#);
+    let email = serde_json::json!({ "account": id.0, "email": "pictured" });
+
+    let message = core.addon_call(&reader, "mail.message", email.clone());
+    let url = message.await.unwrap()["url"].as_str().unwrap().to_owned();
+    let token = url.rsplit('/').next().unwrap();
+    let html = core.rendered(token).unwrap().html;
+    let encoded = html.split(&format!("{url}/")).nth(1).unwrap();
+    let content_id = render::content_id(encoded.split('"').next().unwrap()).unwrap();
+
+    let image = core.embedded_image(token, &content_id).await.unwrap();
+    assert_eq!(image, Some(("image/png".to_owned(), b"PNG".to_vec())));
+    let other = core.embedded_image(token, "other").await.unwrap();
+    assert_eq!(other, None);
+    let guessed = core.embedded_image("guessed", &content_id).await.unwrap();
+    assert_eq!(guessed, None);
+
+    let listed = core.addon_call(&reader, "mail.attachments", email).await;
+    let listed = listed.unwrap();
+    assert_eq!(listed[0]["embedded"], false);
+    assert_eq!(listed[1]["embedded"], true);
+}
+
+#[tokio::test]
+async fn a_draft_from_elsewhere_goes_on_here_and_keeps_its_files_on_the_server() {
+    let (core, _, _, dir) = account_with_draft("elsewhere", with_files()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "me");
+    cached(&core, &id, "first", Role::Inbox);
+    cached(&core, &id, "pictured", Role::Drafts);
+    let writer = addon(r#"["mail:read", "mail:write"]"#);
+    let call = |method: &'static str, params| core.addon_call(&writer, method, params);
+    let edit = |email: &str| serde_json::json!({ "account": id.0, "email": email });
+    let drafts = || async {
+        let account = serde_json::json!({ "account": id.0 });
+        call("mail.drafts", account).await.unwrap()
+    };
+
+    let received = call("mail.editDraft", edit("first")).await;
+    assert!(matches!(received, Err(Error::InvalidParams(_))));
+
+    let opened = call("mail.editDraft", edit("pictured")).await.unwrap();
+    let again = call("mail.editDraft", edit("pictured")).await.unwrap();
+    assert_eq!(opened, again, "one draft, however often it is opened");
+    let draft = drafts().await[0].clone();
+    assert_eq!(draft["remoteId"], "pictured");
+    assert_eq!(draft["saved"], true);
+    let message = &draft["message"];
+    assert_eq!(message["subject"], "Subject pictured");
+    assert_eq!(message["to"][0]["email"], "to@example.com");
+    assert_eq!(message["cc"][0]["email"], "cc@example.com");
+    assert_eq!(message["text"], "Look:");
+    assert_eq!(message["replyToEmail"], "first");
+    let names: Vec<_> = draft["files"].as_array().unwrap().iter().collect();
+    assert_eq!(names.len(), 2);
+    assert_eq!(names[1]["name"], "logo.png");
+
+    // Changed here, it stays here: the server's copy has the files.
+    let changed = serde_json::json!({
+        "account": id.0, "draft": opened["id"],
+        "message": { "to": [], "subject": "Changed", "text": "More" },
+    });
+    call("mail.saveDraft", changed.clone()).await.unwrap();
+    let draft = drafts().await[0].clone();
+    assert_eq!(draft["saved"], false);
+    assert_eq!(draft["remoteId"], "pictured");
+    let keep = serde_json::json!({
+        "account": id.0, "draft": opened["id"], "keepOnServer": true,
+    });
+    let refused = call("mail.discardDraft", keep.clone()).await;
+    assert!(
+        matches!(refused, Err(Error::InvalidParams(_))),
+        "changes are not dropped"
+    );
+
+    // Without files there is nothing to lose: the server gets the new version.
+    for file in draft["files"].as_array().unwrap() {
+        let detach =
+            serde_json::json!({ "account": id.0, "draft": opened["id"], "file": file["id"] });
+        call("mail.detach", detach).await.unwrap();
+    }
+    call("mail.saveDraft", changed).await.unwrap();
+    let draft = drafts().await[0].clone();
+    assert_eq!(draft["saved"], true);
+    assert_eq!(draft["remoteId"], "text");
+
+    call("mail.discardDraft", keep).await.unwrap();
+    assert_eq!(drafts().await, serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn only_unread_mail_that_comes_after_the_first_sync_is_news() {
+    let (core, _, _, dir) = account_with_draft("news", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "me");
+    let news = || -> Vec<String> {
+        let new = core.new_mail(&id).unwrap();
+        new.into_iter().map(|e| e.remote_id).collect()
+    };
+    let now = Timestamp::now().as_second();
+    let received = |email: &str, seconds: i64, seen: bool, role| {
+        cached(&core, &id, email, role);
+        let mut cache = core.cache();
+        let mut email = cache.email(&id, email).unwrap().unwrap();
+        email.received_at = Timestamp::from_second(now + seconds).unwrap();
+        email.flags.seen = seen;
+        cache.upsert_emails(&[email]).unwrap();
+    };
+
+    received("before", -60, false, Role::Inbox);
+    assert_eq!(news(), [""; 0], "what was there is no news");
+    received("new", -20, false, Role::Inbox);
+    received("read", -19, true, Role::Inbox);
+    received("junk", -18, false, Role::Junk);
+    received("backlog", -86_400, false, Role::Inbox);
+    assert_eq!(news(), ["new"]);
+    assert_eq!(news(), [""; 0], "told once");
+
+    // Servers count in seconds, and one with a wrong clock must not hide what follows.
+    received("ahead", 86_400, false, Role::Inbox);
+    assert_eq!(news(), ["ahead"]);
+    received("same second", -20, false, Role::Inbox);
+    assert_eq!(news(), ["same second"]);
+    assert_eq!(news(), [""; 0], "told once");
 }
 
 #[tokio::test]
@@ -3939,7 +4110,7 @@ async fn outlook_attachments_are_listed_and_saved_but_attached_messages_are_not(
 
     assert_eq!(
         attachments,
-        serde_json::json!([{ "id": "AAMkAtt=", "name": "minutes.pdf", "type": "application/pdf", "size": 4 }])
+        serde_json::json!([{ "id": "AAMkAtt=", "name": "minutes.pdf", "type": "application/pdf", "size": 4, "embedded": false }])
     );
     assert_eq!(saved["path"], dir.join("minutes.pdf").to_str().unwrap());
     assert_eq!(std::fs::read(dir.join("minutes.pdf")).unwrap(), b"%PDF");

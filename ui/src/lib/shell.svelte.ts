@@ -33,6 +33,8 @@ export const shell = $state({
   badges: {} as Record<string, number>,
   /** Counts installs and uninstalls, so the views are listed again. */
   addonsChanged: 0,
+  /** Counts changes to the choices about notifications and the background. */
+  desktopChanged: 0,
 });
 
 /** Brings a view to the front, over the store too. */

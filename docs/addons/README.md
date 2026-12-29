@@ -93,7 +93,7 @@ installing, and again when an update asks for more.
 | Permission | Allows |
 |---|---|
 | `mail:read` | `mail.accounts`, `mailboxes`, `people`, `emails`, `message`, `content`, `recipients`, `attachments`, `saveAttachment`, `canUnsubscribe`, `drafts`, `outbox`, `sync` |
-| `mail:write` | `mail.update`, `remove`, `allowRemoteContent`, `saveDraft`, `discardDraft`, `attach`, `detach`, `editSend` |
+| `mail:write` | `mail.update`, `remove`, `allowRemoteContent`, `editDraft`, `saveDraft`, `discardDraft`, `attach`, `detach`, `editSend` |
 | `mail:send` | `mail.send`, `retrySend`, `unsubscribe` |
 | `calendar:read` | `calendar.calendars`, `events` |
 | `calendar:write` | `calendar.create`, `update`, `remove` |

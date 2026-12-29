@@ -27,13 +27,14 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.6.0;
-                export dockpost:provider/mail-attachments@1.6.0;
-                export dockpost:provider/mail-files@1.6.0;
-                export dockpost:provider/mail-recipients@1.6.0;
-                export dockpost:provider/mail-headers@1.6.0;
-                export dockpost:provider/mail-bodies@1.6.0;
-                export dockpost:provider/mail-search@1.6.0;
+                include dockpost:provider/mail-html-provider@1.7.0;
+                export dockpost:provider/mail-attachments@1.7.0;
+                export dockpost:provider/mail-files@1.7.0;
+                export dockpost:provider/mail-recipients@1.7.0;
+                export dockpost:provider/mail-headers@1.7.0;
+                export dockpost:provider/mail-bodies@1.7.0;
+                export dockpost:provider/mail-search@1.7.0;
+                export dockpost:provider/mail-embedded@1.7.0;
             }
         ",
         path: "../../wit",
@@ -91,6 +92,7 @@ pub(crate) use account_bindings::exports::dockpost::provider::account;
 use bindings::dockpost::provider::{database, http};
 use bindings::exports::dockpost::provider::mail_attachments as files;
 use bindings::exports::dockpost::provider::mail_bodies as bodies;
+use bindings::exports::dockpost::provider::mail_embedded as embedded;
 use bindings::exports::dockpost::provider::mail_files as sending;
 use bindings::exports::dockpost::provider::mail_headers as headers;
 use bindings::exports::dockpost::provider::mail_html as html;
@@ -233,6 +235,7 @@ struct MailPre<T: Transport> {
     headers: Option<headers::GuestIndices>,
     bodies: Option<bodies::GuestIndices>,
     search: Option<search::GuestIndices>,
+    embedded: Option<embedded::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -339,6 +342,8 @@ impl<T: Transport> Provider<T> {
                         // Since provider 1.6.
                         bodies: bodies::GuestIndices::new(&pre).ok(),
                         search: search::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.7.
+                        embedded: embedded::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -466,6 +471,12 @@ impl<T: Transport> Provider<T> {
             .map(|search| search.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let embedded = pre
+            .embedded
+            .as_ref()
+            .map(|embedded| embedded.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
@@ -476,6 +487,7 @@ impl<T: Transport> Provider<T> {
             headers,
             bodies,
             search,
+            embedded,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -493,6 +505,7 @@ impl<T: Transport> Provider<T> {
             mail.headers = None;
             mail.bodies = None;
             mail.search = None;
+            mail.embedded = None;
         }
     }
 
@@ -810,10 +823,13 @@ pub(crate) struct Instance<T: Transport> {
     bodies: Option<bodies::Guest>,
     /// Only for providers whose server can search.
     search: Option<search::Guest>,
+    /// Only for providers that name the images inside a message.
+    embedded: Option<embedded::Guest>,
     account: store::Account,
     limits: Limits,
 }
 
+pub(crate) use embedded::Image;
 pub(crate) use files::Attachment;
 pub(crate) use recipients::Addressees;
 pub(crate) use sending::File;
@@ -961,6 +977,16 @@ impl<T: Transport> Instance<T> {
         };
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let call = files.call_attachments(&mut self.store, &self.account, email);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// The images inside the email; none if the provider cannot tell.
+    pub(crate) async fn images(&mut self, email: &str) -> Result<Vec<Image>, Error> {
+        let Some(embedded) = &self.embedded else {
+            return Ok(Vec::new());
+        };
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = embedded.call_images(&mut self.store, &self.account, email);
         Ok(within(self.limits, call).await??)
     }
 

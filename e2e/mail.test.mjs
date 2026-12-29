@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 
 import { Key } from "selenium-webdriver";
 
-import { By, launch, until } from "./app.mjs";
+import { By, closeWindow, launch, notifications, until } from "./app.mjs";
 
 const SERVER = "http://localhost:8080";
 const USER = "jane@example.com";
@@ -18,6 +18,7 @@ const skip = !process.env.DOCKPOST_E2E_STALWART && "needs DOCKPOST_E2E_STALWART 
 
 let app;
 let driver;
+let desktop;
 
 let known;
 /** The test account's JMAP session, asked for once: the server limits requests per minute. */
@@ -201,7 +202,6 @@ async function seenOfSeeded() {
   return Boolean(email.keywords?.$seen);
 }
 
-/** Puts a message from someone else into the Inbox, with a text or an HTML body. */
 /** Uploads `text` as a blob and returns its ID. */
 async function upload(text) {
   const auth = { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}` };
@@ -215,6 +215,7 @@ async function upload(text) {
   return (await response.json()).blobId;
 }
 
+/** Puts a message from someone else into the Inbox, with a text or an HTML body. */
 async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc, headers, receivedAt, from = { name: "Sam Sender", email: "sam@example.org" }, role = "inbox" }) {
   const [{ list }] = await jmap([["Mailbox/get", {}]]);
   const mailbox = list.find((m) => m.role === role).id;
@@ -284,11 +285,15 @@ before(async () => {
   // What the file dialog would return.
   process.env.DOCKPOST_PICK_FILES = PICKED.map((name) => join(process.env.HOME, name)).join(":");
   for (const name of PICKED) writeFileSync(join(process.env.HOME, name), `content of ${name}`);
+  desktop = await notifications();
   app = await launch();
   driver = app.driver;
 });
 
-after(() => app?.close());
+after(async () => {
+  await app?.close();
+  desktop?.stop();
+});
 
 test("an account added through the dialog shows its Inbox", { skip }, async () => {
   await driver.findElement(By.css('nav.rail button[aria-label="Accounts"]')).click();
@@ -577,6 +582,25 @@ test("Sync now fetches a message that just arrived", { skip }, async () => {
     await waitFor(until.elementLocated(By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${subject}")]`)), 30_000);
     await waitFor(until.elementLocated(sync));
   });
+});
+
+test("closed, the app runs on and tells of new mail, and a click opens the message", { skip }, async () => {
+  const told = (title) => desktop.shown.find((n) => n.title === title);
+  const visible = () => driver.executeScript("return document.visibilityState === 'visible'");
+  // What the first sync brought was no news.
+  assert.equal(told("Alex Example"), undefined);
+  closeWindow("Dockpost");
+  await waitFor(async () => !(await visible()));
+  await waitFor(() => told("Dockpost")?.body.includes("keeps running"));
+
+  const subject = `News for <you> ${Date.now()}`;
+  await deliver({ subject, text: "Just in", from: { name: "Robin News", email: "robin@example.com" } });
+  await waitFor(() => told("Robin News"), 30_000);
+  assert.equal(told("Robin News").body, subject.replace("<", "&lt;").replace(">", "&gt;"));
+
+  desktop.click(told("Robin News"));
+  await waitFor(visible);
+  await inView("Mail", () => waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === subject));
 });
 
 test("Load this time shows a message's remote images once, without trusting the sender", { skip }, async () => {
