@@ -73,6 +73,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_tasks.sql"),
     include_str!("../migrations/0009_draft_files.sql"),
     include_str!("../migrations/0010_account_identity.sql"),
+    include_str!("../migrations/0011_email_by_thread.sql"),
 ];
 
 /// How the user signs messages from an account; empty where nothing is set.
@@ -946,6 +947,39 @@ impl Cache {
              JOIN email_mailbox m ON m.account = email.account AND m.email = email.remote_id
              WHERE email.account = ?1 AND m.mailbox = ?2
              ORDER BY received_at_ms DESC, remote_id LIMIT ?3 OFFSET ?4"
+        ))?;
+        let rows = stmt.query_map(params![account.0, mailbox, limit, offset], |row| {
+            email_row(account, row)
+        })?;
+        rows.map(|email| self.complete(email?)).collect()
+    }
+
+    /// The conversations with an email in a mailbox, those with the newest one there first:
+    /// all their emails, newest first. Drafts and what is in the trash or junk are left out,
+    /// unless they are in this mailbox. `offset` and `limit` count conversations.
+    pub fn conversations_in_mailbox(
+        &self,
+        account: &AccountId,
+        mailbox: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<Vec<Email>, Error> {
+        let mut stmt = self.conn.prepare(&format!(
+            "WITH here AS (
+                 SELECT email AS id FROM email_mailbox WHERE account = ?1 AND mailbox = ?2
+             ), page AS (
+                 SELECT thread AS conversation, MAX(received_at_ms) AS newest
+                 FROM here JOIN email ON account = ?1 AND remote_id = here.id
+                 GROUP BY thread ORDER BY newest DESC, thread LIMIT ?3 OFFSET ?4
+             )
+             SELECT {EMAIL_COLUMNS} FROM page JOIN email ON account = ?1 AND thread = conversation
+             WHERE remote_id IN (SELECT id FROM here) OR (draft = 0 AND NOT EXISTS (
+                 SELECT 1 FROM email_mailbox m
+                 JOIN mailbox b ON b.account = m.account AND b.remote_id = m.mailbox
+                 WHERE m.account = ?1 AND m.email = email.remote_id
+                   AND b.role IN ('trash', 'junk', 'drafts')
+             ))
+             ORDER BY newest DESC, conversation, received_at_ms DESC, remote_id"
         ))?;
         let rows = stmt.query_map(params![account.0, mailbox, limit, offset], |row| {
             email_row(account, row)

@@ -19,10 +19,14 @@ const skip = !process.env.DOCKPOST_E2E_STALWART && "needs DOCKPOST_E2E_STALWART 
 let app;
 let driver;
 
+let known;
+/** The test account's JMAP session, asked for once: the server limits requests per minute. */
+const jmapSession = (headers) => (known ??= fetch(`${SERVER}/.well-known/jmap`, { headers }).then((r) => r.json()));
+
 /** One JMAP request as the test account. */
 async function jmap(calls) {
   const auth = { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}` };
-  const session = await (await fetch(`${SERVER}/.well-known/jmap`, { headers: auth })).json();
+  const session = await jmapSession(auth);
   const account = session.primaryAccounts["urn:ietf:params:jmap:mail"];
   const response = await fetch(session.apiUrl, {
     method: "POST",
@@ -175,7 +179,7 @@ async function seenOfSeeded() {
 /** Uploads `text` as a blob and returns its ID. */
 async function upload(text) {
   const auth = { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}` };
-  const session = await (await fetch(`${SERVER}/.well-known/jmap`, { headers: auth })).json();
+  const session = await jmapSession(auth);
   const account = session.primaryAccounts["urn:ietf:params:jmap:mail"];
   const response = await fetch(session.uploadUrl.replace("{accountId}", account), {
     method: "POST",

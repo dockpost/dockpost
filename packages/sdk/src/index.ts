@@ -68,6 +68,13 @@ export interface EmailPage {
   mailbox: string;
   offset?: number;
   limit?: number;
+  /**
+   * Pages through conversations: `offset` and `limit` count those with a message in the
+   * mailbox, and each comes with its messages from other mailboxes, told apart by `mailboxes`.
+   * Drafts and what is in the trash or junk are left out unless they are in this mailbox.
+   * Since `mail.store` 1.7.
+   */
+  conversations?: boolean;
 }
 
 export interface EmailRef {
@@ -357,7 +364,10 @@ export interface Dockpost {
      * at most eight, those written to most often first. Since `mail.store` 1.6. Needs `mail:read`.
      */
     people(query: string): Promise<Address[]>;
-    /** One page of a mailbox, newest first. */
+    /**
+     * One page of a mailbox, newest first. With `conversations`, the one with the newest message
+     * in the mailbox comes first, its messages (which share `thread`) together, newest first.
+     */
     emails(page: EmailPage): Promise<Email[]>;
     /**
      * The message body, sanitized; null if the server no longer has it. `loadRemote` loads its
