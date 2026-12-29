@@ -34,7 +34,7 @@ pub use error_info::ErrorInfo;
 pub use http::{
     Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport, download,
 };
-pub use search::SearchResults;
+pub use search::{SearchResults, ServerResults};
 pub use secrets::{Credentials, Secret, cache_key};
 pub use sync::{SyncReport, Synced};
 

@@ -310,8 +310,8 @@ main window, over a channel only the main window listens on. `shell.badge` puts 
 number on a view's rail icon; the app's icon shows their sum where the system has
 badges (not on Windows). The top bar's
 search also asks the core, which looks through the cache of every account that
-uses the kind (subject, preview and addresses of emails; title, place and notes
-of events; title and notes of tasks). Picking a result shows the view that
+uses the kind (subject, addresses and text of emails; title, place and notes
+of events; title and notes of tasks), then has the mail servers search. Picking a result shows the view that
 provides `mail.view`, `calendar.view` or `tasks.view` and sends it a `show`
 event with the item. A view has
 no `localStorage` of its own (its origin is opaque), so the core keeps its
@@ -411,6 +411,8 @@ not used; Microsoft is retiring it in Exchange Online.
   from the well-known folder names (`inbox`, `sentitems`, …) in one `$batch`.
 - Messages come from each folder's `messages/delta`. The first round reaches
   90 days back; the emails sync state holds each folder's next delta link.
+  Once every folder is that far, a second delta without the date brings each
+  folder's older messages and then takes the place of the first.
   Moving a message gives it a new ID, which the delta reports as a removal
   and an addition.
 - Replies start from `createReply`, so Graph sets `In-Reply-To` and
@@ -551,9 +553,9 @@ sync engine keeps that cache in step with each provider.
 | Sync engine | Delta sync per provider (JMAP `/changes`, Graph delta queries); push where available; outbox queue with retries and idempotent submission; server wins on conflicts, local drafts are never lost |
 | Mail parsing | The `mail-parser` crate (from the Stalwart project); size and nesting limits against resource exhaustion; continuous fuzzing |
 | Threads | Native JMAP threads; for Graph, `conversationId` plus `References`/`In-Reply-To` headers |
-| Search | Local full-text index (SQLite FTS5 or Tantivy) for cached mail, server-side search for older mail |
+| Search | On the device over every summary and the bodies kept there, then on the server for the rest ([ADR 17](decisions/0017-the-device-holds-the-whole-list-and-recent-messages.md)) |
 | Calendar | iCalendar semantics: time zones, recurrence rules with exceptions, invitations (iMIP accept/decline). Planned as its own workstream |
-| Performance | Virtualised lists for 100,000+ messages; bodies loaded on demand; cold start under 1 s as a target |
+| Performance | Lists load as they are scrolled; recent bodies fetched ahead, others on demand; cold start under 1 s as a target |
 | Background | Tray mode, native notifications, sync while the window is closed, battery-aware intervals |
 | Account setup | Autodiscovery (JMAP `.well-known`, Outlook sign-in) instead of server forms |
 | Sending | Undo send (short delay before submission), forgotten-attachment warning |
@@ -570,7 +572,9 @@ works out what changed and returns it in the neutral model of the
 connection. For JMAP it works like this:
 
 1. **First sync:** all mailboxes and the newest 500 email summaries, in one
-   request. Older mail is loaded on demand.
+   request. Older summaries follow, 500 per round, until all are there; each
+   round also asks for changes. Then the core fetches the bodies of recent mail
+   ([ADR 17](decisions/0017-the-device-holds-the-whole-list-and-recent-messages.md)).
 2. **Later syncs:** `Mailbox/changes` and `Email/changes` from the stored
    state, with the created and updated objects fetched in the same request
    through result references. The engine repeats while the server reports

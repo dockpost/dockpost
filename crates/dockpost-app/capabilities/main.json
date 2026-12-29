@@ -36,6 +36,7 @@
     "allow-set-badge",
     "allow-window-view",
     "allow-search",
+    "allow-search-server",
     "allow-cancel-sign-in",
     "allow-account-identity",
     "allow-set-account-identity",

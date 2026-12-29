@@ -33,6 +33,8 @@ matches the contracts the provider serves:
 | `mail-files-provider` | `account`, `mail-store`, `mail-files` | `mail.store` |
 | `mail-recipients-provider` | `account`, `mail-store`, `mail-recipients` | `mail.store` |
 | `mail-headers-provider` | `account`, `mail-store`, `mail-headers` | `mail.store` |
+| `mail-bodies-provider` | `account`, `mail-store`, `mail-bodies` | `mail.store` |
+| `mail-search-provider` | `account`, `mail-store`, `mail-search` | `mail.store` |
 
 Every world imports `http` and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
@@ -41,19 +43,23 @@ A mail provider that can send HTML also exports `mail-html` (since 1.1); one tha
 attachments exports `mail-attachments` (since 1.2), one that sends files exports
 `mail-files` (since 1.3), one that names everyone a message went to, Cc included,
 exports `mail-recipients` (since 1.4), and one that hands out an email's headers exports
-`mail-headers` (since 1.5), which Dockpost needs to unsubscribe from mailing lists. To add them to a world that serves more, write the world inline:
+`mail-headers` (since 1.5), which Dockpost needs to unsubscribe from mailing lists. Since
+1.6, `mail-bodies` lets Dockpost keep recent messages for reading offline, and `mail-search`
+lets it search on the server. To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.5.0;
-            export dockpost:provider/mail-html@1.5.0;
-            export dockpost:provider/mail-attachments@1.5.0;
-            export dockpost:provider/mail-files@1.5.0;
-            export dockpost:provider/mail-recipients@1.5.0;
-            export dockpost:provider/mail-headers@1.5.0;
+            include dockpost:provider/groupware-provider@1.6.0;
+            export dockpost:provider/mail-html@1.6.0;
+            export dockpost:provider/mail-attachments@1.6.0;
+            export dockpost:provider/mail-files@1.6.0;
+            export dockpost:provider/mail-recipients@1.6.0;
+            export dockpost:provider/mail-headers@1.6.0;
+            export dockpost:provider/mail-bodies@1.6.0;
+            export dockpost:provider/mail-search@1.6.0;
         }
     ",
     path: "wit",
@@ -237,6 +243,11 @@ The Notebook example returns everything every time, with `tasks-reset`. A provid
 a real server keeps a state such as a JMAP `state` string or a delta link, and returns
 only what changed.
 
+`mail-store.sync` should bring every email the account has, newest first, a page per round:
+return some hundred, set `more`, and keep in `states` where the next page starts. Report
+changes in every round too, so new mail does not wait for old
+([ADR 17](../decisions/0017-the-device-holds-the-whole-list-and-recent-messages.md)).
+
 ### Writing
 
 `create`, `update` and `remove` change the server; `create` returns the new item's ID.
@@ -267,6 +278,10 @@ files may be missing from it. Without `mail-files`, users cannot attach files at
 
 `mail-headers.headers` returns the headers asked for as the message has them: raw values,
 still folded, and one entry per occurrence. The core reads them.
+
+`mail-bodies.bodies` returns the bodies of up to 20 emails, each as `mail-store.body` would.
+`mail-search.search` returns the newest emails that contain all the words, as `sync` would
+return them. The core shows them after its own results.
 
 ### Errors
 

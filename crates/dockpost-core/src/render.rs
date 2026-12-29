@@ -121,6 +121,24 @@ pub(crate) fn outgoing(html: &str) -> String {
         .to_string()
 }
 
+/// What a body says, without markup, for the search to compare words with.
+pub(crate) fn words(html: Option<&str>, text: Option<&str>) -> String {
+    let text = match html {
+        // The cleaner escapes what stays; words next to a removed tag may run together,
+        // which a search for parts of words does not mind.
+        Some(html) => ammonia::Builder::empty()
+            .add_clean_content_tags(["script", "style", "title"])
+            .clean(html)
+            .to_string()
+            .replace("&nbsp;", " ")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&"),
+        None => text.unwrap_or_default().to_owned(),
+    };
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Routes a link through the shell, which shows its real target before opening it.
 fn link(origin: &str, href: &str) -> Option<String> {
     let url = Url::parse(href).ok()?;
@@ -176,6 +194,15 @@ fn is_lookalike(target: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_of_a_body_are_what_it_shows() {
+        let html = "<title>T</title><style>p{color:red}</style><p>Tom &amp; Ann&nbsp;met</p>\n\
+                    <img alt=\"\" src=\"https://t.example/x\"><p>a &lt; b</p>";
+        assert_eq!(words(Some(html), Some("ignored")), "Tom & Ann met a < b");
+        assert_eq!(words(None, Some(" just\r\ntext ")), "just text");
+        assert_eq!(words(None, None), "");
+    }
 
     fn page(html: &str) -> Rendered {
         message(Some(html), None, false)

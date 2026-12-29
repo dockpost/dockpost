@@ -51,8 +51,8 @@ fn matching(words: &[&str], tests: &[&str], accounts: &[AccountId]) -> (String, 
 }
 
 impl Cache {
-    /// The newest emails of `accounts` whose subject, preview, senders or recipients
-    /// contain every word.
+    /// The newest emails of `accounts` whose subject, preview, senders, recipients or stored
+    /// body contain every word.
     pub fn search_emails(
         &self,
         words: &[&str],
@@ -70,6 +70,9 @@ impl Cache {
                 "EXISTS (SELECT 1 FROM email_address a
                    WHERE a.account = email.account AND a.email = email.remote_id
                      AND (fold(a.address) LIKE {w} OR fold(a.name) LIKE {w}))",
+                "EXISTS (SELECT 1 FROM email_body b
+                   WHERE b.account = email.account AND b.email = email.remote_id
+                     AND b.words LIKE {w})",
             ],
             accounts,
         );

@@ -285,6 +285,9 @@ export function onWindowReturns(listener: (closed: ClosedWindow) => void): Promi
 }
 
 export const setBadge = (count: number) => invoke<void>("set_badge", { count });
-/** The emails, events and tasks in the cache that contain every word of `query`. */
-/** `more` asks for more emails than the first few. */
+/** The emails, events and tasks on this device that contain every word of `query`. `more` asks for more emails than the first few. */
 export const search = (query: string, more: boolean) => invoke<SearchResults>("search", { query, more });
+
+/** The emails an account's server finds, whether or not they are on this device. */
+export const searchServer = (account: string, query: string, more: boolean) =>
+  invoke<Pick<SearchResults, "emails" | "moreEmails">>("search_server", { account, query, more });

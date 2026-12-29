@@ -124,8 +124,7 @@ impl<T: Transport> Core<T> {
             }
             "mail.content" => {
                 let params: EmailParams = parse(method, params)?;
-                let mut provider = self.start(&AccountId(params.account)).await?;
-                let body = provider.body(&params.email).await?;
+                let body = self.body(&AccountId(params.account), &params.email).await?;
                 Ok(body.map_or(Value::Null, |body| {
                     serde_json::json!({
                         "html": body.html.as_deref().map(render::outgoing),
@@ -359,8 +358,7 @@ impl<T: Transport> Core<T> {
                 Some(sender) => self.cache().remote_content_allowed(id, &sender)?,
                 None => false,
             };
-        let mut provider = self.start(id).await?;
-        let Some(body) = provider.body(email).await? else {
+        let Some(body) = self.body(id, email).await? else {
             return Ok(None);
         };
         let page = render::message(body.html.as_deref(), body.text.as_deref(), remote_allowed);

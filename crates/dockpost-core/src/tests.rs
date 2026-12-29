@@ -36,6 +36,14 @@ impl FakeServer {
         self
     }
 
+    /// Answers `key` with these bodies from now on.
+    fn answer(&self, key: &str, bodies: &[&str]) {
+        let route = |server: Self, body: &&str| server.route(key, 200, None, body);
+        let answers = bodies.iter().fold(Self::default(), route);
+        let answers = answers.routes.into_inner().unwrap();
+        self.routes.lock().unwrap().extend(answers);
+    }
+
     fn requests(&self) -> Vec<(String, Option<String>)> {
         self.log.lock().unwrap().clone()
     }
@@ -647,10 +655,8 @@ async fn first_sync_fetches_mailboxes_and_the_newest_emails() {
             .len(),
         2
     );
-    assert_eq!(
-        core.cache().sync_state(&id, "Email").unwrap().as_deref(),
-        Some("s1")
-    );
+    let state = core.cache().sync_state(&id, "Email").unwrap().unwrap();
+    assert!(state.contains("s1"), "{state}");
     let request = core.http.bodies.lock().unwrap().last().unwrap().clone();
     assert!(request.contains(r#""limit":500"#));
     assert!(request.contains(r#""resultOf":"c1""#));
@@ -702,10 +708,8 @@ async fn later_syncs_apply_only_the_changes() {
     assert_eq!(subject(&core, &id, "e3").as_deref(), Some("New"));
     assert_eq!(subject(&core, &id, "e4").as_deref(), Some("Later"));
     assert_eq!(core.cache().mailboxes(&id).unwrap().len(), 1);
-    assert_eq!(
-        core.cache().sync_state(&id, "Email").unwrap().as_deref(),
-        Some("s3")
-    );
+    let state = core.cache().sync_state(&id, "Email").unwrap().unwrap();
+    assert!(state.contains("s3"), "{state}");
     let bodies = core.http.bodies.lock().unwrap();
     assert!(bodies[bodies.len() - 2].contains(r#""sinceState":"s1""#));
     assert!(bodies[bodies.len() - 1].contains(r#""sinceState":"s2""#));
@@ -744,10 +748,8 @@ async fn starts_over_when_the_server_cannot_calculate_changes() {
 
     assert_eq!(subject(&core, &id, "e1"), None);
     assert_eq!(subject(&core, &id, "e9").as_deref(), Some("Fresh"));
-    assert_eq!(
-        core.cache().sync_state(&id, "Email").unwrap().as_deref(),
-        Some("s9")
-    );
+    let state = core.cache().sync_state(&id, "Email").unwrap().unwrap();
+    assert!(state.contains("s9"), "{state}");
 }
 
 #[tokio::test]
@@ -923,13 +925,8 @@ async fn renews_a_rejected_token_and_retries_once() {
         .map(|(_, authorization)| authorization.unwrap())
         .collect();
     assert_eq!(posts, ["Bearer revoked", "Bearer at-1"]);
-    assert_eq!(
-        core.cache()
-            .sync_state(&account.id, "Email")
-            .unwrap()
-            .as_deref(),
-        Some("s1")
-    );
+    let state = core.cache().sync_state(&account.id, "Email").unwrap();
+    assert!(state.unwrap().contains("s1"));
 }
 
 fn addon(permissions: &str) -> dockpost_addon::Manifest {
@@ -1843,7 +1840,7 @@ fn graph_folder(id: &str, name: &str, parent: &str, total: u64) -> serde_json::V
 }
 
 /// An Outlook.com account as Graph serves it: folders on two delta pages, the inbox's
-/// messages on two, then a later round that marks one read and removes the other.
+/// messages on two, and nothing new after that.
 fn graph_server() -> FakeServer {
     let delta = |folder: &str| format!("GET {GRAPH}/me/mailFolders/{folder}/messages/delta");
     let link = |query: &str| format!("{GRAPH}/me/mailFolders/AQMkInbox/messages/delta?{query}");
@@ -1910,12 +1907,8 @@ fn graph_server() -> FakeServer {
             &format!("GET {}", link("$deltatoken=m3")),
             200,
             None,
-            &serde_json::json!({ "value": [
-                    graph_message("AAMk1", "AQMkInbox", "Lunch?", true),
-                    { "id": "AAMk2", "@removed": { "reason": "deleted" } }
-                ],
-                "@odata.deltaLink": link("$deltatoken=m4") })
-            .to_string(),
+            &serde_json::json!({ "value": [], "@odata.deltaLink": link("$deltatoken=m3") })
+                .to_string(),
         )
         .route(&delta("AQMkDrafts"), 200, None, &empty("AQMkDrafts"))
         .route(&delta("AQMkSent"), 200, None, &empty("AQMkSent"))
@@ -1983,6 +1976,18 @@ async fn syncs_an_outlook_account_from_graph_deltas() {
 
     assert_eq!(unread(&core), 0, "reading counts before the next sync");
 
+    let link =
+        |token| format!("{GRAPH}/me/mailFolders/AQMkInbox/messages/delta?$deltatoken={token}");
+    let news = serde_json::json!({ "value": [
+            graph_message("AAMk1", "AQMkInbox", "Lunch?", true),
+            { "id": "AAMk2", "@removed": { "reason": "deleted" } }
+        ],
+        "@odata.deltaLink": link("m4") });
+    let none = serde_json::json!({ "value": [], "@odata.deltaLink": link("m4") });
+    core.http
+        .answer(&format!("GET {}", link("m3")), &[&news.to_string()]);
+    core.http
+        .answer(&format!("GET {}", link("m4")), &[&none.to_string()]);
     core.sync_account(id).await.unwrap();
 
     assert!(core.cache().email(id, "AAMk1").unwrap().unwrap().flags.seen);
@@ -2014,22 +2019,14 @@ async fn a_graph_change_without_the_message_keeps_its_subject_and_date() {
         { "id": "1", "status": 404, "body": {} },
         { "id": "0", "status": 200, "body": graph_message("AAMk1", "AQMkInbox", "Lunch?", true) },
     ]});
-    let batch = format!("POST {GRAPH}/$batch");
-    let server = graph_server()
-        .route(&batch, 200, None, roles)
-        .route(&batch, 200, None, roles)
-        .route(&batch, 200, None, &messages.to_string())
-        .route(
-            &format!("GET {}", link("m4")),
-            200,
-            None,
-            &changes.to_string(),
-        );
-    let (core, account) = graph_account(server).await;
+    let (core, account) = graph_account(graph_server()).await;
     let id = &account.id;
     core.sync_account(id).await.unwrap();
     let before = core.cache().email(id, "AAMk1").unwrap().unwrap();
-    core.sync_account(id).await.unwrap();
+    let batch = format!("POST {GRAPH}/$batch");
+    core.http.answer(&batch, &[roles, &messages.to_string()]);
+    core.http
+        .answer(&format!("GET {}", link("m3")), &[&changes.to_string()]);
 
     core.sync_account(id).await.unwrap();
 
@@ -3480,6 +3477,89 @@ async fn a_list_is_left_only_when_asked_and_the_way_it_offers() {
     assert!(matches!(refused, Err(Error::HttpStatus(302))));
     assert_eq!(page["open"], "http://lists.example.com/u?id=1");
     assert_eq!(message["message"]["subject"], "leave");
+}
+
+/// An account of the test provider with this remote ID.
+fn test_account(core: &Core<FakeServer>, remote_id: &str) -> AccountId {
+    let id = AccountId(format!("test-{remote_id}"));
+    let account = Account {
+        id: id.clone(),
+        provider: "org.example.files".to_owned(),
+        remote_id: remote_id.to_owned(),
+        name: "me@example.com".to_owned(),
+        server: format!("https://{remote_id}.example.com/"),
+        contracts: vec![dockpost_model::Contract {
+            name: "mail.store".to_owned(),
+            enabled: true,
+        }],
+    };
+    core.cache().upsert_account(&account).unwrap();
+    let credentials = Credentials::Basic {
+        username: "me".to_owned(),
+        password: Secret::new(PASSWORD),
+    };
+    crate::secrets::store(&id, &credentials).unwrap();
+    id
+}
+
+#[tokio::test]
+async fn recent_messages_are_kept_on_the_device_and_searched_there() {
+    let (core, _, _, dir) = account_with_draft("kept", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "recent");
+    let find = |query: &str| {
+        let found = core.search(query, false).unwrap();
+        serde_json::to_value(found).unwrap()["emails"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+
+    let report = core.sync_account(&id).await.unwrap();
+    assert_eq!(report.emails, 2, "every round of the sync");
+    assert!(!core.first_sync(&id).unwrap());
+    assert_eq!(find("hidden"), 0);
+    core.fetch_bodies(&id).await.unwrap();
+
+    let body = core.body(&id, "r1").await.unwrap().unwrap();
+    assert_eq!(
+        body.html.as_deref(),
+        Some("<p>The <b>hidden</b> words of r1</p>")
+    );
+    assert_eq!(find("hidden WORDS"), 2);
+    assert_eq!(find("hidden subject r2"), 1, "words from body and subject");
+    let now = Timestamp::now();
+    assert!(
+        core.cache()
+            .emails_without_body(&id, Timestamp::UNIX_EPOCH, 10)
+            .unwrap()
+            .is_empty()
+    );
+    core.cache().drop_bodies(&id, now).unwrap();
+    assert_eq!(find("hidden"), 0);
+}
+
+#[tokio::test]
+async fn the_server_finds_what_is_not_on_the_device() {
+    let (core, _, _, dir) = account_with_draft("found", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "recent");
+    core.sync_account(&id).await.unwrap();
+    let mut read = core.cache().email(&id, "r1").unwrap().unwrap();
+    read.flags.seen = true;
+    core.cache().upsert_emails(&[read]).unwrap();
+
+    let found = core.search_server(&id, "anything", false).await.unwrap();
+
+    let found = serde_json::to_value(found).unwrap();
+    assert_eq!(found["moreEmails"], false);
+    assert_eq!(found["emails"][0]["email"]["id"], "r1");
+    assert_eq!(
+        found["emails"][0]["email"]["flags"]["seen"], true,
+        "the device's copy stays"
+    );
+    assert_eq!(found["emails"][1]["email"]["id"], "old");
+    assert_eq!(subject(&core, &id, "old").as_deref(), Some("Subject old"));
 }
 
 #[tokio::test]
