@@ -71,7 +71,14 @@ an address while the user types it: at most eight, those the user wrote to most 
 ### mail.emails()
 
 `(page: EmailPage): Promise<Email[]>` · `mail:read`. One page of a mailbox, newest first:
-`{ account, mailbox, offset?, limit? }`.
+`{ account, mailbox, offset?, limit?, conversations? }`.
+
+With `conversations: true` (since `mail.store` 1.7), `offset` and `limit` count the
+conversations with a message in the mailbox, the one with the newest message there first.
+The answer is still a flat list: a conversation's messages share their `thread` and come
+together, newest first, including those from other mailboxes, such as the user's own answers.
+`mailboxes` tells where each is. Drafts and messages in the trash or junk are left out,
+unless they are in the mailbox itself.
 
 ### mail.message()
 

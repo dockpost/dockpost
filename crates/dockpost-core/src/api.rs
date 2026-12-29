@@ -82,12 +82,14 @@ impl<T: Transport> Core<T> {
             "mail.emails" => {
                 let params: EmailsParams = parse(method, params)?;
                 let id = self.account(&AccountId(params.account))?.id;
-                let emails = self.cache().emails_in_mailbox(
-                    &id,
-                    &params.mailbox,
-                    params.offset,
-                    params.limit.min(MAX_PAGE),
-                )?;
+                let (mailbox, offset) = (&params.mailbox, params.offset);
+                let limit = params.limit.min(MAX_PAGE);
+                let cache = self.cache();
+                let emails = if params.conversations {
+                    cache.conversations_in_mailbox(&id, mailbox, offset, limit)?
+                } else {
+                    cache.emails_in_mailbox(&id, mailbox, offset, limit)?
+                };
                 to_json(emails.into_iter().map(EmailView::from))
             }
             "mail.sync" => {
@@ -752,6 +754,9 @@ struct EmailsParams {
     offset: u64,
     #[serde(default = "default_page")]
     limit: u64,
+    /// Pages through conversations instead of emails.
+    #[serde(default)]
+    conversations: bool,
 }
 
 fn default_page() -> u64 {

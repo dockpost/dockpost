@@ -196,6 +196,61 @@ fn round_trips_emails_and_pages_a_mailbox_newest_first() {
 }
 
 #[test]
+fn pages_conversations_with_their_emails_from_other_mailboxes() {
+    let mut cache = cache_with_account();
+    let role = |id: &str, role| Mailbox {
+        account: account_id(),
+        remote_id: id.to_owned(),
+        name: id.to_owned(),
+        parent: None,
+        role: Some(role),
+        sort_order: 0,
+        total: 0,
+        unread: 0,
+    };
+    cache
+        .upsert_mailboxes(&[
+            role("inbox", Role::Inbox),
+            role("sent", Role::Sent),
+            role("drafts", Role::Drafts),
+            role("trash", Role::Trash),
+        ])
+        .unwrap();
+    let within = |thread: &str, id: &str, at: &str, mailbox: &str| Email {
+        thread: thread.to_owned(),
+        ..email(id, at, &[mailbox])
+    };
+    cache
+        .upsert_emails(&[
+            within("t1", "question", "2026-12-07T08:00:00Z", "inbox"),
+            within("t2", "other", "2026-12-07T09:00:00Z", "inbox"),
+            within("t1", "answer", "2026-12-07T10:00:00Z", "sent"),
+            within("t1", "thanks", "2026-12-07T11:00:00Z", "inbox"),
+            within("t2", "late answer", "2026-12-07T12:00:00Z", "sent"),
+            within("t1", "draft", "2026-12-07T13:00:00Z", "drafts"),
+            within("t1", "deleted", "2026-12-07T14:00:00Z", "trash"),
+            within("t3", "elsewhere", "2026-12-07T15:00:00Z", "sent"),
+        ])
+        .unwrap();
+    let page = |mailbox: &str, offset, limit| -> Vec<String> {
+        cache
+            .conversations_in_mailbox(&account_id(), mailbox, offset, limit)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.remote_id)
+            .collect()
+    };
+
+    // One's own answer does not move a conversation up.
+    assert_eq!(page("inbox", 0, 1), ["thanks", "answer", "question"]);
+    assert_eq!(page("inbox", 1, 1), ["late answer", "other"]);
+    assert_eq!(
+        page("trash", 0, 9),
+        ["deleted", "thanks", "answer", "question"]
+    );
+}
+
+#[test]
 fn an_update_replaces_flags_mailboxes_and_addresses() {
     let mut cache = cache_with_account();
     let mut e = email("e1", "2026-12-08T09:30:00Z", &["m1"]);

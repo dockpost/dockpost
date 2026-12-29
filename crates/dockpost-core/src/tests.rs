@@ -88,11 +88,15 @@ impl Transport for FakeServer {
         on_line: &mut (dyn FnMut(&str) + Send),
     ) -> Result<u16, HttpError> {
         let response = self.respond(request);
-        if response.status == 200 {
-            on_line("");
+        if response.status != 200 {
+            return Ok(response.status);
         }
+        on_line("");
         response.body.split('\n').for_each(on_line);
-        Ok(response.status)
+        match response.location.as_deref() {
+            Some("lost") => Err(HttpError("connection reset".to_owned())),
+            _ => Ok(response.status),
+        }
     }
 }
 
@@ -753,6 +757,47 @@ async fn watching_syncs_again_when_the_server_pushes_a_change() {
     watch_a_change(&pushed).await;
 }
 
+/// Only a connection that was established starts the retry delay over.
+#[tokio::test]
+async fn watching_tells_a_lost_connection_from_a_refused_one() {
+    for (status, location, established) in [(200, Some("lost"), true), (503, None, false)] {
+        let session = session("sync.example.com").replace(
+            r#""eventSourceUrl":"""#,
+            r#""eventSourceUrl":"https://sync.example.com/events""#,
+        );
+        let first = jmap(&[
+            mailboxes("m1", &[]),
+            query(&["e1"]),
+            emails("s1", &[("e1", "Hello")]),
+        ]);
+        let unchanged = jmap(&[
+            changes("Mailbox", "m1", "m1", false, [&[], &[], &[]]),
+            mailboxes("m1", &[]),
+            mailboxes("m1", &[]),
+            changes("Email", "s1", "s1", false, [&[], &[], &[]]),
+            emails("s1", &[]),
+            emails("s1", &[]),
+        ]);
+        let server = server("sync.example.com")
+            .route(
+                "GET https://sync.example.com/jmap/session",
+                200,
+                None,
+                &session,
+            )
+            .route(API, 200, None, &first)
+            .route(API, 200, None, &unchanged)
+            .route("GET https://sync.example.com/events", status, location, "");
+        let (core, id) = synced_account(server).await;
+        let mut connected = false;
+
+        let watched = core.watch_once(&id, &mut |_| {}, &mut connected).await;
+
+        assert!(watched.is_err());
+        assert_eq!(connected, established);
+    }
+}
+
 /// The server does not report what changed before it listened.
 #[tokio::test]
 async fn watching_finds_a_change_from_before_push_was_connected() {
@@ -798,7 +843,7 @@ async fn watch_a_change(stream: &str) {
     let (core, id) = synced_account(server).await;
     let mut reports = Vec::new();
 
-    core.watch_once(&id, &mut |part| reports.push(part))
+    core.watch_once(&id, &mut |part| reports.push(part), &mut false)
         .await
         .unwrap();
 
@@ -941,6 +986,15 @@ async fn add_ons_reach_mail_only_with_the_mail_read_permission() {
         .unwrap();
     assert_eq!(page[0]["subject"], "Hello");
     assert_eq!(page[0]["receivedAt"], "2026-12-01T09:00:00Z");
+    let conversations = core
+        .addon_call(
+            &reader,
+            "mail.emails",
+            serde_json::json!({ "account": id.0, "mailbox": "inbox-id", "conversations": true }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(conversations, page);
 }
 
 #[tokio::test]

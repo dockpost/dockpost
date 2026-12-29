@@ -271,8 +271,8 @@ impl<T: Transport> Core<T> {
 
     /// Syncs the account, then keeps syncing whenever the server reports a change,
     /// until the account is removed. `on_sync` hears of every part and every failure.
-    /// Failures fall back to retries with a growing delay; every retry starts with a
-    /// sync, so nothing waits for push.
+    /// Failures fall back to retries with a delay that grows until push was connected again;
+    /// every retry starts with a sync, so nothing waits for push.
     pub async fn watch(
         &self,
         id: &AccountId,
@@ -280,7 +280,14 @@ impl<T: Transport> Core<T> {
     ) -> Error {
         let mut delay = RETRY_MIN;
         loop {
-            match self.watch_once(id, &mut |part| on_sync(Ok(part))).await {
+            let mut connected = false;
+            let watched = self
+                .watch_once(id, &mut |part| on_sync(Ok(part)), &mut connected)
+                .await;
+            if connected {
+                delay = RETRY_MIN;
+            }
+            match watched {
                 Ok(()) => delay = RETRY_MIN,
                 Err(error @ (Error::UnknownAccount(_) | Error::MissingCredentials)) => {
                     return error;
@@ -295,11 +302,12 @@ impl<T: Transport> Core<T> {
     }
 
     /// One sync, then one push connection: returns when the server closes it. Syncs again
-    /// once connected, as the server does not report what changed in between.
+    /// once `connected`, as the server does not report what changed in between.
     pub(crate) async fn watch_once(
         &self,
         id: &AccountId,
         on_synced: &mut (dyn FnMut(Synced) + Send),
+        connected: &mut bool,
     ) -> Result<(), Error> {
         self.sync_parts(id, on_synced).await?;
 
@@ -327,11 +335,10 @@ impl<T: Transport> Core<T> {
 
         let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
         let mut parser = EventParser::default();
-        let mut connected = false;
         let mut on_line = |line: &str| {
             let event = parser.line(line);
             // `None` stands for the connection itself.
-            if event.is_some() || !std::mem::replace(&mut connected, true) {
+            if event.is_some() || !std::mem::replace(connected, true) {
                 let _ = events.send(event);
             }
         };
