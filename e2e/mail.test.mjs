@@ -189,9 +189,9 @@ async function upload(text) {
   return (await response.json()).blobId;
 }
 
-async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc, headers, receivedAt }) {
+async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc, headers, receivedAt, from = { name: "Sam Sender", email: "sam@example.org" }, role = "inbox" }) {
   const [{ list }] = await jmap([["Mailbox/get", {}]]);
-  const inbox = list.find((m) => m.role === "inbox").id;
+  const mailbox = list.find((m) => m.role === role).id;
   const type = html ? "text/html" : "text/plain";
   const [created] = await jmap([
     [
@@ -199,8 +199,8 @@ async function deliver({ subject, text, html, attachment, to = [{ email: USER }]
       {
         create: {
           m: {
-            mailboxIds: { [inbox]: true },
-            from: [{ name: "Sam Sender", email: "sam@example.org" }],
+            mailboxIds: { [mailbox]: true },
+            from: [from],
             to,
             ...(cc && { cc }),
             ...(receivedAt && { receivedAt }),
@@ -1046,6 +1046,66 @@ test("several messages are picked and moved to the trash together, and one Undo 
     await reaches(subjects[2], "inbox");
     await picked("2 messages selected");
     await driver.findElement(folder("Inbox")).click();
+  });
+});
+
+test("a conversation is one row with the user's answer, moves as a whole or in part, and can be turned off", { skip }, async () => {
+  const subject = `Picnic ${Date.now()}`;
+  const id = (n) => `${subject.replace(" ", "-")}-${n}@example.org`;
+  const at = (minutes) => `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19)}Z`;
+  await deliver({ subject, text: "Shall we have a picnic?", receivedAt: at(3), headers: { messageId: [id(1)] } });
+  const answers = (n) => ({ messageId: [id(n)], inReplyTo: [id(n - 1)], references: [id(n - 1)] });
+  await deliver({ subject: `Re: ${subject}`, text: "Yes, on Sunday.", receivedAt: at(2), headers: answers(2), from: { name: "Jane Doe", email: USER }, role: "sent" });
+  await deliver({ subject: `Re: ${subject}`, text: "I will bring cake.", receivedAt: at(1), headers: answers(3) });
+  const inList = (xpath) => By.xpath(`//section[@aria-label="Messages"]/ul/li[contains(., "${subject}")]${xpath}`);
+  const parts = inList('//ul[@aria-label="Messages in the conversation"]/li');
+  const shows = (count, locator) => waitFor(async () => (await driver.findElements(locator)).length === count);
+  const undo = async () => {
+    await driver.wait(until.elementLocated(By.xpath('//button[normalize-space(.)="Undo"]')), 5_000, "no Undo").click();
+  };
+  const roles = async () => (await rolesOf(subject)).split(",").sort().join();
+  const reach = (expected) => driver.wait(async () => (await roles()) === expected, 15_000, `not in ${expected}`);
+
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    // By content, as the driver reads no text that is scrolled away.
+    await waitFor(until.elementLocated(inList('[.//*[@aria-label="3 messages"]]//*[contains(@class, "from")][contains(., "Sam, me")]')), 30_000);
+    await shows(1, inList(""));
+    await driver.findElement(inList("//button")).click();
+    await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === `Re: ${subject}`);
+    await shows(0, parts);
+
+    // As a whole: only what is in the Inbox moves.
+    await driver.findElement(toolbar("Archive")).click();
+    await reach("archive,archive,sent");
+    await shows(0, inList(""));
+    await undo();
+    await reach("inbox,inbox,sent");
+    await shows(1, inList(""));
+
+    // In part: the message moves and the conversation stays.
+    await driver.findElement(inList('//button[@aria-expanded="false"]')).click();
+    await shows(3, parts);
+    await shows(1, inList('//ul/li[2][contains(., "Sent Items")]'));
+    await driver.findElement(inList("//ul/li[3]//button")).click();
+    await waitFor(async () => (await driver.findElement(By.css("article h1")).getText()) === subject);
+    await driver.findElement(toolbar("Delete")).click();
+    await reach("inbox,sent,trash");
+    await shows(2, parts);
+    await undo();
+    await reach("inbox,inbox,sent");
+    await shows(3, parts);
+    await shows(1, inList('//ul/li[3]//button[contains(@class, "active")]'));
+    if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/open.png`, Buffer.from(await driver.takeScreenshot(), "base64"));
+
+    const group = async () => {
+      await driver.findElement(By.id("view")).click();
+      await pickItem("Group conversations");
+    };
+    await group();
+    await shows(2, inList(""));
+    await group();
+    await shows(1, inList(""));
   });
 });
 

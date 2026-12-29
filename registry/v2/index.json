@@ -200,6 +200,27 @@
             "Shows the sender's address beside the name.",
             "A message planned for later keeps its time when you edit it."
           ]
+        },
+        {
+          "version": "0.8.1",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.8.1/dockpost.mail-classic-0.8.1.zip",
+          "sha256": "078e4c839c7c6bb60a5175cf492f407e4b706213cee95e3d1b49f6f02155707b",
+          "requires": [
+            "mail.store ^1.7"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Groups messages into conversations, with your own answers.",
+            "Opens a conversation in the list to show all its messages.",
+            "Archives, deletes or moves a whole conversation at once.",
+            "Turn the grouping off under View if you prefer single messages."
+          ]
         }
       ]
     },
