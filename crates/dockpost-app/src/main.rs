@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod addons;
+mod desktop;
 mod messages;
 mod updates;
 mod windows;
@@ -74,6 +75,9 @@ fn watch(app: &AppHandle, id: AccountId) {
     let task = tauri::async_runtime::spawn(async move {
         let watchers = handle.state::<Watchers>();
         let mut notify = |result: Result<_, &dockpost_core::Error>| {
+            if let Ok(Synced::Mail | Synced::Progress) = result {
+                desktop::tell_of_mail(&handle, &account);
+            }
             watchers.notify(SyncEvent {
                 account: account.0.clone(),
                 part: result.as_ref().ok().copied(),
@@ -677,6 +681,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(windows::Returns::default());
     app.manage(windows::Drops::default());
     app.manage(GiveUp::default());
+    app.manage(desktop::Desktop::default());
     for account in &accounts {
         watch_account(app.handle(), account);
     }
@@ -695,6 +700,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
 
 fn main() {
     tauri::Builder::default()
+        // First: a second start ends here and brings back the window of the first.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            desktop::show_main(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -702,18 +711,38 @@ fn main() {
         .register_uri_scheme_protocol(addons::SCHEME, |ctx, request| {
             addons::serve(&ctx.app_handle().state(), request)
         })
-        .register_uri_scheme_protocol(render::MESSAGE_SCHEME, |ctx, request| {
-            let app = ctx.app_handle();
-            messages::serve(&app.state(), &app.state(), ctx.webview_label(), request)
-        })
+        .register_asynchronous_uri_scheme_protocol(
+            render::MESSAGE_SCHEME,
+            |ctx, request, responder| {
+                let app = ctx.app_handle();
+                if let Some((token, id)) = messages::image(request.uri().path()) {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let core = app.state::<AppCore>();
+                        responder.respond(messages::serve_image(&core, &token, &id).await);
+                    });
+                    return;
+                }
+                let window = ctx.webview_label();
+                responder.respond(messages::serve(&app.state(), &app.state(), window, request));
+            },
+        )
         .setup(setup)
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 let drops = window.app_handle().state::<windows::Drops>();
                 drops.dropped(window.label(), paths);
             }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                if window.label() == windows::MAIN && app.state::<desktop::Desktop>().runs_on() {
+                    api.prevent_close();
+                    desktop::hide_main(app, window);
+                }
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 let app = window.app_handle();
+                app.state::<desktop::Desktop>().forget(window.label());
                 app.state::<Watchers>().channels.forget(window.label());
                 app.state::<messages::Links>().forget(window.label());
                 app.state::<windows::ViewWindows>().forget(window.label());
@@ -755,12 +784,20 @@ fn main() {
             window_view,
             search,
             search_server,
+            desktop::set_desktop,
+            desktop::opened_events,
+            desktop::quit,
             updates::update_check,
             updates::update_install
         ])
         .build(tauri::generate_context!())
         .expect("Dockpost failed to start")
         .run(|app, event| {
+            // A click on the Dock icon while the window is hidden.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                desktop::show_main(app);
+            }
             // Quitting right after sending still sends. `code` is set once that is done.
             if let tauri::RunEvent::ExitRequested {
                 api, code: None, ..

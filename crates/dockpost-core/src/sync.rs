@@ -6,7 +6,8 @@
 use std::time::Duration;
 
 use dockpost_cache::Body;
-use dockpost_model::{Account, AccountId, TimeZone, Timestamp};
+use dockpost_model::{Account, AccountId, Email, TimeZone, Timestamp};
+use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
 use crate::addons::{Changes, Instance, MessageBody, States, calendar};
@@ -37,6 +38,19 @@ const MAILBOX: &str = "Mailbox";
 const EMAIL: &str = "Email";
 const CALENDAR_EVENT: &str = "CalendarEvent";
 const TASK: &str = "Task";
+/// What the user was told of, as [`News`].
+const NEWS: &str = "news";
+const MAX_NEWS: u64 = 500;
+/// How much later than others received after it an email may come in and still be news.
+const NEWS_SLACK_MS: i64 = 10 * 60 * 1000;
+
+/// Which emails in the inbox are no news any more: those received before `since_ms`, and
+/// `told`, by ID.
+#[derive(Serialize, Deserialize)]
+struct News {
+    since_ms: i64,
+    told: Vec<String>,
+}
 /// Set while an account's first mail sync has not finished.
 const FIRST_SYNC: &str = "FirstSync";
 
@@ -204,6 +218,38 @@ impl<T: Transport> Core<T> {
     /// Whether the account's first mail sync is still running.
     pub(crate) fn first_sync(&self, id: &AccountId) -> Result<bool, Error> {
         Ok(self.cache().sync_state(id, FIRST_SYNC)?.is_some())
+    }
+
+    /// The unread emails that came into the inbox since the last call, newest first. None
+    /// during the first sync, whose mail is not news.
+    pub fn new_mail(&self, id: &AccountId) -> Result<Vec<Email>, Error> {
+        let first = self.first_sync(id)?;
+        let cache = self.cache();
+        let before: Option<News> = cache
+            .sync_state(id, NEWS)?
+            .and_then(|state| serde_json::from_str(&state).ok());
+        let since = before.as_ref().map_or(0, |b| b.since_ms);
+        let mut arrived = cache.arrived(id, since, MAX_NEWS)?;
+        let mut news = before.unwrap_or_else(|| News {
+            since_ms: 0,
+            told: arrived.iter().map(|e| e.remote_id.clone()).collect(),
+        });
+        arrived.retain(|email| !news.told.contains(&email.remote_id));
+        // A server's clock may be ahead, and mail does not come in the order of its times.
+        let newest = arrived.first().map(|e| e.received_at.as_millisecond());
+        let reached = newest
+            .unwrap_or(i64::MAX)
+            .min(Timestamp::now().as_millisecond())
+            - NEWS_SLACK_MS;
+        let told = arrived.iter().map(|e| e.remote_id.clone());
+        news.told.extend(told);
+        let forget = news.told.len().saturating_sub(2 * MAX_NEWS as usize);
+        news.told.drain(..forget);
+        news.since_ms = news.since_ms.max(reached);
+        let state = serde_json::to_string(&news).expect("the news always serializes");
+        cache.set_sync_state(id, NEWS, &state)?;
+        arrived.retain(|email| !first && !email.flags.seen);
+        Ok(arrived)
     }
 
     /// Runs these rounds of the mail sync, or as many as it takes; whether more is waiting.

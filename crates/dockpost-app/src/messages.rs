@@ -58,11 +58,33 @@ pub fn serve(
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(
             header::CONTENT_SECURITY_POLICY,
-            render::csp(page.remote_allowed),
+            render::csp(token, page.remote_allowed),
         )
         .header(header::REFERRER_POLICY, "no-referrer")
         .body(Cow::Owned(page.html.into_bytes()))
         .expect("a valid response")
+}
+
+/// The message and the content ID an image's path names, if it is one.
+pub fn image(path: &str) -> Option<(String, String)> {
+    let (token, id) = path.trim_start_matches('/').split_once('/')?;
+    Some((token.to_owned(), render::content_id(id)?))
+}
+
+/// An image inside a rendered message.
+pub async fn serve_image(core: &AppCore, token: &str, id: &str) -> Response<Cow<'static, [u8]>> {
+    let (media_type, bytes) = match core.embedded_image(token, id).await {
+        Ok(Some(image)) => image,
+        Ok(None) => return empty(StatusCode::NOT_FOUND),
+        Err(_) => return empty(StatusCode::BAD_GATEWAY),
+    };
+    // The type comes from the sender: one that is no header value counts as no image.
+    Response::builder()
+        .header(header::CONTENT_TYPE, media_type)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'")
+        .body(Cow::Owned(bytes))
+        .unwrap_or_else(|_| empty(StatusCode::NOT_FOUND))
 }
 
 fn empty(status: StatusCode) -> Response<Cow<'static, [u8]>> {
@@ -108,6 +130,11 @@ mod tests {
             ReqwestTransport::new().unwrap(),
         );
 
+        assert_eq!(image("/guessed"), None);
+        assert_eq!(
+            image("/t0ken/logo%40example.com"),
+            Some(("t0ken".to_owned(), "logo@example.com".to_owned()))
+        );
         assert_eq!(get(&core, "/guessed").status(), StatusCode::NOT_FOUND);
         assert_eq!(
             get(&core, "/link?to=https%3A%2F%2Fexample.com").status(),

@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use dockpost_cache::{Draft, DraftFile, Holder, Queued};
-use dockpost_model::{Account, AccountId, Timestamp};
+use dockpost_cache::{Cache, Draft, DraftFile, Holder, Queued};
+use dockpost_model::{Account, AccountId, Mailbox, Role, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::addons::{EmailUpdate, File, Instance, Outgoing, store};
@@ -295,6 +295,116 @@ impl<T: Transport> Core<T> {
         Ok(())
     }
 
+    /// Takes a draft written elsewhere over to be continued here: its text, recipients and
+    /// files. Returns the ID of the draft that replaces it once it is saved or sent.
+    pub(crate) async fn edit_draft(&self, id: &AccountId, email: &str) -> Result<String, Error> {
+        let (cached, sends_files) = {
+            let account = self.account(id)?;
+            let cache = self.cache();
+            let mut drafts = cache.drafts(id)?.into_iter();
+            if let Some(own) = drafts.find(|d| d.remote_id.as_deref() == Some(email)) {
+                return Ok(own.id);
+            }
+            let folder = |m: &Mailbox| m.role == Some(Role::Drafts);
+            let folders = cache.mailboxes(id)?;
+            let cached = cache.email(id, email)?.filter(|e| {
+                // Only a draft: what this replaces is removed from the server.
+                e.flags.draft
+                    || (folders.iter()).any(|m| folder(m) && e.mailboxes.contains(&m.remote_id))
+            });
+            let cached = cached
+                .ok_or_else(|| Error::InvalidParams(format!("the email {email} is no draft")))?;
+            (cached, self.provider(&account.provider)?.sends_files())
+        };
+        let mut provider = self.start(id).await?;
+        let gone = || Error::InvalidParams(format!("the server has no draft {email} any more"));
+        let body = provider.body(email).await?.ok_or_else(gone)?;
+        let to = provider.recipients(email).await?;
+        let files = self.files_of(&mut provider, email, 0).await?;
+        if !files.is_empty() && !sends_files {
+            return Err(Error::FilesUnsupported);
+        }
+        let answers = provider.headers(email, &["In-Reply-To"]).await?;
+        let reply_to_email = if answers.is_empty() {
+            None
+        } else {
+            // ponytail: the newest message of the conversation, which the draft almost always
+            // answers; the exact one needs a lookup by Message-ID.
+            self.cache().newest_in_thread(id, &cached.thread)?
+        };
+        let list = |addresses: Vec<store::Address>| {
+            let recipient = |a: store::Address| Recipient {
+                name: a.name,
+                email: a.email,
+            };
+            addresses.into_iter().map(recipient).collect()
+        };
+        let known = cached.to.into_iter().map(|a| store::Address {
+            name: a.name,
+            email: a.email,
+        });
+        let (to, cc, bcc) = match to {
+            Some(all) => (all.to, all.cc, all.bcc),
+            None => (known.collect(), Vec::new(), Vec::new()),
+        };
+        let html = body.html.as_deref().map(render::outgoing);
+        let message = Message {
+            to: list(to),
+            cc: list(cc),
+            bcc: list(bcc),
+            subject: cached.subject,
+            text: match (body.text, &html) {
+                (Some(text), _) => text,
+                (None, html) => render::words(html.as_deref(), None),
+            },
+            html,
+            reply_to_email,
+        };
+        let draft = Draft {
+            id: oauth::random_token()?,
+            account: id.clone(),
+            message: to_json(&message),
+            remote_id: Some(email.to_owned()),
+            // As the server has it: nothing to save until the user changes something.
+            saved: true,
+            updated_at_ms: now_ms(),
+        };
+        let cache = self.cache();
+        cache.put_draft(&draft)?;
+        for file in &files {
+            cache.add_file(id, &draft.id, &file.name, &file.media_type, &file.content)?;
+        }
+        Ok(draft.id)
+    }
+
+    /// Forgets a draft here and leaves the server's copy, such as one opened but not changed.
+    pub(crate) fn let_go_of_draft(&self, id: &AccountId, draft: &str) -> Result<(), Error> {
+        let cache = self.cache();
+        let unchanged = cache
+            .draft(id, draft)?
+            .is_none_or(|d| d.saved && d.remote_id.is_some());
+        if !unchanged {
+            return Err(Error::InvalidParams(format!(
+                "the server does not have the draft {draft} as it is here"
+            )));
+        }
+        Ok(cache.remove_draft(id, draft)?)
+    }
+
+    /// Whether saving the draft would take files from the server's copy, which were written
+    /// into it elsewhere: Dockpost saves drafts without their files. Such a draft stays here
+    /// until it is sent.
+    fn would_lose_files(cache: &Cache, draft: &Draft) -> Result<bool, Error> {
+        let Some(remote) = &draft.remote_id else {
+            return Ok(false);
+        };
+        let theirs = cache.email(&draft.account, remote)?;
+        Ok(theirs.is_some_and(|e| e.has_attachment)
+            && !cache
+                .files(Holder::Draft(&draft.account, &draft.id))?
+                .is_empty())
+    }
+
     /// Drops a draft here and, once the server is reachable, there.
     pub(crate) async fn discard_draft(&self, id: &AccountId, draft: &str) -> Result<(), Error> {
         {
@@ -503,7 +613,12 @@ impl<T: Transport> Core<T> {
         let _one_at_a_time = self.flushing.lock().await;
         let (drafts, queued) = {
             let cache = self.cache();
-            let drafts: Vec<Draft> = cache.drafts(id)?.into_iter().filter(|d| !d.saved).collect();
+            let mut drafts = Vec::new();
+            for draft in cache.drafts(id)?.into_iter().filter(|d| !d.saved) {
+                if !Self::would_lose_files(&cache, &draft)? {
+                    drafts.push(draft);
+                }
+            }
             let queued: Vec<Queued> = cache
                 .outbox(id)?
                 .into_iter()

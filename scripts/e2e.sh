@@ -2,7 +2,7 @@
 # Runs the end-to-end tests in e2e/ against a build of the app with its UI embedded,
 # headless and in a throwaway session: its own X server, D-Bus and unlocked keyring, so
 # the tests never see the user's desktop, data or keychain. Needs tauri-driver,
-# WebKitWebDriver (webkit2gtk-driver), Xvfb (xvfb-run) and gnome-keyring.
+# WebKitWebDriver (webkit2gtk-driver), Xvfb (xvfb-run), gnome-keyring and python3-gi.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)

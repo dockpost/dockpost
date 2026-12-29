@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
 
   import { errorMessage, updateCheck } from "./core";
+  import { desktopEnabled, setDesktopEnabled } from "./desktop";
   import { lightDismiss } from "./dismiss";
   import { t } from "./i18n.svelte";
   import Preferences from "./Preferences.svelte";
@@ -45,6 +46,23 @@
     <button class="ghost" onclick={() => dialog?.close()} aria-label={t("close")}>✕</button>
   </header>
   {#key shell.sheet}<Preferences />{/key}
+
+  <div class="desktop">
+    {#each ["notifications", "background"] as const as choice (choice)}
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={desktopEnabled(localStorage, choice)}
+          onchange={(e) => {
+            setDesktopEnabled(localStorage, choice, e.currentTarget.checked);
+            shell.desktopChanged++;
+          }}
+        />
+        {t(`settings.${choice}`)}
+      </label>
+    {/each}
+    <p class="muted">{t("settings.backgroundHelp")}</p>
+  </div>
 
   <div class="updates">
     <label class="check">
@@ -94,6 +112,14 @@
     align-items: center;
     gap: 6px;
     font-size: 13px;
+  }
+  .desktop {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .desktop .muted {
+    margin: 0 0 0 24px;
   }
   .updates {
     display: flex;

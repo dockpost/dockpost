@@ -4,9 +4,10 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use url::Url;
 
 /// The scheme the app serves rendered messages and link clicks under.
@@ -30,25 +31,29 @@ pub struct Rendered {
     pub remote_allowed: bool,
 }
 
-/// The policy for a rendered message: inline styles and embedded images only, plus
-/// HTTPS images when the sender is trusted. No scripts, fonts, frames or forms.
-pub fn csp(remote_allowed: bool) -> String {
-    let images = if remote_allowed {
-        "data: https:"
-    } else {
-        "data:"
-    };
+/// The policy for the message rendered as `token`: inline styles and its own images only, plus
+/// HTTPS images when the sender is trusted. No scripts, fonts, frames or forms. Its images are
+/// below its token: a style must not reach `/link`, which would look like a click.
+pub fn csp(token: &str, remote_allowed: bool) -> String {
+    let origin = message_origin();
+    let remote = if remote_allowed { " https:" } else { "" };
     format!(
-        "default-src 'none'; style-src 'unsafe-inline'; img-src {images}; \
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data: {origin}/{token}/{remote}; \
          base-uri 'none'; form-action 'none'"
     )
 }
 
-/// The page for a body: its HTML if it has any, else its text.
-pub fn message(html: Option<&str>, text: Option<&str>, remote_allowed: bool) -> Rendered {
+/// The page for a body: its HTML if it has any, else its text. Images inside the message load
+/// from below `token`, under their content ID.
+pub fn message(
+    token: &str,
+    html: Option<&str>,
+    text: Option<&str>,
+    remote_allowed: bool,
+) -> Rendered {
     let blocked = Arc::new(AtomicBool::new(false));
     let content = match (html, text) {
-        (Some(html), _) => sanitize(html, remote_allowed, &blocked),
+        (Some(html), _) => sanitize(html, token, remote_allowed, &blocked, &Arc::default()),
         (None, Some(text)) => format!(
             "<pre style=\"white-space: pre-wrap; font: inherit\">{}</pre>",
             ammonia::clean_text(text)
@@ -69,9 +74,34 @@ const BASE_STYLE: &str = "body{margin:16px;font:14px/1.5 system-ui,sans-serif;\
                           color:#1b1b1a;background:#fff;overflow-wrap:anywhere}\
                           img{max-width:100%;height:auto}";
 
-fn sanitize(html: &str, remote_allowed: bool, blocked: &Arc<AtomicBool>) -> String {
+/// The content IDs of the images inside the message that its HTML shows.
+pub(crate) fn embedded(html: &str) -> HashSet<String> {
+    // Most messages have none, and cleaning a long one takes a while.
+    if !html.to_ascii_lowercase().contains("cid:") {
+        return HashSet::new();
+    }
+    let shown = Arc::default();
+    sanitize(html, "", false, &Arc::default(), &shown);
+    std::mem::take(&mut *shown.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// The content ID in the last part of an image's URL, as [`message`] wrote it.
+pub fn content_id(encoded: &str) -> Option<String> {
+    let id = percent_decode_str(encoded).decode_utf8().ok()?;
+    Some(id.into_owned())
+}
+
+/// Notes the content IDs of the images it shows in `shown`.
+fn sanitize(
+    html: &str,
+    token: &str,
+    remote_allowed: bool,
+    blocked: &Arc<AtomicBool>,
+    shown: &Arc<Mutex<HashSet<String>>>,
+) -> String {
     let origin = message_origin();
-    let blocked = Arc::clone(blocked);
+    let images = format!("{origin}/{token}");
+    let (blocked, shown) = (Arc::clone(blocked), Arc::clone(shown));
     ammonia::Builder::default()
         .add_tags(["font", "center", "style"])
         .rm_clean_content_tags(["style"])
@@ -92,13 +122,22 @@ fn sanitize(html: &str, remote_allowed: bool, blocked: &Arc<AtomicBool>) -> Stri
             "size",
             "dir",
         ])
-        .url_schemes(HashSet::from(["http", "https", "mailto", "data"]))
+        .url_schemes(HashSet::from(["http", "https", "mailto", "data", "cid"]))
         .url_relative(ammonia::UrlRelative::Deny)
         .link_rel(Some("noopener noreferrer"))
         .attribute_filter(move |element, attribute, value| {
             match (element, attribute) {
                 ("a", "href") => link(&origin, value).map(Cow::Owned),
-                ("img", "src") => image(value, remote_allowed, &blocked),
+                ("img", "src") => match scheme_cid(value).and_then(content_id) {
+                    Some(id) => {
+                        let src =
+                            format!("{images}/{}", utf8_percent_encode(&id, NON_ALPHANUMERIC));
+                        let mut shown = shown.lock().unwrap_or_else(PoisonError::into_inner);
+                        shown.insert(id);
+                        Some(Cow::Owned(src))
+                    }
+                    None => image(value, remote_allowed, &blocked),
+                },
                 // Remote sources hide in more places than `img src`; drop them all.
                 (_, "srcset" | "background" | "poster" | "longdesc" | "cite" | "action") => None,
                 _ => Some(Cow::Borrowed(value)),
@@ -146,6 +185,12 @@ fn link(origin: &str, href: &str) -> Option<String> {
         let to: String = url::form_urlencoded::byte_serialize(url.as_str().as_bytes()).collect();
         format!("{origin}/link?to={to}")
     })
+}
+
+/// What follows `cid:`, whose content ID is percent-encoded (RFC 2392).
+fn scheme_cid(src: &str) -> Option<&str> {
+    let (scheme, id) = src.trim().split_once(':')?;
+    (scheme.eq_ignore_ascii_case("cid") && !id.is_empty()).then_some(id)
 }
 
 fn image<'v>(src: &'v str, remote_allowed: bool, blocked: &AtomicBool) -> Option<Cow<'v, str>> {
@@ -205,7 +250,7 @@ mod tests {
     }
 
     fn page(html: &str) -> Rendered {
-        message(Some(html), None, false)
+        message("t0ken", Some(html), None, false)
     }
 
     /// A small corpus of hostile messages: each must render without running code,
@@ -303,9 +348,10 @@ mod tests {
             }
         }
         // What markup cannot catch (CSS `url()`, `@import`) the policy refuses.
-        let policy = csp(false);
+        let policy = csp("t0ken", false);
         assert!(policy.contains("default-src 'none'"));
-        assert!(policy.contains("img-src data:;"));
+        let images = format!("img-src data: {}/t0ken/;", message_origin());
+        assert!(policy.contains(&images), "{policy}");
         assert!(!policy.contains("script-src"));
         assert!(!policy.contains("https:"));
     }
@@ -322,6 +368,7 @@ mod tests {
     #[test]
     fn trusted_senders_get_their_https_images() {
         let rendered = message(
+            "t0ken",
             Some("<img src=\"https://cdn.example/logo.png\">"),
             None,
             true,
@@ -329,7 +376,25 @@ mod tests {
 
         assert!(!rendered.remote_blocked);
         assert!(rendered.html.contains("https://cdn.example/logo.png"));
-        assert!(csp(true).contains("img-src data: https:"));
+        assert!(csp("t0ken", true).contains("/t0ken/ https:;"));
+    }
+
+    #[test]
+    fn images_inside_the_message_load_below_its_token() {
+        let html = "<img src=\"cid:logo+1%40example.com\"><img src=\"CID:b/../link?to=x\">";
+        let rendered = page(html);
+
+        let origin = message_origin();
+        for path in ["logo%2B1%40example%2Ecom", "b%2F%2E%2E%2Flink%3Fto%3Dx"] {
+            let src = format!("src=\"{origin}/t0ken/{path}\"");
+            assert!(rendered.html.contains(&src), "{}", rendered.html);
+        }
+        assert!(!rendered.remote_blocked);
+        let ids = ["logo+1@example.com", "b/../link?to=x"].map(str::to_owned);
+        assert_eq!(embedded(html), HashSet::from(ids));
+        assert!(embedded("<p>cid: is a word</p>").is_empty());
+        let link = page("<a href=\"cid:logo\">x</a>").html;
+        assert!(!link.contains("href"), "{link}");
     }
 
     #[test]
@@ -366,7 +431,7 @@ mod tests {
 
     #[test]
     fn shows_plain_text_as_text() {
-        let html = message(None, Some("1 < 2 & <b>not bold</b>"), false).html;
+        let html = message("t0ken", None, Some("1 < 2 & <b>not bold</b>"), false).html;
 
         assert!(html.contains("&lt;b&gt;"), "{html}");
         assert!(!html.contains("<b>"), "{html}");

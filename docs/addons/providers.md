@@ -35,6 +35,7 @@ matches the contracts the provider serves:
 | `mail-headers-provider` | `account`, `mail-store`, `mail-headers` | `mail.store` |
 | `mail-bodies-provider` | `account`, `mail-store`, `mail-bodies` | `mail.store` |
 | `mail-search-provider` | `account`, `mail-store`, `mail-search` | `mail.store` |
+| `mail-embedded-provider` | `account`, `mail-store`, `mail-embedded` | `mail.store` |
 
 Every world imports `http` and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
@@ -45,21 +46,23 @@ attachments exports `mail-attachments` (since 1.2), one that sends files exports
 exports `mail-recipients` (since 1.4), and one that hands out an email's headers exports
 `mail-headers` (since 1.5), which Dockpost needs to unsubscribe from mailing lists. Since
 1.6, `mail-bodies` lets Dockpost keep recent messages for reading offline, and `mail-search`
-lets it search on the server. To add them to a world that serves more, write the world inline:
+lets it search on the server. Since 1.7, `mail-embedded` names the images a message shows in
+its text. To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.6.0;
-            export dockpost:provider/mail-html@1.6.0;
-            export dockpost:provider/mail-attachments@1.6.0;
-            export dockpost:provider/mail-files@1.6.0;
-            export dockpost:provider/mail-recipients@1.6.0;
-            export dockpost:provider/mail-headers@1.6.0;
-            export dockpost:provider/mail-bodies@1.6.0;
-            export dockpost:provider/mail-search@1.6.0;
+            include dockpost:provider/groupware-provider@1.7.0;
+            export dockpost:provider/mail-html@1.7.0;
+            export dockpost:provider/mail-attachments@1.7.0;
+            export dockpost:provider/mail-files@1.7.0;
+            export dockpost:provider/mail-recipients@1.7.0;
+            export dockpost:provider/mail-headers@1.7.0;
+            export dockpost:provider/mail-bodies@1.7.0;
+            export dockpost:provider/mail-search@1.7.0;
+            export dockpost:provider/mail-embedded@1.7.0;
         }
     ",
     path: "wit",
@@ -282,6 +285,11 @@ still folded, and one entry per occurrence. The core reads them.
 `mail-bodies.bodies` returns the bodies of up to 20 emails, each as `mail-store.body` would.
 `mail-search.search` returns the newest emails that contain all the words, as `sync` would
 return them. The core shows them after its own results.
+
+`mail-embedded.images` lists the images of an email that have a content ID, each with that ID,
+without angle brackets, and the file as `mail-attachments` would list it. The core downloads one
+when the message shows it, up to 20 MB each
+([ADR 18](../decisions/0018-images-inside-a-message-load-from-its-own-address.md)).
 
 ### Errors
 

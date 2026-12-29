@@ -4,7 +4,8 @@
   import type { AddonView } from "./lib/addons";
   import { badgeTotal } from "./lib/badges";
   import { shortcutLabel } from "./lib/commands";
-  import { installFromRegistry, listAccounts, listAddons, listAddonViews, onWindowReturns, registryIndex, setBadge } from "./lib/core";
+  import { installFromRegistry, listAccounts, listAddons, listAddonViews, onOpened, onWindowReturns, registryIndex, setBadge, setDesktop } from "./lib/core";
+  import { desktopSettings } from "./lib/desktop";
   import { t, wanted } from "./lib/i18n.svelte";
   import LinkDialog from "./lib/LinkDialog.svelte";
   import Logo from "./lib/Logo.svelte";
@@ -80,6 +81,20 @@
   onWindowReturns(({ view, data }) => {
     show(view);
     deliver(view, { kind: "event", name: "windowClosed", data: { data } });
+  }).catch(() => {});
+
+  // The app shows notifications and the tray itself, in the user's words.
+  $effect(() => {
+    void shell.desktopChanged;
+    setDesktop(desktopSettings(localStorage, t)).catch(() => {});
+  });
+
+  // A click on a notification opens its message, as a search result does.
+  onOpened(({ account, email }) => {
+    const view = shell.views.find((v) => v.slot === "mail.view");
+    if (!view) return;
+    show(view.id);
+    deliver(view.id, { kind: "event", name: "show", data: { kind: "email", account, email } });
   }).catch(() => {});
 
   // A first start runs the setup; someone who already has accounts never sees it.

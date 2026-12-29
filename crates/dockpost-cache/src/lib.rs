@@ -1018,6 +1018,44 @@ impl Cache {
         Ok(())
     }
 
+    /// The newest email of a conversation that is no draft.
+    pub fn newest_in_thread(
+        &self,
+        account: &AccountId,
+        thread: &str,
+    ) -> Result<Option<String>, Error> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT remote_id FROM email WHERE account = ?1 AND thread = ?2 AND draft = 0
+                 ORDER BY received_at_ms DESC LIMIT 1",
+                params![account.0, thread],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// The newest emails in the inbox received from `since_ms` on, `limit` at most.
+    pub fn arrived(
+        &self,
+        account: &AccountId,
+        since_ms: i64,
+        limit: u64,
+    ) -> Result<Vec<Email>, Error> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {EMAIL_COLUMNS} FROM email
+             WHERE account = ?1 AND received_at_ms >= ?2 AND EXISTS (
+                 SELECT 1 FROM email_mailbox m
+                 JOIN mailbox f ON f.account = m.account AND f.remote_id = m.mailbox
+                 WHERE m.account = ?1 AND m.email = email.remote_id AND f.role = 'inbox')
+             ORDER BY received_at_ms DESC LIMIT ?3"
+        ))?;
+        let rows = stmt.query_map(params![account.0, since_ms, limit], |row| {
+            email_row(account, row)
+        })?;
+        rows.map(|email| self.complete(email?)).collect()
+    }
+
     /// One page of a mailbox, newest first.
     pub fn emails_in_mailbox(
         &self,

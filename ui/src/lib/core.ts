@@ -1,7 +1,9 @@
 import { errorText } from "@dockpost/sdk/i18n";
+import type { Email } from "@dockpost/sdk";
 import type { ErrorInfo } from "@dockpost/sdk/protocol";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+import type { desktopSettings } from "./desktop";
 import { type AddonView, type CoreCall, isErrorInfo } from "./addons";
 import { t } from "./i18n.svelte";
 import type { SearchResults } from "./search";
@@ -285,6 +287,20 @@ export function onWindowReturns(listener: (closed: ClosedWindow) => void): Promi
 }
 
 export const setBadge = (count: number) => invoke<void>("set_badge", { count });
+
+/** The user's choices for notifications and the background, with the app's words for them. */
+export const setDesktop = (settings: ReturnType<typeof desktopSettings>) => invoke<void>("set_desktop", { settings });
+
+/** Calls `listener` with a message the user opened from its notification. */
+export async function onOpened(listener: (data: { account: string; email: Email }) => void): Promise<void> {
+  const channel = new Channel<{ account: string; email: Email }>();
+  channel.onmessage = listener;
+  await invoke("opened_events", { channel });
+}
+
+/** Ends Dockpost, also while it would run on without a window. */
+export const quit = () => invoke<void>("quit");
+
 /** The emails, events and tasks on this device that contain every word of `query`. `more` asks for more emails than the first few. */
 export const search = (query: string, more: boolean) => invoke<SearchResults>("search", { query, more });
 

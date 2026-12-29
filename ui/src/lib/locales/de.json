@@ -197,5 +197,13 @@
   "accounts.identity": "Name und Signatur",
   "accounts.senderName": "Dein Name",
   "accounts.signature": "Signatur",
-  "accounts.identityHelp": "Diesen Namen sehen andere an deinen Nachrichten. Outlook.com nimmt immer den Namen deines Microsoft-Kontos."
+  "accounts.identityHelp": "Diesen Namen sehen andere an deinen Nachrichten. Outlook.com nimmt immer den Namen deines Microsoft-Kontos.",
+  "settings.notifications": "Über neue Mails benachrichtigen",
+  "settings.background": "Weiterlaufen, wenn das Fenster geschlossen ist",
+  "settings.backgroundHelp": "Neue Mails kommen weiter an. Über das Symbol in der Systemleiste lässt sich Dockpost öffnen oder beenden; ein neuer Start holt das Fenster zurück.",
+  "tray.open": "Dockpost öffnen",
+  "command.quit": "Dockpost beenden",
+  "notice.several": "{count} neue Nachrichten",
+  "notice.noSubject": "(kein Betreff)",
+  "notice.running": "Dockpost läuft weiter und meldet neue Mails. Das lässt sich in den Einstellungen abschalten."
 }

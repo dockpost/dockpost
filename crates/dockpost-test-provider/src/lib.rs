@@ -18,6 +18,9 @@
 //! there. `list`, `page` and `address` come from a mailing list that is left with one click,
 //! on a page and by mail. Removing the email `kept` is refused.
 //!
+//! `pictured` shows an image, `logo.png`, inside its text, lists it as an attachment too, and
+//! answers another email.
+//!
 //! `recent` syncs two emails of the moment, `r1` and `r2`, in three rounds. Its server finds
 //! `r1` and `old`, which no sync brings, for every search.
 //!
@@ -29,14 +32,15 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.6.0;
-            export dockpost:provider/mail-html@1.6.0;
-            export dockpost:provider/mail-attachments@1.6.0;
-            export dockpost:provider/mail-files@1.6.0;
-            export dockpost:provider/mail-recipients@1.6.0;
-            export dockpost:provider/mail-headers@1.6.0;
-            export dockpost:provider/mail-bodies@1.6.0;
-            export dockpost:provider/mail-search@1.6.0;
+            include dockpost:provider/mail-and-calendar-provider@1.7.0;
+            export dockpost:provider/mail-html@1.7.0;
+            export dockpost:provider/mail-attachments@1.7.0;
+            export dockpost:provider/mail-files@1.7.0;
+            export dockpost:provider/mail-recipients@1.7.0;
+            export dockpost:provider/mail-headers@1.7.0;
+            export dockpost:provider/mail-bodies@1.7.0;
+            export dockpost:provider/mail-search@1.7.0;
+            export dockpost:provider/mail-embedded@1.7.0;
         }
     ",
     path: "../../wit",
@@ -47,6 +51,7 @@ wit_bindgen::generate!({
 use dockpost::provider::{database, http};
 use exports::dockpost::provider::account::{self, SignedIn};
 use exports::dockpost::provider::calendar_store as calendar;
+use exports::dockpost::provider::mail_attachments::Attachment;
 use exports::dockpost::provider::mail_files as sending;
 use exports::dockpost::provider::mail_store::{self as store, Account, Changes, Error, States};
 
@@ -162,6 +167,12 @@ impl store::Guest for Test {
     }
 
     fn body(_: Account, email: String) -> Result<Option<store::MessageBody>, Error> {
+        if email == "pictured" {
+            return Ok(Some(store::MessageBody {
+                html: Some("<p>Look: <img src=\"cid:logo%40example.com\"></p>".to_owned()),
+                text: None,
+            }));
+        }
         Ok((email != "gone").then(|| store::MessageBody {
             html: Some(
                 "<title>Hi</title><p onclick=\"x()\">Hello <b>you</b><img src=\"https://t.example/p.gif\"></p>"
@@ -250,23 +261,43 @@ impl exports::dockpost::provider::mail_html::Guest for Test {
 }
 
 impl exports::dockpost::provider::mail_attachments::Guest for Test {
-    fn attachments(
-        account: Account,
-        email: String,
-    ) -> Result<Vec<exports::dockpost::provider::mail_attachments::Attachment>, Error> {
+    fn attachments(account: Account, email: String) -> Result<Vec<Attachment>, Error> {
         let url = match email.as_str() {
             "elsewhere" => "https://elsewhere.example/report.pdf".to_owned(),
             _ => format!("{}/files/{email}", account.server.trim_end_matches('/')),
         };
-        Ok(vec![
-            exports::dockpost::provider::mail_attachments::Attachment {
-                id: "1".to_owned(),
-                name: Some("report.pdf".to_owned()),
-                media_type: "application/pdf".to_owned(),
-                size: 4,
-                url,
-            },
-        ])
+        let mut attachments = vec![Attachment {
+            id: "1".to_owned(),
+            name: Some("report.pdf".to_owned()),
+            media_type: "application/pdf".to_owned(),
+            size: 4,
+            url,
+        }];
+        attachments.extend((email == "pictured").then(|| logo(&account)));
+        Ok(attachments)
+    }
+}
+
+fn logo(account: &Account) -> Attachment {
+    Attachment {
+        id: "2".to_owned(),
+        name: Some("logo.png".to_owned()),
+        media_type: "image/png".to_owned(),
+        size: 3,
+        url: format!("{}/files/logo", account.server.trim_end_matches('/')),
+    }
+}
+
+impl exports::dockpost::provider::mail_embedded::Guest for Test {
+    fn images(
+        account: Account,
+        email: String,
+    ) -> Result<Vec<exports::dockpost::provider::mail_embedded::Image>, Error> {
+        let image = || exports::dockpost::provider::mail_embedded::Image {
+            content_id: "logo@example.com".to_owned(),
+            file: logo(&account),
+        };
+        Ok((email == "pictured").then(image).into_iter().collect())
     }
 }
 
@@ -300,6 +331,11 @@ impl exports::dockpost::provider::mail_headers::Guest for Test {
             "list" => " <https://lists.example.com/u?id=1>",
             "page" => " <http://lists.example.com/u?id=1>",
             "address" => " <mailto:leave@example.com?subject=leave>",
+            "pictured" => {
+                let asked = names.iter().any(|n| n.eq_ignore_ascii_case("in-reply-to"));
+                let answers = ("In-Reply-To".to_owned(), " <first@example.com>".to_owned());
+                return Ok(asked.then_some(answers).into_iter().collect());
+            }
             _ => return Ok(Vec::new()),
         };
         let all = [

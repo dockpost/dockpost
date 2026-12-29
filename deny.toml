@@ -1,11 +1,6 @@
 [graph]
 all-features = true
 
-[advisories]
-ignore = [
-    { id = "RUSTSEC-2026-0724", reason = "tauri-plugin-opener needs zbus 5, only for short connections to the file manager (#165)" },
-]
-
 [licenses]
 allow = [
     "MIT",

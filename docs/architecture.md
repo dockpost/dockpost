@@ -126,7 +126,7 @@ no add-on touches the keychain, the cache file or the network directly.
 | Storage | Per-add-on SQLite schemas and migrations, shared mail/calendar/task cache |
 | Sync scheduler | Runs provider sync jobs, push channels, the outbox queue |
 | Event bus | Typed events between add-ons (for example `mail.create-task`) without direct dependencies |
-| Notifications | Native OS notifications and tray |
+| Notifications | Native OS notifications and tray ([ADR 19](decisions/0019-dockpost-runs-on-when-its-window-is-closed.md)) |
 
 The core ships with no feature UI of its own. A default bundle (Mail Classic,
 JMAP provider, Outlook provider) is installed on first run.
@@ -489,8 +489,11 @@ images are removed unless the sender is trusted, and the view is told so it
 can offer to trust the sender (`mail.allowRemoteContent`, which needs
 `mail:write`). The rendered page is kept under a random token, and the app
 serves it as `dockpost-message://localhost/<token>` with a CSP that allows
-inline styles and `data:` images only, plus HTTPS images for a trusted
-sender. What markup filtering misses, such as `url()` in CSS, the CSP
+inline styles, `data:` images and the images the message carries, plus HTTPS
+images for a trusted sender. The carried ones load from
+`dockpost-message://localhost/<token>/<content ID>`
+([ADR 18](decisions/0018-images-inside-a-message-load-from-its-own-address.md)).
+What markup filtering misses, such as `url()` in CSS, the CSP
 refuses. The view loads the page in a nested iframe with `sandbox=""`.
 
 ### Phishing and sender authenticity
