@@ -12,7 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use dockpost_cache::Cache;
 use dockpost_core::{
     AccountProvider, Core, ErrorInfo, Identity, OAuthProvider, ReqwestTransport, SearchResults,
-    Secret, Service, Synced, render,
+    Secret, ServerResults, Service, Synced, render,
 };
 use dockpost_model::{Account, AccountId, Mailbox};
 use serde::Serialize;
@@ -547,6 +547,19 @@ fn search(core: State<'_, AppCore>, query: String, more: bool) -> Result<SearchR
     Ok(core.search(&query, more)?)
 }
 
+/// The emails an account's server finds, for what is not on the device.
+#[tauri::command]
+async fn search_server(
+    core: State<'_, AppCore>,
+    account: String,
+    query: String,
+    more: bool,
+) -> Result<ServerResults, ErrorInfo> {
+    Ok(core
+        .search_server(&AccountId(account), &query, more)
+        .await?)
+}
+
 /// Tells the window when files were dropped on it. Only Linux needs it, see windows.rs.
 #[tauri::command]
 fn drop_events(window: tauri::Window, drops: State<'_, windows::Drops>, channel: Channel<usize>) {
@@ -741,6 +754,7 @@ fn main() {
             set_badge,
             window_view,
             search,
+            search_server,
             updates::update_check,
             updates::update_install
         ])

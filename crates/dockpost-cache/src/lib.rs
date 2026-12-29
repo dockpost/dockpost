@@ -74,6 +74,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_draft_files.sql"),
     include_str!("../migrations/0010_account_identity.sql"),
     include_str!("../migrations/0011_email_by_thread.sql"),
+    include_str!("../migrations/0012_email_body.sql"),
 ];
 
 /// How the user signs messages from an account; empty where nothing is set.
@@ -81,6 +82,13 @@ const MIGRATIONS: &[&str] = &[
 pub struct Identity {
     pub name: String,
     pub signature: String,
+}
+
+/// What an email says: its HTML, its plain text, or both. Not sanitized.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Body {
+    pub html: Option<String>,
+    pub text: Option<String>,
 }
 
 /// A message being written. `message` is the core's JSON; the cache does not read it.
@@ -932,6 +940,82 @@ impl Cache {
             )
             .optional()?;
         row.map(|email| self.complete(email)).transpose()
+    }
+
+    pub fn body(&self, account: &AccountId, email: &str) -> Result<Option<Body>, Error> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT html, text FROM email_body WHERE account = ?1 AND email = ?2",
+                params![account.0, email],
+                |row| {
+                    Ok(Body {
+                        html: row.get(0)?,
+                        text: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Keeps an email's body, with its `words` for the search. Does nothing for a draft, whose
+    /// body may still change, or an email that is not cached.
+    pub fn put_body(
+        &self,
+        account: &AccountId,
+        email: &str,
+        body: &Body,
+        words: &str,
+        now: Timestamp,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO email_body (account, email, stored_at_ms, words, text, html)
+             SELECT account, remote_id, ?3, fold(?4), ?5, ?6 FROM email
+             WHERE account = ?1 AND remote_id = ?2 AND draft = 0",
+            params![
+                account.0,
+                email,
+                now.as_millisecond(),
+                words,
+                body.text,
+                body.html
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The newest emails since `since` without a stored body, but no drafts and nothing from
+    /// the trash or junk.
+    pub fn emails_without_body(
+        &self,
+        account: &AccountId,
+        since: Timestamp,
+        limit: u64,
+    ) -> Result<Vec<String>, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT remote_id FROM email e
+             WHERE account = ?1 AND received_at_ms >= ?2 AND draft = 0
+               AND NOT EXISTS (SELECT 1 FROM email_body b
+                               WHERE b.account = ?1 AND b.email = e.remote_id)
+               AND NOT EXISTS (SELECT 1 FROM email_mailbox m
+                               JOIN mailbox f ON f.account = m.account AND f.remote_id = m.mailbox
+                               WHERE m.account = ?1 AND m.email = e.remote_id
+                                 AND f.role IN ('trash', 'junk'))
+             ORDER BY received_at_ms DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![account.0, since.as_millisecond(), limit], |row| {
+            row.get(0)
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Forgets the bodies stored before `before`.
+    pub fn drop_bodies(&self, account: &AccountId, before: Timestamp) -> Result<(), Error> {
+        self.conn.execute(
+            "DELETE FROM email_body WHERE account = ?1 AND stored_at_ms < ?2",
+            params![account.0, before.as_millisecond()],
+        )?;
+        Ok(())
     }
 
     /// One page of a mailbox, newest first.

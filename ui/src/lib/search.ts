@@ -9,6 +9,16 @@ export interface SearchResults {
   tasks: Task[];
 }
 
+/** `results` with the emails a server found on top, after those it has: no row the user sees moves up or down. */
+export function withServer(results: SearchResults, server: Pick<SearchResults, "emails" | "moreEmails">): SearchResults {
+  const known = new Set(results.emails.map(({ account, email }) => `${account} ${email.id}`));
+  return {
+    ...results,
+    emails: [...results.emails, ...server.emails.filter(({ account, email }) => !known.has(`${account} ${email.id}`))],
+    moreEmails: results.moreEmails || server.moreEmails,
+  };
+}
+
 export type Group = "mail" | "calendar" | "tasks";
 
 /** One search result in the top bar, and what picking it shows in which view. */

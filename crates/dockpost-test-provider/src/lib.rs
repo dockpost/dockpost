@@ -18,6 +18,9 @@
 //! there. `list`, `page` and `address` come from a mailing list that is left with one click,
 //! on a page and by mail. Removing the email `kept` is refused.
 //!
+//! `recent` syncs two emails of the moment, `r1` and `r2`, in three rounds. Its server finds
+//! `r1` and `old`, which no sync brings, for every search.
+//!
 //! A message with files uploads each to `<server>/upload`, as `<name>|<bytes>|<base64>`,
 //! then is sent. A file called `elsewhere` goes to another origin, `beyond` names bytes
 //! past its end, and `endless` is uploaded again and again.
@@ -26,12 +29,14 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.5.0;
-            export dockpost:provider/mail-html@1.5.0;
-            export dockpost:provider/mail-attachments@1.5.0;
-            export dockpost:provider/mail-files@1.5.0;
-            export dockpost:provider/mail-recipients@1.5.0;
-            export dockpost:provider/mail-headers@1.5.0;
+            include dockpost:provider/mail-and-calendar-provider@1.6.0;
+            export dockpost:provider/mail-html@1.6.0;
+            export dockpost:provider/mail-attachments@1.6.0;
+            export dockpost:provider/mail-files@1.6.0;
+            export dockpost:provider/mail-recipients@1.6.0;
+            export dockpost:provider/mail-headers@1.6.0;
+            export dockpost:provider/mail-bodies@1.6.0;
+            export dockpost:provider/mail-search@1.6.0;
         }
     ",
     path: "../../wit",
@@ -113,6 +118,30 @@ impl store::Guest for Test {
                     more: false,
                 })
             }
+            "recent" => {
+                let round = match states.emails.as_deref() {
+                    None => 1,
+                    Some(round) => round.parse::<usize>().unwrap_or(0) + 1,
+                };
+                let now = std::time::UNIX_EPOCH
+                    .elapsed()
+                    .unwrap_or_default()
+                    .as_millis() as i64;
+                let found = ["r1", "r2"].get(round - 1);
+                Ok(Changes {
+                    mailboxes_complete: false,
+                    mailboxes: Vec::new(),
+                    removed_mailboxes: Vec::new(),
+                    emails_reset: false,
+                    emails: found.map(|id| email(id, now)).into_iter().collect(),
+                    removed_emails: Vec::new(),
+                    states: States {
+                        mailboxes: None,
+                        emails: Some(round.to_string()),
+                    },
+                    more: round < 3,
+                })
+            }
             "allocate" => {
                 let mut held = Vec::new();
                 loop {
@@ -171,6 +200,44 @@ impl store::Guest for Test {
 }
 
 const DAY: i64 = 86_400_000;
+
+fn email(id: &str, received_at: i64) -> store::Email {
+    store::Email {
+        id: id.to_owned(),
+        thread: id.to_owned(),
+        mailboxes: vec!["inbox".to_owned()],
+        flags: store::Flags {
+            seen: false,
+            flagged: false,
+            answered: false,
+            draft: false,
+        },
+        from: Vec::new(),
+        to: Vec::new(),
+        subject: format!("Subject {id}"),
+        received_at,
+        preview: String::new(),
+        size: 0,
+        has_attachment: false,
+    }
+}
+
+impl exports::dockpost::provider::mail_bodies::Guest for Test {
+    fn bodies(_: Account, emails: Vec<String>) -> Result<Vec<(String, store::MessageBody)>, Error> {
+        let body = |id: String| {
+            let html = Some(format!("<p>The <b>hidden</b> words of {id}</p>"));
+            (id, store::MessageBody { html, text: None })
+        };
+        Ok(emails.into_iter().map(body).collect())
+    }
+}
+
+impl exports::dockpost::provider::mail_search::Guest for Test {
+    fn search(_: Account, _: Vec<String>, limit: u32) -> Result<Vec<store::Email>, Error> {
+        let found = [email("r1", 0), email("old", 0)];
+        Ok(found.into_iter().take(limit as usize).collect())
+    }
+}
 
 impl exports::dockpost::provider::mail_html::Guest for Test {
     fn save_draft(_: Account, _: store::Outgoing, html: String) -> Result<String, Error> {

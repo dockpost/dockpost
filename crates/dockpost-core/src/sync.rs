@@ -1,17 +1,34 @@
 //! Keeping the cache in step with the server. The provider add-on says what
 //! changed; the core stores it, and listens for push where the provider names a
-//! channel, polling where it does not.
+//! channel, polling where it does not. It also keeps the bodies of recent mail on the device
+//! ([ADR 17](../../../docs/decisions/0017-the-device-holds-the-whole-list-and-recent-messages.md)).
 
 use std::time::Duration;
 
+use dockpost_cache::Body;
 use dockpost_model::{Account, AccountId, TimeZone, Timestamp};
+use tokio::sync::Notify;
 
-use crate::addons::{Changes, Instance, States, calendar};
+use crate::addons::{Changes, Instance, MessageBody, States, calendar};
 use crate::http::{HttpRequest, Method, Transport};
-use crate::{Core, Error};
+use crate::{Core, Error, render};
 
 /// Rounds of changes per sync while the provider reports more.
 const MAX_ROUNDS: usize = 50;
+/// Rounds of mail before calendars and tasks get their turn, and in all: a provider hands out
+/// every email an account has, some hundred per round.
+const FIRST_MAIL_ROUNDS: usize = 4;
+const MAX_MAIL_ROUNDS: usize = 5000;
+/// While older mail comes in, views hear of every so many rounds.
+const PROGRESS_EVERY: usize = 10;
+
+/// Emails received in this many days are fetched ahead, for reading without a connection.
+const BODIES_AHEAD_DAYS: i64 = 30;
+/// Stored bodies are forgotten after this many days.
+const BODIES_KEPT_DAYS: i64 = 90;
+/// The most bodies fetched ahead after one sync, and how many a provider is asked for at once.
+const MAX_BODIES: u64 = 2000;
+const BODIES_AT_ONCE: usize = 20;
 const POLL_INTERVAL: Duration = Duration::from_secs(300);
 const RETRY_MIN: Duration = Duration::from_secs(15);
 const RETRY_MAX: Duration = Duration::from_secs(300);
@@ -78,13 +95,14 @@ impl<T: Transport> Core<T> {
         let provider = self.provider(&account.provider)?;
         let calendars = account.uses("calendar.store") && provider.serves_calendars();
         let tasks = account.uses("tasks.store") && provider.serves_tasks();
-        let mut report = if account.uses("mail.store") || !(calendars || tasks) {
-            let report = self.sync_mail(&account, on_synced).await?;
+        let mut report = SyncReport::default();
+        let mut more = false;
+        if account.uses("mail.store") || !(calendars || tasks) {
+            more = self
+                .sync_mail(&account, 0..FIRST_MAIL_ROUNDS, on_synced, &mut report)
+                .await?;
             on_synced(Synced::Mail);
-            report
-        } else {
-            SyncReport::default()
-        };
+        }
         if calendars {
             report.events = self.sync_calendars(&account).await?;
             on_synced(Synced::Calendar);
@@ -92,6 +110,12 @@ impl<T: Transport> Core<T> {
         if tasks {
             report.tasks = self.sync_tasks(&account).await?;
             on_synced(Synced::Tasks);
+        }
+        if more {
+            let rounds = FIRST_MAIL_ROUNDS..MAX_MAIL_ROUNDS;
+            self.sync_mail(&account, rounds, on_synced, &mut report)
+                .await?;
+            on_synced(Synced::Mail);
         }
         Ok(report)
     }
@@ -182,11 +206,14 @@ impl<T: Transport> Core<T> {
         Ok(self.cache().sync_state(id, FIRST_SYNC)?.is_some())
     }
 
+    /// Runs these rounds of the mail sync, or as many as it takes; whether more is waiting.
     async fn sync_mail(
         &self,
         account: &Account,
+        rounds: std::ops::Range<usize>,
         on_synced: &mut (dyn FnMut(Synced) + Send),
-    ) -> Result<SyncReport, Error> {
+        report: &mut SyncReport,
+    ) -> Result<bool, Error> {
         let id = &account.id;
         // Local changes first, so the server's answer already includes them.
         self.flush(id).await?;
@@ -198,8 +225,7 @@ impl<T: Transport> Core<T> {
             self.cache().set_sync_state(id, FIRST_SYNC, "running")?;
             on_synced(Synced::Progress);
         }
-        let mut report = SyncReport::default();
-        for _ in 0..MAX_ROUNDS {
+        for round in rounds {
             let states = {
                 let cache = self.cache();
                 States {
@@ -209,14 +235,71 @@ impl<T: Transport> Core<T> {
             };
             let changes = provider.sync(&states).await?;
             let more = changes.more;
-            self.apply(account, changes, &mut report)?;
+            self.apply(account, changes, report)?;
             if !more {
                 self.cache().remove_sync_state(id, FIRST_SYNC)?;
-                break;
+                return Ok(false);
             }
-            on_synced(Synced::Progress);
+            if round < FIRST_MAIL_ROUNDS || round % PROGRESS_EVERY == 0 {
+                on_synced(Synced::Progress);
+            }
         }
-        Ok(report)
+        Ok(true)
+    }
+
+    /// An email's body: the stored one, or else the server's, which is stored.
+    pub(crate) async fn body(&self, id: &AccountId, email: &str) -> Result<Option<Body>, Error> {
+        if let Some(body) = self.cache().body(id, email)? {
+            return Ok(Some(body));
+        }
+        let Some(body) = self.start(id).await?.body(email).await? else {
+            return Ok(None);
+        };
+        self.keep_body(id, email, body).map(Some)
+    }
+
+    fn keep_body(&self, id: &AccountId, email: &str, body: MessageBody) -> Result<Body, Error> {
+        let MessageBody { html, text } = body;
+        let words = render::words(html.as_deref(), text.as_deref());
+        let body = Body { html, text };
+        self.cache()
+            .put_body(id, email, &body, &words, Timestamp::now())?;
+        Ok(body)
+    }
+
+    /// Stores the bodies of recent emails that have none yet, newest first, and forgets old ones.
+    pub(crate) async fn fetch_bodies(&self, id: &AccountId) -> Result<(), Error> {
+        let account = self.account(id)?;
+        let provider = self.provider(&account.provider)?;
+        if !provider.serves_bodies() {
+            return Ok(());
+        }
+        let ago = |days| {
+            let then = Timestamp::now().as_millisecond() - days * DAY_MS;
+            Timestamp::from_millisecond(then).unwrap_or(Timestamp::UNIX_EPOCH)
+        };
+        let missing = {
+            let cache = self.cache();
+            cache.drop_bodies(id, ago(BODIES_KEPT_DAYS))?;
+            cache.emails_without_body(id, ago(BODIES_AHEAD_DAYS), MAX_BODIES)?
+        };
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let mut provider = provider.start(self.http.clone(), &account).await?;
+        for emails in missing.chunks(BODIES_AT_ONCE) {
+            match provider.bodies(emails).await {
+                Ok(bodies) => {
+                    for (email, body) in bodies {
+                        self.keep_body(id, &email, body)?;
+                    }
+                }
+                Err(error) if error.is_temporary() => return Err(error),
+                // Such as an answer that is too large: these open from the server.
+                Err(_) => {}
+            }
+        }
+        Ok(())
     }
 
     fn apply(
@@ -272,8 +355,34 @@ impl<T: Transport> Core<T> {
     /// Syncs the account, then keeps syncing whenever the server reports a change,
     /// until the account is removed. `on_sync` hears of every part and every failure.
     /// Failures fall back to retries with a delay that grows until push was connected again;
-    /// every retry starts with a sync, so nothing waits for push.
+    /// every retry starts with a sync, so nothing waits for push. Bodies are fetched ahead
+    /// alongside, after each sync of the mail.
     pub async fn watch(
+        &self,
+        id: &AccountId,
+        on_sync: &mut (dyn FnMut(Result<Synced, &Error>) + Send),
+    ) -> Error {
+        let mail = Notify::new();
+        let mut on_sync = |result: Result<Synced, &Error>| {
+            if matches!(result, Ok(Synced::Mail)) {
+                mail.notify_one();
+            }
+            on_sync(result);
+        };
+        let ahead = async {
+            loop {
+                mail.notified().await;
+                // Nobody waits for these: the next sync tries again.
+                let _ = self.fetch_bodies(id).await;
+            }
+        };
+        tokio::select! {
+            error = self.keep_in_sync(id, &mut on_sync) => error,
+            () = ahead => unreachable!("the loop never ends"),
+        }
+    }
+
+    async fn keep_in_sync(
         &self,
         id: &AccountId,
         on_sync: &mut (dyn FnMut(Result<Synced, &Error>) + Send),

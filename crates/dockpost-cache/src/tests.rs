@@ -886,3 +886,42 @@ fn suggests_people_the_user_writes_to_before_others() {
     assert_eq!(people(&["MÜLLER"]).len(), 1);
     assert!(people(&[]).is_empty());
 }
+
+#[test]
+fn keeps_bodies_while_their_email_is_there() {
+    let mut cache = cache_with_account();
+    let id = account_id();
+    let mut draft = email("m3", "2026-12-03T10:00:00Z", &["inbox"]);
+    draft.flags.draft = true;
+    let old = email("m1", "2026-11-01T10:00:00Z", &["inbox"]);
+    let new = email("m2", "2026-12-02T10:00:00Z", &["inbox"]);
+    cache.upsert_emails(&[old, new.clone(), draft]).unwrap();
+    let since: Timestamp = "2026-12-01T00:00:00Z".parse().unwrap();
+    let missing = |cache: &Cache| cache.emails_without_body(&id, since, 10).unwrap();
+    assert_eq!(missing(&cache), ["m2"]);
+
+    let body = Body {
+        html: Some("<p>Grüße</p>".to_owned()),
+        text: None,
+    };
+    for email in ["m1", "m2", "m3", "unknown"] {
+        cache.put_body(&id, email, &body, "Grüße", since).unwrap();
+    }
+
+    assert!(missing(&cache).is_empty());
+    assert_eq!(cache.body(&id, "m2").unwrap(), Some(body.clone()));
+    assert_eq!(
+        cache.body(&id, "m3").unwrap(),
+        None,
+        "a draft may still change"
+    );
+    let found = cache
+        .search_emails(&["GRÜSSE"], &[account_id()], 10)
+        .unwrap();
+    assert_eq!(found.len(), 2);
+    // A later sync of the email leaves its body alone; removing the email does not.
+    cache.upsert_emails(&[new]).unwrap();
+    assert_eq!(cache.body(&id, "m2").unwrap(), Some(body));
+    cache.remove_emails(&id, &["m2".to_owned()]).unwrap();
+    assert_eq!(cache.body(&id, "m2").unwrap(), None);
+}

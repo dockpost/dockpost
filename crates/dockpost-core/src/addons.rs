@@ -27,11 +27,13 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.5.0;
-                export dockpost:provider/mail-attachments@1.5.0;
-                export dockpost:provider/mail-files@1.5.0;
-                export dockpost:provider/mail-recipients@1.5.0;
-                export dockpost:provider/mail-headers@1.5.0;
+                include dockpost:provider/mail-html-provider@1.6.0;
+                export dockpost:provider/mail-attachments@1.6.0;
+                export dockpost:provider/mail-files@1.6.0;
+                export dockpost:provider/mail-recipients@1.6.0;
+                export dockpost:provider/mail-headers@1.6.0;
+                export dockpost:provider/mail-bodies@1.6.0;
+                export dockpost:provider/mail-search@1.6.0;
             }
         ",
         path: "../../wit",
@@ -88,10 +90,12 @@ mod tasks_bindings {
 pub(crate) use account_bindings::exports::dockpost::provider::account;
 use bindings::dockpost::provider::{database, http};
 use bindings::exports::dockpost::provider::mail_attachments as files;
+use bindings::exports::dockpost::provider::mail_bodies as bodies;
 use bindings::exports::dockpost::provider::mail_files as sending;
 use bindings::exports::dockpost::provider::mail_headers as headers;
 use bindings::exports::dockpost::provider::mail_html as html;
 use bindings::exports::dockpost::provider::mail_recipients as recipients;
+use bindings::exports::dockpost::provider::mail_search as search;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
 pub(crate) use tasks_bindings::exports::dockpost::provider::tasks_store as tasks;
@@ -227,6 +231,8 @@ struct MailPre<T: Transport> {
     sending: Option<sending::GuestIndices>,
     recipients: Option<recipients::GuestIndices>,
     headers: Option<headers::GuestIndices>,
+    bodies: Option<bodies::GuestIndices>,
+    search: Option<search::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -330,6 +336,9 @@ impl<T: Transport> Provider<T> {
                         recipients: recipients::GuestIndices::new(&pre).ok(),
                         // Since provider 1.5.
                         headers: headers::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.6.
+                        bodies: bodies::GuestIndices::new(&pre).ok(),
+                        search: search::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -445,6 +454,18 @@ impl<T: Transport> Provider<T> {
             .map(|headers| headers.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let bodies = pre
+            .bodies
+            .as_ref()
+            .map(|bodies| bodies.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
+        let search = pre
+            .search
+            .as_ref()
+            .map(|search| search.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
@@ -453,6 +474,8 @@ impl<T: Transport> Provider<T> {
             sending,
             recipients,
             headers,
+            bodies,
+            search,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -468,12 +491,24 @@ impl<T: Transport> Provider<T> {
             mail.sending = None;
             mail.recipients = None;
             mail.headers = None;
+            mail.bodies = None;
+            mail.search = None;
         }
     }
 
     /// Whether messages with files can go out through it.
     pub(crate) fn sends_files(&self) -> bool {
         self.mail.as_ref().is_some_and(|m| m.sending.is_some())
+    }
+
+    /// Whether it hands out many bodies at once.
+    pub(crate) fn serves_bodies(&self) -> bool {
+        self.mail.as_ref().is_some_and(|m| m.bodies.is_some())
+    }
+
+    /// Whether its server can search the mail.
+    pub(crate) fn searches(&self) -> bool {
+        self.mail.as_ref().is_some_and(|m| m.search.is_some())
     }
 
     /// Whether the provider serves calendars, whatever its accounts offer.
@@ -771,6 +806,10 @@ pub(crate) struct Instance<T: Transport> {
     recipients: Option<recipients::Guest>,
     /// Only for providers that hand out headers.
     headers: Option<headers::Guest>,
+    /// Only for providers that hand out many bodies at once.
+    bodies: Option<bodies::Guest>,
+    /// Only for providers whose server can search.
+    search: Option<search::Guest>,
     account: store::Account,
     limits: Limits,
 }
@@ -947,6 +986,33 @@ impl<T: Transport> Instance<T> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
         let call = headers.call_headers(&mut self.store, &self.account, email, &names);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// The bodies of these emails by ID; none if the provider hands them out one by one.
+    pub(crate) async fn bodies(
+        &mut self,
+        emails: &[String],
+    ) -> Result<Vec<(String, MessageBody)>, Error> {
+        let Some(bodies) = &self.bodies else {
+            return Ok(Vec::new());
+        };
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = bodies.call_bodies(&mut self.store, &self.account, emails);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// The newest emails with all these words on the server; none if it cannot search.
+    pub(crate) async fn search(
+        &mut self,
+        words: &[String],
+        limit: u32,
+    ) -> Result<Vec<store::Email>, Error> {
+        let Some(search) = &self.search else {
+            return Ok(Vec::new());
+        };
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = search.call_search(&mut self.store, &self.account, words, limit);
         Ok(within(self.limits, call).await??)
     }
 

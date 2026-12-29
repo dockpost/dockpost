@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+
   import { filterCommands, shortcutLabel } from "./commands";
-  import { search } from "./core";
+  import { listAccounts, search, searchServer } from "./core";
   import { t, wanted } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
-  import { type Group, type Hit, hits } from "./search";
+  import { type Group, type Hit, hits, type SearchResults, withServer } from "./search";
   import { deliver, shell, show as showView } from "./shell.svelte";
 
   /** A row of the results: a command, or something the search found. */
@@ -32,6 +34,9 @@
   /** The user asked for more emails for this query. */
   let more = $state(false);
   let asked = 0;
+  /** Servers still searching for this query, and whether one could not. */
+  let searching = $state(0);
+  let unreachable = $state(false);
 
   const entriesOf = (group: Group): Entry[] =>
     found.filter((hit) => hit.group === group).map((hit) => ({ ...hit, run: () => show(hit) }));
@@ -58,23 +63,55 @@
     const words = query.trim();
     const all = more;
     const n = ++asked;
+    searching = 0;
+    unreachable = false;
     if (words.length < 2) {
       found = [];
       truncated = false;
       return;
     }
-    const timer = setTimeout(() => {
-      search(words, all).then(
-        (r) => {
-          if (n !== asked) return;
-          found = hits(r, shell.views, wanted(), t("search.untitled"));
-          truncated = r.moreEmails;
-        },
-        () => {},
-      );
+    const timer = setTimeout(async () => {
+      const results = await search(words, all).catch(() => null);
+      if (!results || n !== asked) return;
+      showResults(results);
+      // Servers get no request for every letter typed.
+      serverTimer = setTimeout(() => void askServers(results, words, all, n), 350);
     }, 150);
-    return () => clearTimeout(timer);
+    let serverTimer: ReturnType<typeof setTimeout> | undefined;
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(serverTimer);
+    };
   });
+
+  /** Shows results; the selected one stays selected when others come in above it. */
+  function showResults(r: SearchResults) {
+    const before = untrack(() => activeId);
+    found = hits(r, shell.views, wanted(), t("search.untitled"));
+    truncated = r.moreEmails;
+    selected = Math.max(0, results.findIndex((entry) => entry.id === before));
+  }
+
+  /** Adds what the accounts' servers find, for mail that is not on this device in full. */
+  async function askServers(local: SearchResults, words: string, all: boolean, n: number) {
+    if (words.length < 3 || !shell.views.some((v) => v.slot === "mail.view")) return;
+    const accounts = await listAccounts().catch(() => []);
+    if (n !== asked) return;
+    const asking = accounts.filter((a) => a.contracts.some((c) => c.name === "mail.store" && c.enabled));
+    searching = asking.length;
+    for (const { id } of asking) {
+      void searchServer(id, words, all)
+        .then(
+          (server) => {
+            if (n !== asked) return;
+            local = withServer(local, server);
+            showResults(local);
+          },
+          () => n === asked && (unreachable = true),
+        )
+        .finally(() => n === asked && searching--);
+    }
+  }
 
   function show(hit: Hit) {
     showView(hit.view);
@@ -173,8 +210,13 @@
             {#if entry.shortcut}<kbd>{entry.shortcut}</kbd>{/if}
           </li>
         {:else}
-          <li class="none">{t("palette.none")}</li>
+          {#if !searching}<li class="none">{t("palette.none")}</li>{/if}
         {/each}
+        {#if searching}
+          <li class="none" role="status">{t("search.server")}</li>
+        {:else if unreachable}
+          <li class="none" role="status">{t("search.deviceOnly")}</li>
+        {/if}
       </ul>
     {/if}
   </div>

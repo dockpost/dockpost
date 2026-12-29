@@ -40,6 +40,7 @@ fn main() {
         "set_badge",
         "window_view",
         "search",
+        "search_server",
         "drop_events",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
