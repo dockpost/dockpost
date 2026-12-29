@@ -239,6 +239,26 @@
           "changes": [
             "Loads more of a folder as you scroll, back to its oldest message."
           ]
+        },
+        {
+          "version": "0.10.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.10.0/dockpost.mail-classic-0.10.0.zip",
+          "sha256": "928c867c25909297e1d87231247dc8ab8b0fed554e5161645e2d08e532f7a0da",
+          "requires": [
+            "mail.store ^1.8"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Opens drafts from other devices for writing, with their recipients, text and files.",
+            "A Bcc field in the form for a new message.",
+            "Leaves images that a message shows in its text out of the attachments."
+          ]
         }
       ]
     },
@@ -484,6 +504,18 @@
             "Keeps recent messages on your device for reading offline (needs Dockpost 0.11).",
             "Searches your mail server too (needs Dockpost 0.11)."
           ]
+        },
+        {
+          "version": "0.9.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.9.0/dockpost.jmap-0.9.0.zip",
+          "sha256": "3b0c212f68462f98ad9d65ac4efba3523a0c7ac1082dd3b6dbe84bd9c15432e1",
+          "requires": [],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Shows the images inside messages (needs Dockpost 0.12)."
+          ]
         }
       ]
     },
@@ -597,6 +629,21 @@
             "Fetches all your mail, not only the last 90 days.",
             "Keeps recent messages on your device for reading offline (needs Dockpost 0.11).",
             "Searches your mail server too (needs Dockpost 0.11)."
+          ]
+        },
+        {
+          "version": "0.8.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.8.0/dockpost.graph-0.8.0.zip",
+          "sha256": "179800ae8a2e03e9a4ff469b6b18c419bcd5cbdad624d1296439c6af9b6803f4",
+          "requires": [],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Shows the images inside messages (needs Dockpost 0.12)."
           ]
         }
       ]

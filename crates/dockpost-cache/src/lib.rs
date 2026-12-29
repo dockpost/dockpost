@@ -1018,18 +1018,14 @@ impl Cache {
         Ok(())
     }
 
-    /// The newest email of a conversation that is no draft.
-    pub fn newest_in_thread(
-        &self,
-        account: &AccountId,
-        thread: &str,
-    ) -> Result<Option<String>, Error> {
+    /// The newest other email of a draft's conversation that is no draft.
+    pub fn newest_before(&self, draft: &Email) -> Result<Option<String>, Error> {
         Ok(self
             .conn
             .query_row(
-                "SELECT remote_id FROM email WHERE account = ?1 AND thread = ?2 AND draft = 0
+                "SELECT remote_id FROM email WHERE account = ?1 AND thread = ?2 AND draft = 0 AND remote_id <> ?3
                  ORDER BY received_at_ms DESC LIMIT 1",
-                params![account.0, thread],
+                params![draft.account.0, draft.thread, draft.remote_id],
                 |row| row.get(0),
             )
             .optional()?)

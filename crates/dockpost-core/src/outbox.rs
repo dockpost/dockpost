@@ -330,7 +330,7 @@ impl<T: Transport> Core<T> {
         } else {
             // ponytail: the newest message of the conversation, which the draft almost always
             // answers; the exact one needs a lookup by Message-ID.
-            self.cache().newest_in_thread(id, &cached.thread)?
+            self.cache().newest_before(&cached)?
         };
         let list = |addresses: Vec<store::Address>| {
             let recipient = |a: store::Address| Recipient {
