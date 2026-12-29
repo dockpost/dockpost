@@ -32,15 +32,17 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.7.0;
-            export dockpost:provider/mail-html@1.7.0;
-            export dockpost:provider/mail-attachments@1.7.0;
-            export dockpost:provider/mail-files@1.7.0;
-            export dockpost:provider/mail-recipients@1.7.0;
-            export dockpost:provider/mail-headers@1.7.0;
-            export dockpost:provider/mail-bodies@1.7.0;
-            export dockpost:provider/mail-search@1.7.0;
-            export dockpost:provider/mail-embedded@1.7.0;
+            include dockpost:provider/mail-and-calendar-provider@1.8.0;
+            export dockpost:provider/mail-html@1.8.0;
+            export dockpost:provider/mail-attachments@1.8.0;
+            export dockpost:provider/mail-files@1.8.0;
+            export dockpost:provider/mail-recipients@1.8.0;
+            export dockpost:provider/mail-headers@1.8.0;
+            export dockpost:provider/mail-bodies@1.8.0;
+            export dockpost:provider/mail-search@1.8.0;
+            export dockpost:provider/mail-embedded@1.8.0;
+            export dockpost:provider/mail-folders@1.8.0;
+            export dockpost:provider/mail-rules@1.8.0;
         }
     ",
     path: "../../wit",
@@ -53,6 +55,7 @@ use exports::dockpost::provider::account::{self, SignedIn};
 use exports::dockpost::provider::calendar_store as calendar;
 use exports::dockpost::provider::mail_attachments::Attachment;
 use exports::dockpost::provider::mail_files as sending;
+use exports::dockpost::provider::mail_rules::{Rule, Rules};
 use exports::dockpost::provider::mail_store::{self as store, Account, Changes, Error, States};
 
 struct Test;
@@ -298,6 +301,58 @@ impl exports::dockpost::provider::mail_embedded::Guest for Test {
             file: logo(&account),
         };
         Ok((email == "pictured").then(image).into_iter().collect())
+    }
+}
+
+/// The server only answers; a folder called `renumbered` gets a new ID when it moves.
+impl exports::dockpost::provider::mail_folders::Guest for Test {
+    fn create(_: Account, name: String, _: Option<String>) -> Result<String, Error> {
+        Ok(format!("id-{name}"))
+    }
+
+    fn rename(_: Account, _: String, _: String) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn reparent(_: Account, mailbox: String, _: Option<String>) -> Result<String, Error> {
+        Ok(if mailbox == "renumbered" {
+            "other".to_owned()
+        } else {
+            mailbox
+        })
+    }
+
+    fn remove(_: Account, _: String) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Holds one rule for ever, and refuses to save any but that one.
+impl exports::dockpost::provider::mail_rules::Guest for Test {
+    fn all(_: Account) -> Result<Rules, Error> {
+        Ok(Rules {
+            rules: vec![Rule {
+                id: "1".to_owned(),
+                enabled: true,
+                from: vec!["news@example.com".to_owned()],
+                to: Vec::new(),
+                subject: Vec::new(),
+                move_to: Some("news".to_owned()),
+                mark_seen: false,
+            }],
+            others: true,
+        })
+    }
+
+    fn save(_: Account, rule: Rule) -> Result<(), Error> {
+        match (rule.id.as_str(), rule.from.as_slice()) {
+            ("1", [from]) if from == "news@example.com" => Ok(()),
+            _ => Err(Error::Failed(format!("{rule:?}"))),
+        }
+    }
+
+    fn remove(_: Account, _: String) -> Result<(), Error> {
+        Ok(())
     }
 }
 

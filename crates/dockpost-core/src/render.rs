@@ -39,14 +39,35 @@ pub fn csp(token: &str, remote_allowed: bool) -> String {
     let remote = if remote_allowed { " https:" } else { "" };
     format!(
         "default-src 'none'; style-src 'unsafe-inline'; img-src data: {origin}/{token}/{remote}; \
-         base-uri 'none'; form-action 'none'"
+         base-uri 'none'; form-action 'none'; sandbox"
     )
 }
 
+/// What stands above a printed message.
+// ponytail: on one page with it, so the message's own styles reach the head too; a frame once that is abused.
+pub(crate) struct Head<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) lines: &'a [String],
+}
+
+impl Head<'_> {
+    fn html(&self) -> String {
+        let lines: String = (self.lines.iter())
+            .map(|line| format!("<div>{}</div>", ammonia::clean_text(line)))
+            .collect();
+        format!(
+            "<header style=\"margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #999\">\
+             <h1 style=\"margin:0 0 8px;font-size:18px\">{}</h1>{lines}</header>",
+            ammonia::clean_text(self.title)
+        )
+    }
+}
+
 /// The page for a body: its HTML if it has any, else its text. Images inside the message load
-/// from below `token`, under their content ID.
-pub fn message(
+/// from below `token`, under their content ID. `head` goes above it, for printing.
+pub(crate) fn message(
     token: &str,
+    head: Option<&Head<'_>>,
     html: Option<&str>,
     text: Option<&str>,
     remote_allowed: bool,
@@ -63,7 +84,8 @@ pub fn message(
     Rendered {
         html: format!(
             "<!doctype html><html><head><meta charset=\"utf-8\"><style>{BASE_STYLE}</style>\
-             </head><body>{content}</body></html>"
+             </head><body>{}{content}</body></html>",
+            head.map(Head::html).unwrap_or_default()
         ),
         remote_blocked: blocked.load(Ordering::Relaxed),
         remote_allowed,
@@ -250,7 +272,7 @@ mod tests {
     }
 
     fn page(html: &str) -> Rendered {
-        message("t0ken", Some(html), None, false)
+        message("t0ken", None, Some(html), None, false)
     }
 
     /// A small corpus of hostile messages: each must render without running code,
@@ -369,6 +391,7 @@ mod tests {
     fn trusted_senders_get_their_https_images() {
         let rendered = message(
             "t0ken",
+            None,
             Some("<img src=\"https://cdn.example/logo.png\">"),
             None,
             true,
@@ -431,7 +454,7 @@ mod tests {
 
     #[test]
     fn shows_plain_text_as_text() {
-        let html = message("t0ken", None, Some("1 < 2 & <b>not bold</b>"), false).html;
+        let html = message("t0ken", None, None, Some("1 < 2 & <b>not bold</b>"), false).html;
 
         assert!(html.contains("&lt;b&gt;"), "{html}");
         assert!(!html.contains("<b>"), "{html}");

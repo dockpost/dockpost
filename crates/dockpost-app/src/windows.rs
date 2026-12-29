@@ -10,6 +10,7 @@ use dockpost_core::ErrorInfo;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::Channel;
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// Files dropped on a window that its view has not taken yet. Only on Linux: file managers
@@ -168,16 +169,12 @@ pub fn open(app: &AppHandle, view: String, title: &str, data: Value) -> Result<(
         return Err(refused("too many windows are open"));
     }
     let label = format!("view-{}", windows.next.fetch_add(1, Ordering::Relaxed));
-    let title: String = title
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(200)
-        .collect();
+    let title = caption(title);
     windows
         .open()
         .insert(label.clone(), Assignment { view, data });
     let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-        .title(if title.is_empty() { "Dockpost" } else { &title })
+        .title(title)
         .inner_size(860.0, 720.0)
         .min_inner_size(480.0, 360.0);
     // As `dragDropEnabled` in tauri.conf.json and tauri.linux.conf.json; see `Drops`.
@@ -185,14 +182,61 @@ pub fn open(app: &AppHandle, view: String, title: &str, data: Value) -> Result<(
     let builder = builder.disable_drag_drop_handler();
     if let Err(e) = builder.build() {
         windows.forget(&label);
-        let detail = e.to_string();
-        return Err(ErrorInfo::new(
-            "window",
-            format!("cannot open the window: {detail}"),
-            &[("detail", &detail)],
-        ));
+        return Err(cannot_open(&e));
     }
     Ok(())
+}
+
+/// Opens a rendered message in a window of its own and prints it once it is all there. The
+/// window has no part in the shell: no capability names it, so nothing in it reaches the core.
+pub fn print(app: &AppHandle, title: &str, url: &str) -> Result<(), ErrorInfo> {
+    let printing = app.webview_windows();
+    if printing.keys().filter(|l| l.starts_with("print-")).count() >= MAX_WINDOWS {
+        return Err(refused("too many windows are open"));
+    }
+    let number = &app.state::<ViewWindows>().next;
+    let label = format!("print-{}", number.fetch_add(1, Ordering::Relaxed));
+    let url = url.parse().map_err(|_| refused("not a message"))?;
+    WebviewWindowBuilder::new(app, label, WebviewUrl::CustomProtocol(url))
+        .title(caption(title))
+        .inner_size(860.0, 720.0)
+        .on_page_load(|window, load| {
+            // The end-to-end tests cannot reach a system dialog; a release never reads this.
+            #[cfg(debug_assertions)]
+            if std::env::var_os("DOCKPOST_SKIP_PRINT_DIALOG").is_some() {
+                return;
+            }
+            if load.event() == PageLoadEvent::Finished
+                && let Err(e) = window.print()
+            {
+                eprintln!("cannot print: {e}");
+            }
+        })
+        .build()
+        .map(drop)
+        .map_err(|e| cannot_open(&e))
+}
+
+fn caption(title: &str) -> String {
+    let title: String = title
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    if title.is_empty() {
+        "Dockpost".to_owned()
+    } else {
+        title
+    }
+}
+
+fn cannot_open(error: &tauri::Error) -> ErrorInfo {
+    let detail = error.to_string();
+    ErrorInfo::new(
+        "window",
+        format!("cannot open the window: {detail}"),
+        &[("detail", &detail)],
+    )
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ use tokio::sync::OnceCell;
 use url::Url;
 
 use crate::addons::{Attachment, EmailUpdate, Image, Instance, store};
+use crate::folders::RuleView;
 use crate::http::{HttpRequest, Method, Transport};
 use crate::outbox::{Message, fits, size};
 use crate::render::{self, Rendered};
@@ -75,6 +76,7 @@ impl<T: Transport> Core<T> {
                             sender_name: identity.name,
                             signature: identity.signature,
                             first_sync: self.first_sync(&a.id)?,
+                            features: self.features(&a.provider),
                             id: a.id.0,
                             name: a.name,
                             server: a.server,
@@ -91,6 +93,61 @@ impl<T: Transport> Core<T> {
                         .into_iter()
                         .map(MailboxView::from),
                 )
+            }
+            "mail.createFolder" => {
+                let params: CreateFolderParams = parse(method, params)?;
+                let id = self
+                    .create_folder(&AccountId(params.account), &params.name, params.parent)
+                    .await?;
+                Ok(serde_json::json!({ "id": id }))
+            }
+            "mail.updateFolder" => {
+                let params: UpdateFolderParams = parse(method, params)?;
+                let (name, parent) = (params.name.as_deref(), params.parent);
+                self.update_folder(&AccountId(params.account), &params.mailbox, name, parent)
+                    .await?;
+                Ok(Value::Null)
+            }
+            "mail.removeFolder" => {
+                let params: FolderParams = parse(method, params)?;
+                let gone = self
+                    .remove_folder(&AccountId(params.account), &params.mailbox)
+                    .await?;
+                Ok(serde_json::json!({ "gone": gone }))
+            }
+            "mail.rules" => {
+                let params: AccountParams = parse(method, params)?;
+                let rules = self.rules(&AccountId(params.account)).await?;
+                Ok(serde_json::to_value(rules).expect("views always serialize"))
+            }
+            "mail.saveRule" => {
+                let params: SaveRuleParams = parse(method, params)?;
+                self.save_rule(&AccountId(params.account), params.rule)
+                    .await?;
+                Ok(Value::Null)
+            }
+            "mail.removeRule" => {
+                let params: RuleParams = parse(method, params)?;
+                let mut provider = self.start(&AccountId(params.account)).await?;
+                provider.remove_rule(&params.id).await?;
+                Ok(Value::Null)
+            }
+            // The app opens the page in a window of its own and prints it.
+            "mail.print" => {
+                let params: PrintParams = parse(method, params)?;
+                let head = render::Head {
+                    title: &params.title,
+                    lines: &params.lines,
+                };
+                let id = AccountId(params.account);
+                let message = self
+                    .message(&id, &params.email, params.load_remote, Some(&head))
+                    .await?;
+                let (token, _) = message
+                    .ok_or_else(|| Error::InvalidParams(format!("{method}: no such email")))?;
+                Ok(serde_json::json!({
+                    "url": format!("{}/{token}", render::message_origin()),
+                }))
             }
             "mail.emails" => {
                 let params: EmailsParams = parse(method, params)?;
@@ -125,6 +182,7 @@ impl<T: Transport> Core<T> {
                         &AccountId(params.account),
                         &params.email,
                         params.load_remote,
+                        None,
                     )
                     .await?;
                 Ok(message.map_or(Value::Null, |(token, page)| {
@@ -409,6 +467,7 @@ impl<T: Transport> Core<T> {
         id: &AccountId,
         email: &str,
         load_remote: bool,
+        head: Option<&render::Head<'_>>,
     ) -> Result<Option<(String, Rendered)>, Error> {
         let remote_allowed = load_remote
             || match self.sender(id, email)? {
@@ -420,7 +479,7 @@ impl<T: Transport> Core<T> {
         };
         let token = oauth::random_token()?;
         let (html, text) = (body.html.as_deref(), body.text.as_deref());
-        let rendered = render::message(&token, html, text, remote_allowed);
+        let rendered = render::message(&token, head, html, text, remote_allowed);
         let mut pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
         if pages.len() == MAX_RENDERED {
             pages.pop_front();
@@ -680,6 +739,8 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.saveAttachment"
         | "mail.drafts"
         | "mail.outbox"
+        | "mail.rules"
+        | "mail.print"
         | "mail.sync" => Some(Permission::MailRead),
         "mail.update"
         | "mail.remove"
@@ -689,6 +750,11 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.discardDraft"
         | "mail.attach"
         | "mail.detach"
+        | "mail.createFolder"
+        | "mail.updateFolder"
+        | "mail.removeFolder"
+        | "mail.saveRule"
+        | "mail.removeRule"
         | "mail.editSend" => Some(Permission::MailWrite),
         // Unsubscribing tells the sender that the address is read, much like an answer.
         "mail.send" | "mail.retrySend" | "mail.unsubscribe" => Some(Permission::MailSend),
@@ -816,6 +882,64 @@ struct DetachParams {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateFolderParams {
+    account: String,
+    name: String,
+    #[serde(default)]
+    parent: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateFolderParams {
+    account: String,
+    mailbox: String,
+    #[serde(default)]
+    name: Option<String>,
+    /// Null moves it to the top; missing leaves it where it is.
+    #[serde(default, deserialize_with = "given")]
+    parent: Option<Option<String>>,
+}
+
+fn given<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FolderParams {
+    account: String,
+    mailbox: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveRuleParams {
+    account: String,
+    rule: RuleView,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuleParams {
+    account: String,
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct PrintParams {
+    account: String,
+    email: String,
+    title: String,
+    /// Such as who it is from and when it came, in the user's language.
+    lines: Vec<String>,
+    #[serde(default)]
+    load_remote: bool,
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct DiscardParams {
     account: String,
@@ -897,6 +1021,7 @@ struct AccountView {
     name: String,
     server: String,
     first_sync: bool,
+    features: Vec<&'static str>,
     sender_name: String,
     signature: String,
 }

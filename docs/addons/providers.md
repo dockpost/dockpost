@@ -47,22 +47,26 @@ exports `mail-recipients` (since 1.4), and one that hands out an email's headers
 `mail-headers` (since 1.5), which Dockpost needs to unsubscribe from mailing lists. Since
 1.6, `mail-bodies` lets Dockpost keep recent messages for reading offline, and `mail-search`
 lets it search on the server. Since 1.7, `mail-embedded` names the images a message shows in
-its text. To add them to a world that serves more, write the world inline:
+its text. Since 1.8, `mail-folders` creates, renames, moves and removes folders, and `mail-rules`
+has the server sort incoming mail
+([ADR 20](../decisions/0020-rules-run-on-the-server-and-foreign-ones-stay.md)). To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.7.0;
-            export dockpost:provider/mail-html@1.7.0;
-            export dockpost:provider/mail-attachments@1.7.0;
-            export dockpost:provider/mail-files@1.7.0;
-            export dockpost:provider/mail-recipients@1.7.0;
-            export dockpost:provider/mail-headers@1.7.0;
-            export dockpost:provider/mail-bodies@1.7.0;
-            export dockpost:provider/mail-search@1.7.0;
-            export dockpost:provider/mail-embedded@1.7.0;
+            include dockpost:provider/groupware-provider@1.8.0;
+            export dockpost:provider/mail-html@1.8.0;
+            export dockpost:provider/mail-attachments@1.8.0;
+            export dockpost:provider/mail-files@1.8.0;
+            export dockpost:provider/mail-recipients@1.8.0;
+            export dockpost:provider/mail-headers@1.8.0;
+            export dockpost:provider/mail-bodies@1.8.0;
+            export dockpost:provider/mail-search@1.8.0;
+            export dockpost:provider/mail-embedded@1.8.0;
+            export dockpost:provider/mail-folders@1.8.0;
+            export dockpost:provider/mail-rules@1.8.0;
         }
     ",
     path: "wit",

@@ -31,6 +31,28 @@ export interface Account {
   senderName: string;
   /** The plain text to put below messages from it, or empty. Since `mail.store` 1.6. */
   signature: string;
+  /**
+   * What the account can do beyond reading and writing mail: `folders`, creating and changing
+   * folders, and `rules`, sorting incoming mail on the server. Since `mail.store` 1.9.
+   */
+  features: ("folders" | "rules")[];
+}
+
+/**
+ * A rule by which the server sorts incoming mail. `from`, `to` (`Cc` included) and `subject`
+ * name texts to look for, in any case: one of each list that is not empty has to be there.
+ * Since `mail.store` 1.9.
+ */
+export interface Rule {
+  /** Missing for a new rule. */
+  id?: string;
+  enabled: boolean;
+  from: string[];
+  to: string[];
+  subject: string[];
+  /** The folder the email goes to instead of the inbox. */
+  moveTo: string | null;
+  markSeen: boolean;
 }
 
 export interface Mailbox {
@@ -411,6 +433,39 @@ export interface Dockpost {
      * delete it as people expect, move it to the trash. Since `mail.store` 1.4. Needs `mail:write`.
      */
     remove(ref: EmailRef): Promise<void>;
+    /**
+     * Prints an email in the system's dialog, where it can be saved as a PDF too: `title` and
+     * `lines`, such as who it is from and when it came, stand above its text. With
+     * `loadRemote`, its remote images are printed as well. Since `mail.store` 1.9. Needs
+     * `mail:read`.
+     */
+    print(params: EmailRef & { title: string; lines: string[]; loadRemote?: boolean }): Promise<void>;
+    /**
+     * Creates a folder, inside `parent` or at the top. Only for accounts with the feature
+     * `folders`, as are `updateFolder` and `removeFolder`. Since `mail.store` 1.9. Needs `mail:write`.
+     */
+    createFolder(params: { account: string; name: string; parent?: string | null }): Promise<{ id: string }>;
+    /**
+     * Renames a folder, moves it with all it holds into `parent` (null: to the top), or both.
+     * Folders with a role stay as they are. Since `mail.store` 1.9. Needs `mail:write`.
+     */
+    updateFolder(params: { account: string; mailbox: string; name?: string; parent?: string | null }): Promise<void>;
+    /**
+     * Moves a folder with all it holds into the trash. One that is in the trash already goes for
+     * good, so ask first; `gone` says which it was. Since `mail.store` 1.9. Needs `mail:write`.
+     */
+    removeFolder(params: { account: string; mailbox: string }): Promise<{ gone: boolean }>;
+    /**
+     * The rules by which the server sorts incoming mail, in its order: the first that fits is
+     * the last. `others` says that it has rules too that cannot be shown here; they stay as they
+     * are. Asks the server. Only for accounts with the feature `rules`, as are `saveRule` and
+     * `removeRule`. Since `mail.store` 1.9. Needs `mail:read`.
+     */
+    rules(account: string): Promise<{ rules: Rule[]; others: boolean }>;
+    /** Adds a rule at the end, or changes the one with its `id`. Since `mail.store` 1.9. Needs `mail:write`. */
+    saveRule(params: { account: string; rule: Rule }): Promise<void>;
+    /** Removes a rule. Since `mail.store` 1.9. Needs `mail:write`. */
+    removeRule(params: { account: string; id: string }): Promise<void>;
     /** The drafts on this device, newest first. Needs `mail:read`. */
     drafts(account: string): Promise<Draft[]>;
     /** Keeps a draft here at once and on the server when reachable. Needs `mail:write`. */
@@ -695,6 +750,13 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
         return files;
       },
       detach: (params) => call("mail.detach", params),
+      print: (params) => call("mail.print", params),
+      createFolder: (params) => call("mail.createFolder", params),
+      updateFolder: (params) => call("mail.updateFolder", params),
+      removeFolder: (params) => call("mail.removeFolder", params),
+      rules: (account) => call("mail.rules", { account }),
+      saveRule: (params) => call("mail.saveRule", params),
+      removeRule: (params) => call("mail.removeRule", params),
       send: (params) => call("mail.send", params),
       outbox: (account) => call("mail.outbox", { account }),
       retrySend: (params) => call("mail.retrySend", params),
