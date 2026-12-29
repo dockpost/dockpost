@@ -142,7 +142,9 @@ test("Update all asks before an update that asks for more, and Cancel keeps 1.0.
 });
 
 test("agreeing installs the update from the registry", async () => {
-  await (await row("Notes")).findElement(By.css("button.small")).click();
+  // The row may be drawn anew in another group between finding it and the click.
+  const update = async () => (await row("Notes")).findElement(By.css("button.small")).click();
+  await driver.wait(() => update().then(() => true, () => false), 10_000);
   await (await consent()).findElement(By.css("button.primary")).click();
   await byText(driver, "Notes 1.1.0 installed");
   await driver.wait(async () => (await groupOf("Notes")) === "Installed", 10_000);

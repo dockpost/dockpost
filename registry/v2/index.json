@@ -221,6 +221,24 @@
             "Archives, deletes or moves a whole conversation at once.",
             "Turn the grouping off under View if you prefer single messages."
           ]
+        },
+        {
+          "version": "0.9.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.9.0/dockpost.mail-classic-0.9.0.zip",
+          "sha256": "a6910522cab2caf313d31a60a4e4e17bbae1af9852aad6ee461fb5bacdf95794",
+          "requires": [
+            "mail.store ^1.7"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Loads more of a folder as you scroll, back to its oldest message."
+          ]
         }
       ]
     },
@@ -452,6 +470,20 @@
           "changes": [
             "Sends messages under the name you set for the account."
           ]
+        },
+        {
+          "version": "0.8.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.8.0/dockpost.jmap-0.8.0.zip",
+          "sha256": "869b4732a9cfb2e1de9ac68f8c842309b690cc921526d54bb8f3018ce2dacff4",
+          "requires": [],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Fetches all your mail, not only the newest 500 messages.",
+            "Keeps recent messages on your device for reading offline (needs Dockpost 0.11).",
+            "Searches your mail server too (needs Dockpost 0.11)."
+          ]
         }
       ]
     },
@@ -548,6 +580,23 @@
           "verified": false,
           "changes": [
             "Unsubscribe from newsletters."
+          ]
+        },
+        {
+          "version": "0.7.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.7.0/dockpost.graph-0.7.0.zip",
+          "sha256": "98d533bed468224af8e46f9747217bfbbaa59d15aa55db026fecb158f6c8f99c",
+          "requires": [],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Fetches all your mail, not only the last 90 days.",
+            "Keeps recent messages on your device for reading offline (needs Dockpost 0.11).",
+            "Searches your mail server too (needs Dockpost 0.11)."
           ]
         }
       ]

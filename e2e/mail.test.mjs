@@ -128,6 +128,32 @@ async function seed() {
   assert.ok(created.created?.m, JSON.stringify(created));
 }
 
+const OLD = "Old letters";
+const OLD_COUNT = 620;
+const HIDDEN = "Quittenmarmelade";
+
+/** A folder of old messages, more than one round of a first sync brings; the oldest says HIDDEN far down. */
+async function seedOld() {
+  const [{ list }] = await jmap([["Mailbox/get", {}]]);
+  if (list.some((m) => m.name === OLD)) return;
+  const [{ created }] = await jmap([["Mailbox/set", { create: { old: { name: OLD } } }]]);
+  const letter = (n) => ({
+    mailboxIds: { [created.old.id]: true },
+    keywords: { $seen: true },
+    from: [{ name: "Pen Pal", email: "pal@example.org" }],
+    to: [{ email: USER }],
+    subject: `Old letter ${n}`,
+    receivedAt: new Date(Date.UTC(2020, 0, 1) + n * 3_600_000).toISOString().replace(".000", ""),
+    textBody: [{ partId: "1", type: "text/plain" }],
+    bodyValues: { 1: { value: n === 1 ? `${"All is well here. ".repeat(40)}${HIDDEN}` : `Letter ${n}` } },
+  });
+  for (let from = 1; from <= OLD_COUNT; from += 100) {
+    const batch = Array.from({ length: Math.min(100, OLD_COUNT + 1 - from) }, (_, i) => [`m${i}`, letter(from + i)]);
+    const [set] = await jmap([["Email/set", { create: Object.fromEntries(batch) }]]);
+    assert.equal(Object.keys(set.created ?? {}).length, batch.length, JSON.stringify(set.notCreated));
+  }
+}
+
 /** Runs `body` inside the view titled `title`, then returns to the shell. */
 async function inView(title, body) {
   await driver.findElement(By.css(`nav.rail button[aria-label="${title}"]`)).click();
@@ -254,6 +280,7 @@ async function sentBodies(subject) {
 before(async () => {
   if (skip) return;
   await seed();
+  await seedOld();
   // What the file dialog would return.
   process.env.DOCKPOST_PICK_FILES = PICKED.map((name) => join(process.env.HOME, name)).join(":");
   for (const name of PICKED) writeFileSync(join(process.env.HOME, name), `content of ${name}`);
@@ -831,16 +858,18 @@ test("a message moves to a folder from its menu and by dragging, and to junk and
     await reaches(subject, "archive");
 
     await driver.findElement(folder("Archive")).click();
-    await waitFor(until.elementLocated(row(subject)));
     // The events a drag sends; the driver's own mouse does not start one.
-    await driver.executeScript(
-      `const data = new DataTransfer();
-      const fire = (type, element) => element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
-      fire("dragstart", arguments[0]);
-      requestAnimationFrame(() => { fire("dragover", arguments[1]); fire("drop", arguments[1]); });`,
-      await driver.findElement(row(subject)),
-      await driver.findElement(folder("Inbox")),
-    );
+    const drag = async () =>
+      driver.executeScript(
+        `const data = new DataTransfer();
+        const fire = (type, element) => element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+        fire("dragstart", arguments[0]);
+        requestAnimationFrame(() => { fire("dragover", arguments[1]); fire("drop", arguments[1]); });`,
+        await driver.findElement(row(subject)),
+        await driver.findElement(folder("Inbox")),
+      );
+    // As in openMessage, the row may go away before the script gets it.
+    await waitFor(() => drag().then(() => true, () => false));
     await reaches(subject, "inbox");
 
     await driver.findElement(folder("Inbox")).click();
@@ -1123,4 +1152,22 @@ test("the search shows more messages than the first eight on request", { skip },
   await waitFor(async () => (await found()).length === 10);
   assert.equal((await driver.findElements(By.id("search-more"))).length, 0);
   await driver.actions().sendKeys(Key.ESCAPE).perform();
+});
+
+test("a folder scrolls to its oldest message, and the server finds a word deep inside it", { skip }, async () => {
+  const letters = By.xpath('//section[@aria-label="Messages"]/ul/li[contains(., "Old letter")]');
+  await inView("Mail", async () => {
+    await driver.findElement(folder(OLD)).click();
+    await waitFor(async () => (await driver.findElements(letters)).length >= 100, 30_000);
+    // Each step to the end brings more rows, the last ones from a later round of the first sync.
+    await waitFor(async () => {
+      await driver.executeScript("const list = document.querySelector('section.list'); list.scrollTop = list.scrollHeight");
+      return (await driver.findElements(letters)).length === OLD_COUNT;
+    }, 60_000);
+  });
+  await driver.findElement(By.css(".top-bar input")).sendKeys(HIDDEN.toLowerCase());
+  const hit = By.xpath('//*[@id="command-results"]/li[@role="option"][contains(., "Old letter 1")]');
+  await waitFor(until.elementLocated(hit), 15_000);
+  await driver.findElement(hit).click();
+  await inView("Mail", () => waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === "Old letter 1"));
 });
