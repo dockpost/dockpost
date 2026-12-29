@@ -202,21 +202,21 @@ async function seenOfSeeded() {
   return Boolean(email.keywords?.$seen);
 }
 
-/** Uploads `text` as a blob and returns its ID. */
-async function upload(text) {
+/** Uploads a file's content as a blob and returns its ID. */
+async function upload(content, type = "text/plain") {
   const auth = { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}` };
   const session = await jmapSession(auth);
   const account = session.primaryAccounts["urn:ietf:params:jmap:mail"];
   const response = await fetch(session.uploadUrl.replace("{accountId}", account), {
     method: "POST",
-    headers: { ...auth, "Content-Type": "text/plain" },
-    body: text,
+    headers: { ...auth, "Content-Type": type },
+    body: content,
   });
   return (await response.json()).blobId;
 }
 
 /** Puts a message from someone else into the Inbox, with a text or an HTML body. */
-async function deliver({ subject, text, html, attachment, to = [{ email: USER }], cc, headers, receivedAt, from = { name: "Sam Sender", email: "sam@example.org" }, role = "inbox" }) {
+async function deliver({ subject, text, html, attachment, logo, keywords, bcc, to = [{ email: USER }], cc, headers, receivedAt, from = { name: "Sam Sender", email: "sam@example.org" }, role = "inbox" }) {
   const [{ list }] = await jmap([["Mailbox/get", {}]]);
   const mailbox = list.find((m) => m.role === role).id;
   const type = html ? "text/html" : "text/plain";
@@ -230,6 +230,8 @@ async function deliver({ subject, text, html, attachment, to = [{ email: USER }]
             from: [from],
             to,
             ...(cc && { cc }),
+            ...(bcc && { bcc }),
+            ...(keywords && { keywords }),
             ...(receivedAt && { receivedAt }),
             ...headers,
             subject,
@@ -237,6 +239,9 @@ async function deliver({ subject, text, html, attachment, to = [{ email: USER }]
             bodyValues: { 1: { value: html ?? text } },
             ...(attachment && {
               attachments: [{ blobId: await upload(attachment.text), type: "text/plain", name: attachment.name, disposition: "attachment" }],
+            }),
+            ...(logo && {
+              attachments: [{ blobId: await upload(logo, "image/png"), type: "image/png", name: "logo.png", cid: "logo@example.com", disposition: "inline" }],
             }),
           },
         },
@@ -620,6 +625,19 @@ test("Load this time shows a message's remote images once, without trusting the 
   });
 });
 
+test("an image inside a message shows in its place and not among the attachments", { skip }, async () => {
+  const subject = `With a logo ${Date.now()}`;
+  const logo = readFileSync(join(import.meta.dirname, "../crates/dockpost-app/icons/32x32.png"));
+  await deliver({ subject, html: '<p>Regards</p><img src="cid:logo@example.com" alt="">', logo });
+  await inView("Mail", async () => {
+    await openMessage(subject);
+    await driver.switchTo().frame(await driver.wait(until.elementLocated(By.css("article iframe")), 10_000));
+    await driver.wait(async () => (await driver.findElement(By.css("img")).then((i) => i.getRect()).catch(() => ({}))).width === 32, 10_000, "the image does not show");
+    await driver.switchTo().parentFrame();
+    assert.equal((await driver.findElements(By.css('section[aria-label="Attachments"] button'))).length, 0);
+  });
+});
+
 test("a clicked link asks before it opens, and the message stays", { skip }, async () => {
   const subject = `With a link ${Date.now()}`;
   await deliver({ subject, html: '<p>Read on</p><a href="https://example.com/more">the article</a>' });
@@ -722,6 +740,45 @@ test("files stay with a draft, can be removed, and go out with the message", { s
   });
   await driver.wait(async () => (await sentFiles(subject)) !== null, 20_000, "not on the server");
   assert.deepEqual(await sentFiles(subject), { [PICKED[0]]: `content of ${PICKED[0]}` });
+});
+
+test("a draft from another device opens for writing, stays as it is unless changed, and goes out with its file", { skip }, async () => {
+  const subject = `Begun elsewhere ${Date.now()}`;
+  const [cc, bcc] = [[{ email: "sam@example.org" }], [{ email: "robin@example.org" }]];
+  const from = { email: USER };
+  await deliver({ subject, text: "To be continued", role: "drafts", keywords: { $draft: true }, from, cc, bcc, attachment: { name: "plan.txt", text: "the plan" } });
+  const onServer = async () => (await jmap([["Email/query", { filter: { subject } }]]))[0].ids;
+  // The server's search takes a moment to know it.
+  await driver.wait(async () => (await onServer()).length === 1, 10_000, "the draft is not on the server");
+  const before = await onServer();
+  const field = (label) => driver.findElement(By.xpath(`//form//label[span[normalize-space(.)="${label}"]]//input`));
+  const values = () => Promise.all(["To", "Cc", "Bcc", "Subject"].map(async (label) => (await field(label)).getAttribute("value")));
+  const file = By.css('form.compose ul[aria-label="Attachments"] .name[title="plan.txt"]');
+  const open = async () => {
+    // The row may be drawn again between finding and clicking it.
+    await waitFor(() => driver.findElement(row(subject)).findElement(By.css("button")).click().then(() => true, () => false), 30_000);
+    await waitFor(until.elementLocated(file));
+  };
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Drafts")).click();
+    await open();
+    assert.deepEqual(await values(), [USER, "sam@example.org", "robin@example.org", subject]);
+    assert.equal(await driver.findElement(By.css("form.compose .editor")).getText(), "To be continued");
+
+    await driver.findElement(inForm("Close")).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
+    assert.deepEqual(await onServer(), before);
+
+    await open();
+    await set(await field("Cc"), "");
+    await set(await field("Bcc"), "");
+    await driver.findElement(inForm("Send")).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0, 20_000);
+    await driver.findElement(folder("Inbox")).click();
+  });
+  await driver.wait(async () => (await sentFiles(subject)) !== null, 20_000, "not on the server");
+  assert.deepEqual(await sentFiles(subject), { "plan.txt": "the plan" });
+  await driver.wait(async () => !(await onServer()).includes(before[0]), 10_000, "the draft is still there");
 });
 
 /** Opens a new message to the test account and returns its form. */

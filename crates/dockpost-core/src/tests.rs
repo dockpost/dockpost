@@ -3636,6 +3636,8 @@ async fn a_draft_from_elsewhere_goes_on_here_and_keeps_its_files_on_the_server()
     std::fs::remove_dir_all(dir).unwrap();
     let id = test_account(&core, "me");
     cached(&core, &id, "first", Role::Inbox);
+    // Later than what it answers, and without the draft flag, which not every client sets.
+    std::thread::sleep(std::time::Duration::from_millis(5));
     cached(&core, &id, "pictured", Role::Drafts);
     let writer = addon(r#"["mail:read", "mail:write"]"#);
     let call = |method: &'static str, params| core.addon_call(&writer, method, params);
