@@ -82,6 +82,7 @@
   "accounts.sending": "Versand: {host}",
   "accounts.password": "Passwort oder App-Passwort",
   "accounts.mailHelp": "Manche Anbieter verlangen ein App-Passwort, oder dass du IMAP erst in ihren Einstellungen einschaltest.",
+  "accounts.mailRejected": "Der Server hat die Anmeldung abgelehnt. Wenn das Passwort stimmt, verlangt dein Anbieter vielleicht ein App-Passwort, oder du musst IMAP erst in seinen Einstellungen einschalten.",
   "accounts.change": "Ändern",
   "error.nothing-offered": "Dieses Konto bietet nichts an, was Dockpost nutzen kann",
   "error.unknown-provider": "Das Add-on {provider}, das dieses Konto bedient, ist nicht installiert",

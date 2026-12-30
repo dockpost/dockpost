@@ -111,7 +111,10 @@
       if (service) await signIn(service, mine);
       else await find(mine);
     } catch (e) {
-      if (mine === attempt) error = errorMessage(e);
+      if (mine !== attempt) return;
+      // A right password is refused too where the provider wants another one, or IMAP is off.
+      const refused = service?.smtp && (e as { code?: string } | null)?.code === "unauthorized";
+      error = refused ? t("accounts.mailRejected") : errorMessage(e);
     } finally {
       if (mine === attempt) {
         password = "";
@@ -385,7 +388,7 @@
         </button>
       </div>
       <p class="muted small">
-        {#if service.smtp}{t("accounts.mailHelp")}{/if}
+        {#if service.smtp && !error}{t("accounts.mailHelp")}{/if}
         {t(method === "browser" ? "accounts.browserHelp" : "accounts.passwordHelp")}
       </p>
     {/if}
