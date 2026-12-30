@@ -1254,6 +1254,30 @@ test("a folder scrolls to its oldest message, and the server finds a word deep i
   await inView("Mail", () => waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === "Old letter 1"));
 });
 
+test("changing the folder never shows an empty list in between", { skip }, async () => {
+  const rows = "section.list > ul > li:not([inert])";
+  await inView("Mail", async () => {
+    for (const [from, to] of [[OLD, "Inbox"], ["Inbox", OLD]]) {
+      await driver.findElement(folder(from)).click();
+      await waitFor(async () => (await driver.findElement(By.css("section.list .bar strong")).getText()).includes(from));
+      await waitFor(async () => (await driver.findElements(By.css(rows))).length > 0);
+      // What each frame shows for a second after the click; rows on their way out are inert.
+      const counts = await driver.executeAsyncScript(
+        `const [button, rows, done] = arguments, counts = [], start = performance.now();
+         const look = () => {
+           counts.push(document.querySelectorAll(rows).length);
+           if (performance.now() - start < 1000) requestAnimationFrame(look); else done(counts);
+         };
+         button.click();
+         requestAnimationFrame(look);`,
+        await driver.findElement(folder(to)),
+        rows,
+      );
+      assert.ok(counts.length > 5 && !counts.includes(0), `${from} to ${to}: ${counts}`);
+    }
+  });
+});
+
 /** Opens the folder's context menu and picks the item with this label. */
 async function folderMenu(name, label) {
   await driver.actions().contextClick(await driver.wait(until.elementLocated(folder(name)), 15_000, `no folder ${name}`)).perform();
