@@ -356,6 +356,29 @@
           "changes": [
             "The inbox is called Posteingang in German"
           ]
+        },
+        {
+          "version": "0.14.1",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.14.1/dockpost.mail-classic-0.14.1.zip",
+          "sha256": "1c582938146eca7fc4e28bab16efed78c97044eec1f9e8b4010b1b791254cc22",
+          "requires": [
+            "mail.store ^1.10"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Shows all messages of a conversation below each other",
+            "A right click on a message offers its actions",
+            "A click opens attachments such as PDFs and pictures",
+            "Marks many messages or a whole folder at once",
+            "A message that opens by itself stays unread until you turn to it",
+            "Comes in twelve more languages"
+          ]
         }
       ]
     },
