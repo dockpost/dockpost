@@ -25,7 +25,7 @@ let known;
 const jmapSession = (headers) => (known ??= fetch(`${SERVER}/.well-known/jmap`, { headers }).then((r) => r.json()));
 
 /** One JMAP request as the test account. */
-async function jmap(calls) {
+async function jmap(calls, capabilities = ["mail"]) {
   const auth = { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}` };
   const session = await jmapSession(auth);
   const account = session.primaryAccounts["urn:ietf:params:jmap:mail"];
@@ -33,7 +33,7 @@ async function jmap(calls) {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/json" },
     body: JSON.stringify({
-      using: ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+      using: ["core", ...capabilities].map((name) => `urn:ietf:params:jmap:${name}`),
       methodCalls: calls.map(([name, args], i) => [name, { accountId: account, ...args }, String(i)]),
     }),
   });
@@ -288,6 +288,7 @@ before(async () => {
   await seed();
   await seedOld();
   // What the file dialog would return.
+  process.env.DOCKPOST_SKIP_PRINT_DIALOG = "1";
   process.env.DOCKPOST_PICK_FILES = PICKED.map((name) => join(process.env.HOME, name)).join(":");
   for (const name of PICKED) writeFileSync(join(process.env.HOME, name), `content of ${name}`);
   desktop = await notifications();
@@ -1251,4 +1252,150 @@ test("a folder scrolls to its oldest message, and the server finds a word deep i
   await waitFor(until.elementLocated(hit), 15_000);
   await driver.findElement(hit).click();
   await inView("Mail", () => waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === "Old letter 1"));
+});
+
+/** Opens the folder's context menu and picks the item with this label. */
+async function folderMenu(name, label) {
+  await driver.actions().contextClick(await driver.wait(until.elementLocated(folder(name)), 15_000, `no folder ${name}`)).perform();
+  await pickItem(label);
+}
+
+const field = (label) => driver.wait(until.elementLocated(By.xpath(`//dialog[@open]//label[contains(normalize-space(text()[1]), "${label}")]/*[self::input or self::select]`)), 5_000, `no field ${label}`);
+const press = (label) => driver.findElement(By.xpath(`//dialog[@open]//button[normalize-space(.)="${label}"]`)).click();
+const dialogCloses = () => waitFor(async () => (await driver.findElements(By.css("dialog[open]"))).length === 0);
+const choose = async (label, option) => (await field(label)).findElement(By.xpath(`./option[normalize-space(translate(., "\u00a0", " "))="${option}"]`)).click();
+
+/** Where a folder is on the server: its parent's name, or null at the top; undefined if it is not there. */
+async function parentOf(name) {
+  const [{ list }] = await jmap([["Mailbox/get", { properties: ["name", "parentId"] }]]);
+  const found = list.find((m) => m.name === name);
+  return found && (list.find((m) => m.id === found.parentId)?.name ?? null);
+}
+
+test("a folder is created, renamed and moved, and deleted through the trash", { skip }, async () => {
+  const [first, second] = [`Trips ${Date.now()}`, `Journeys ${Date.now()}`];
+  const trash = await folderName("trash");
+  const isAt = (name, parent) => driver.wait(async () => (await parentOf(name)) === parent, 10_000, `${name} is not in ${parent}`);
+  await inView("Mail", async () => {
+    await folderMenu("Inbox", "New folder …");
+    await set(await field("Name"), first);
+    await press("Create");
+    await dialogCloses();
+    await isAt(first, null);
+
+    await folderMenu(first, "Rename or move …");
+    await set(await field("Name"), second);
+    await choose("Inside", OLD);
+    await press("Save");
+    await dialogCloses();
+    await isAt(second, OLD);
+
+    // It shows inside its new parent, which starts closed.
+    await driver.wait(until.elementLocated(By.css(`button[aria-label="Show the subfolders of ${OLD}"]`)), 15_000).click();
+    await folderMenu(second, "Delete folder …");
+    await press("Delete");
+    await dialogCloses();
+    await isAt(second, trash);
+    await driver.wait(until.elementLocated(By.css(`button[aria-label="Show the subfolders of ${trash}"]`)), 15_000).click();
+    await folderMenu(second, "Delete folder …");
+    await press("Delete for good");
+    await dialogCloses();
+    await isAt(second, undefined);
+    await waitFor(async () => (await driver.findElements(folder(second))).length === 0);
+
+    // The mailbox keeps its own folders.
+    await driver.actions().contextClick(await driver.findElement(folder("Inbox"))).perform();
+    await driver.wait(until.elementLocated(By.css('[role="menu"]')), 5_000);
+    assert.equal((await driver.findElements(By.css('[role="menu"] button[aria-label="Delete folder …"]'))).length, 0);
+    await driver.actions().sendKeys(Key.ESCAPE).perform();
+  });
+});
+
+/** Sends a message to the test account the way a mail server gets one, so that its rules run. */
+async function send(subject) {
+  const [{ list }, { list: identities }] = await jmap([["Mailbox/get", {}], ["Identity/get", {}]], ["mail", "submission"]);
+  const [email, submission] = await jmap(
+    [
+      ["Email/set", { create: { m: {
+        mailboxIds: { [list.find((m) => m.role === "sent").id]: true },
+        from: [{ email: USER }], to: [{ email: USER }], subject,
+        textBody: [{ partId: "1", type: "text/plain" }], bodyValues: { 1: { value: "On its way" } },
+      } } }],
+      ["EmailSubmission/set", { create: { s: { emailId: "#m", identityId: identities[0].id } } }],
+    ],
+    ["mail", "submission"],
+  );
+  assert.ok(email.created?.m && submission.created?.s, JSON.stringify([email, submission]));
+}
+
+test("a rule sorts mail as it arrives, next to a script from elsewhere, and leaves that one behind", { skip }, async () => {
+  const word = `Offer "${Date.now()}"`;
+  const scripts = async () => (await jmap([["SieveScript/get", {}]], ["sieve"]))[0].list;
+  const foreign = 'require ["imap4flags"];\nif header :contains "subject" "starred" { addflag "\\\\Flagged"; }\n';
+  const blobId = await upload(foreign, "application/sieve");
+  const [made] = await jmap([["SieveScript/set", { create: { s: { name: "mine", blobId } }, onSuccessActivateScript: "#s" }]], ["sieve"]);
+  assert.ok(made.created?.s, JSON.stringify(made));
+  const rule = By.xpath(`//dialog[@open]//li[contains(., '${word}')]`);
+
+  await inView("Mail", async () => {
+    await folderMenu("Inbox", "Rules for incoming mail …");
+    await waitFor(until.elementLocated(By.xpath('//dialog[@open]//p[contains(., "cannot show")]')));
+    await press("New rule");
+    await press("Save");
+    await waitFor(until.elementLocated(By.css('dialog[open] [role="alert"]')));
+    await set(await field("Subject contains"), word);
+    await choose("Move to", "Archive");
+    await driver.findElement(By.css('dialog[open] input[type="checkbox"]')).click();
+    await press("Save");
+    await waitFor(until.elementLocated(rule));
+    await press("Close");
+  });
+
+  await send(`${word} for you`);
+  await reaches(`${word} for you`, "sent,archive").catch(() => reaches(`${word} for you`, "archive,sent"));
+  const starred = `starred ${Date.now()}`;
+  await send(starred);
+  const arrived = async (subject, role) => {
+    const [{ list: boxes }, , { list }] = await jmap([
+      ["Mailbox/get", { properties: ["role"] }],
+      ["Email/query", { filter: { subject } }],
+      ["Email/get", { "#ids": { resultOf: "1", name: "Email/query", path: "/ids" }, properties: ["mailboxIds", "keywords"] }],
+    ]);
+    return list.find((e) => boxes.some((b) => b.role === role && e.mailboxIds[b.id]))?.keywords;
+  };
+  await driver.wait(async () => (await arrived(starred, "inbox"))?.$flagged, 15_000, "the other script no longer runs");
+  assert.ok((await arrived(`${word} for you`, "archive"))?.$seen, "not marked as read");
+
+  await inView("Mail", async () => {
+    await folderMenu("Inbox", "Rules for incoming mail …");
+    await waitFor(until.elementLocated(rule));
+    await driver.findElement(rule).findElement(By.xpath('.//button[normalize-space(.)="Delete"]')).click();
+    await waitFor(async () => (await driver.findElements(rule)).length === 0);
+    await press("Close");
+  });
+  const left = await scripts();
+  assert.deepEqual(left.filter((s) => s.isActive || s.name === "dockpost").map((s) => s.name), ["mine"]);
+  await jmap([["SieveScript/set", { onSuccessDeactivateScript: true }], ["SieveScript/set", { destroy: [left.find((s) => s.isActive).id] }]], ["sieve"]);
+});
+
+test("Print shows the message with its subject, people and date in a window of its own", { skip }, async () => {
+  const subject = `For the wall ${Date.now()}`;
+  await deliver({ subject, html: "<p>Hang me up</p>", cc: [{ email: "copy@example.com" }] });
+  const main = await driver.getWindowHandle();
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await waitFor(until.elementLocated(By.xpath('//article//*[contains(., "copy@example.com")]')));
+    await more("Print …");
+  });
+  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no print window");
+  await driver.switchTo().window((await driver.getAllWindowHandles()).find((h) => h !== main));
+  try {
+    const page = await driver.wait(until.elementLocated(By.css("body")), 10_000);
+    await driver.wait(async () => (await page.getText()).includes("Hang me up"), 10_000, "no message");
+    assert.match(await page.getText(), new RegExp(`^${subject}\\s*From: Sam Sender <sam@example.org>\\s*To: ${USER}\\s*Cc: copy@example.com\\s*Date: .+\\s*Hang me up`));
+  } finally {
+    await driver.close();
+    await driver.switchTo().window(main);
+  }
 });

@@ -259,6 +259,26 @@
             "A Bcc field in the form for a new message.",
             "Leaves images that a message shows in its text out of the attachments."
           ]
+        },
+        {
+          "version": "0.11.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.11.0/dockpost.mail-classic-0.11.0.zip",
+          "sha256": "2a03b60aae2695d5ef137cc439b33095149f51b61e815a508930eef81cd91ccf",
+          "requires": [
+            "mail.store ^1.9"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Create, rename, move and delete folders from their menu.",
+            "Rules for incoming mail that your mail server runs, also while Dockpost is closed.",
+            "Print a message, or save it as a PDF."
+          ]
         }
       ]
     },
@@ -516,6 +536,19 @@
           "changes": [
             "Shows the images inside messages (needs Dockpost 0.12)."
           ]
+        },
+        {
+          "version": "0.10.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.10.0/dockpost.jmap-0.10.0.zip",
+          "sha256": "db61e4a55373a51e990172156373ac453ca7d5eb016221a275d2e1861d127dee",
+          "requires": [],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Create, rename, move and delete folders.",
+            "Rules for incoming mail on servers with Sieve; a script you have already keeps running."
+          ]
         }
       ]
     },
@@ -644,6 +677,22 @@
           "verified": false,
           "changes": [
             "Shows the images inside messages (needs Dockpost 0.12)."
+          ]
+        },
+        {
+          "version": "0.9.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.9.0/dockpost.graph-0.9.0.zip",
+          "sha256": "314280bfc82ad6f5b601d906a1691d4b6acfea30d8e3396102b6521b892a7d07",
+          "requires": [],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Create, rename, move and delete folders.",
+            "Rules for incoming mail. An account you added before needs one more permission for them: remove it and add it again."
           ]
         }
       ]
