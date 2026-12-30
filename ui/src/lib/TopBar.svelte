@@ -36,6 +36,8 @@
   let asked = 0;
   /** Servers still searching for this query, and whether one could not. */
   let searching = $state(0);
+  /** This device has not answered yet, or the servers have yet to be asked. */
+  let pending = $state(false);
   let unreachable = $state(false);
 
   const entriesOf = (group: Group): Entry[] =>
@@ -65,17 +67,21 @@
     const n = ++asked;
     searching = 0;
     unreachable = false;
-    if (words.length < 2) {
+    // Not read back: the effect would run again whenever the search is done.
+    const enough = words.length >= 2;
+    pending = enough;
+    if (!enough) {
       found = [];
       truncated = false;
       return;
     }
     const timer = setTimeout(async () => {
       const results = await search(words, all).catch(() => null);
-      if (!results || n !== asked) return;
+      if (n !== asked) return;
+      if (!results) return void (pending = false);
       showResults(results);
       // Servers get no request for every letter typed.
-      serverTimer = setTimeout(() => void askServers(results, words, all, n), 350);
+      serverTimer = setTimeout(() => void askServers(results, words, all, n).finally(() => n === asked && (pending = false)), 350);
     }, 150);
     let serverTimer: ReturnType<typeof setTimeout> | undefined;
     return () => {
@@ -210,10 +216,10 @@
             {#if entry.shortcut}<kbd>{entry.shortcut}</kbd>{/if}
           </li>
         {:else}
-          {#if !searching}<li class="none">{t("palette.none")}</li>{/if}
+          {#if !searching && !pending}<li class="none">{t("palette.none")}</li>{/if}
         {/each}
-        {#if searching}
-          <li class="none" role="status">{t("search.server")}</li>
+        {#if searching || pending}
+          <li class="none" role="status">{t(searching ? "search.server" : "search.running")}</li>
         {:else if unreachable}
           <li class="none" role="status">{t("search.deviceOnly")}</li>
         {/if}

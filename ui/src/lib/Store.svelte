@@ -237,7 +237,9 @@
     {#if registryError}
       <p class="muted" role="status">{registryError}</p>
     {:else if !shell.registry}
-      <p class="muted" role="status">{t("registry.loading")}</p>
+      <div class="skeleton" role="status" aria-label={t("registry.loading")}>
+        {#each { length: 4 }, i (i)}<div><span></span><span></span></div>{/each}
+      </div>
     {:else if !found.length}
       <p class="muted" role="status">{t(items.length ? "store.none" : "registry.empty")}</p>
     {/if}
@@ -481,6 +483,34 @@
     padding: 4px 11px;
     border: 1px solid var(--line);
     background: var(--surface);
+  }
+  .skeleton > div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 8px;
+  }
+  .skeleton span {
+    width: 60%;
+    height: 10px;
+    border-radius: 5px;
+    background: var(--line);
+  }
+  .skeleton span:first-child {
+    flex: none;
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton {
+      animation: wait 1.2s ease-in-out infinite alternate;
+    }
+  }
+  @keyframes wait {
+    to {
+      opacity: 0.45;
+    }
   }
   /* A white silhouette on the add-on's colour, whatever colours the file has. */
   .tile {

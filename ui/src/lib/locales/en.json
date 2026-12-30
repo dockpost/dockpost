@@ -192,6 +192,7 @@
   "store.screenshot": "{name} in Dockpost",
   "store.setup": "Back to the setup",
   "search.more": "Show more messages",
+  "search.running": "Searching…",
   "search.server": "Searching the mail server…",
   "search.deviceOnly": "The mail server can't be reached. These are the results from this device.",
   "search.narrow": "There are even more. Add a word to narrow them down.",

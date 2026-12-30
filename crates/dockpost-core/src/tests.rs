@@ -3570,6 +3570,33 @@ async fn the_server_finds_what_is_not_on_the_device() {
     assert_eq!(subject(&core, &id, "old").as_deref(), Some("Subject old"));
 }
 
+#[tokio::test]
+async fn a_change_still_waiting_outlives_an_older_answer_of_the_server() {
+    let core = core(FakeServer::default());
+    let id = test_account(&core, "me");
+    for email in ["moved", "other"] {
+        cached(&core, &id, email, Role::Inbox);
+    }
+    let cache = core.cache();
+    let emails = |ids: [&str; 2]| ids.map(|e| cache.email(&id, e).unwrap().unwrap());
+    let mut answer = emails(["moved", "other"]);
+    let change =
+        r#"{"email":"moved","mailboxes":["archive"],"seen":true,"flagged":null,"before":null}"#;
+    cache.enqueue(&id, "update", change).unwrap();
+
+    outbox::keep_queued(&cache, &id, &mut answer).unwrap();
+
+    assert_eq!(answer[0].mailboxes, ["archive"]);
+    assert!(answer[0].flags.seen);
+    assert_eq!(answer[1].mailboxes, ["inbox"]);
+
+    let entry = cache.outbox(&id).unwrap()[0].id;
+    cache.attempt_failed(entry, "refused", true).unwrap();
+    let mut answer = emails(["moved", "other"]);
+    outbox::keep_queued(&cache, &id, &mut answer).unwrap();
+    assert_eq!(answer[0].mailboxes, ["inbox"], "a refused change is over");
+}
+
 /// An email of the account `me`, a moment old, in a mailbox called like its role.
 fn cached(core: &Core<FakeServer>, id: &AccountId, email: &str, role: Role) {
     let mailbox = format!("{role:?}").to_lowercase();

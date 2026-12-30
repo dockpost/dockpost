@@ -192,6 +192,7 @@
   "store.screenshot": "{name} in Dockpost",
   "store.setup": "Zurück zur Einrichtung",
   "search.more": "Mehr Nachrichten zeigen",
+  "search.running": "Suche läuft…",
   "search.server": "Suche auf dem Mailserver…",
   "search.deviceOnly": "Der Mailserver ist nicht erreichbar. Das sind die Ergebnisse von diesem Gerät.",
   "search.narrow": "Es gibt noch mehr. Ergänze ein Wort, um sie einzugrenzen.",
