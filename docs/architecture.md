@@ -283,7 +283,7 @@ and, if the user chooses, its local data.
   sockets. Network goes through the core, limited to the hosts in the
   manifest.
 - Add-ons never see tokens or passwords. Providers receive authenticated HTTP
-  from the core.
+  and signed-in connections to mail servers from the core.
 
 **How views are isolated.** The app serves each add-on's files under its own
 scheme (`dockpost-addon:`), with a CSP that allows only that add-on's files,
@@ -332,15 +332,17 @@ Classic offers the calendar's "Create event" and the tasks view's "Create
 task" this way.
 
 **How components are isolated.** Contracts are WIT interfaces in `wit/`. A
-provider component is linked against exactly three things: the core's `http`
-and `database` interfaces and the WASI basics Rust's standard library needs
+provider component is linked against exactly four things: the core's `http`,
+`connections` and `database` interfaces and the WASI basics Rust's standard library needs
 (clocks, random, standard streams, with an empty context). Filesystem and socket interfaces
 are not linked at all, so a component that imports them does not load.
 `http` lets a provider reach the origin of the account it serves, with the
 account's credentials attached by the core, and the hosts in its manifest,
 without them; everything else is refused, and only HTTPS is allowed outside
 loopback. When the server rejects a token, the core renews it and retries
-once. `database` is the add-on's own SQLite file, `addons/<id>.db` next to
+once. `connections` reaches the account's own IMAP and SMTP servers, over TLS and already signed in
+([ADR 21](decisions/0021-imap-providers-speak-over-connections-the-core-signs-in.md)): the provider
+names a service, never a host. `database` is the add-on's own SQLite file, `addons/<id>.db` next to
 the cache and encrypted with the cache's key. The add-on sends SQL, but the
 core denies `ATTACH`, pragmas and SQLCipher's functions, so it reaches no
 other database and changes no setting. Each database holds at most 100 MiB,

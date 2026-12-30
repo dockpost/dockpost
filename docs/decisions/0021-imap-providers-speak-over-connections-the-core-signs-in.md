@@ -38,7 +38,8 @@ interface connections {
 
     variant part {
         bytes(list<u8>),
-        /// A file of the message being sent, as base64 in lines of 76 characters.
+        /// A file of the message being sent, as base64 in lines of 76 characters. Only while
+        /// sending.
         file(range),
     }
 
@@ -49,8 +50,9 @@ interface connections {
     }
 
     resource connection {
-        /// Waits for data and returns what is there; empty once the server has closed.
-        read: func() -> result<list<u8>, error>;
+        /// Waits up to `wait` milliseconds for data and returns what is there: `none` if nothing
+        /// came, empty once the server has closed.
+        read: func(wait: u32) -> result<option<list<u8>>, error>;
         write: func(parts: list<part>) -> result<_, error>;
     }
 
@@ -60,7 +62,7 @@ interface connections {
 ```
 
 - **The core does everything up to the end of the sign-in**: it connects, sets up TLS, reads the
-  greeting and authenticates, with a password or an OAuth token it renews itself. The provider gets
+  greeting and authenticates, with a password, and with #230 also with an OAuth token it renews itself. The provider gets
   the connection after that and asks for the server's capabilities on its own.
 - **It reaches the account's servers only.** The provider names a service, never a host.
 - **TLS always, with full certificate checks.** The core prefers TLS from the first byte (ports 993
@@ -76,7 +78,8 @@ of a sign-in.
 
 ### An account keeps an address per service
 
-The core stores the IMAP and SMTP addresses with the account. `server` stays the IMAP one, such as
+The core stores the IMAP and SMTP addresses in the keychain together with the password, so nothing
+that changes the account's record can send the password elsewhere. `server` stays the IMAP one, such as
 `imaps://imap.example.com`, and the account's ID comes from it, so another SMTP server does not make
 another account. One username and password serve both.
 

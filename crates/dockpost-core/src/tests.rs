@@ -3,6 +3,7 @@ use std::sync::Once;
 
 use super::*;
 use dockpost_model::{Email, Role, Timestamp};
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 const PASSWORD: &str = "correct horse battery staple";
 
@@ -15,9 +16,20 @@ struct FakeServer {
     log: Mutex<Vec<(String, Option<String>)>>,
     headers: Mutex<Vec<Vec<(String, String)>>>,
     bodies: Mutex<Vec<String>>,
+    /// Servers that are no HTTP, by host and port: what each hears, and what it says to that.
+    /// Every connection starts over. TLS is a line of its own, `TLS <host>`.
+    scripts: HashMap<String, Script>,
+    heard: Arc<Mutex<Vec<String>>>,
 }
 
+type Script = &'static [(&'static str, &'static str)];
+
 impl FakeServer {
+    fn script(mut self, address: &str, script: Script) -> Self {
+        self.scripts.insert(address.to_owned(), script);
+        self
+    }
+
     fn route(self, key: &str, status: u16, location: Option<&str>, body: &str) -> Self {
         let response = HttpResponse {
             status,
@@ -81,6 +93,39 @@ impl FakeServer {
 }
 
 impl Transport for FakeServer {
+    /// A server that hears something its script does not expect closes the connection.
+    async fn connect(&self, host: &str, port: u16) -> Result<Socket, HttpError> {
+        let script = *self
+            .scripts
+            .get(&format!("{host}:{port}"))
+            .ok_or_else(|| HttpError("connection refused".to_owned()))?;
+        let (ours, theirs) = tokio::io::duplex(64 << 10);
+        let heard = Arc::clone(&self.heard);
+        tokio::spawn(async move {
+            let (read, mut write) = tokio::io::split(theirs);
+            let mut lines = BufReader::new(read).lines();
+            for (expected, answer) in script {
+                if !expected.is_empty() {
+                    let Ok(Some(line)) = lines.next_line().await else {
+                        return;
+                    };
+                    heard.lock().unwrap().push(line.clone());
+                    if line != *expected {
+                        return;
+                    }
+                }
+                write.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        Ok(Box::new(ours))
+    }
+
+    async fn secure(&self, mut socket: Socket, host: &str) -> Result<Socket, HttpError> {
+        let line = format!("TLS {host}\n");
+        socket.write_all(line.as_bytes()).await.unwrap();
+        Ok(socket)
+    }
+
     /// A route answering status 0 stands for a connection lost before the answer came.
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         let response = self.respond(request);
@@ -200,6 +245,7 @@ async fn adds_an_account_and_keeps_the_password_in_the_keychain_only() {
         Credentials::Basic {
             username: "jane@example.com".to_owned(),
             password: Secret::new(PASSWORD),
+            servers: Vec::new(),
         }
     );
     drop(core);
@@ -341,7 +387,8 @@ async fn syncs_mailboxes_with_the_stored_credentials() {
         Some(
             Credentials::Basic {
                 username: "jane".to_owned(),
-                password: Secret::new(PASSWORD)
+                password: Secret::new(PASSWORD),
+                servers: Vec::new(),
             }
             .authorization()
         )
@@ -1514,6 +1561,7 @@ async fn misbehaving(
     let basic = Credentials::Basic {
         username: "jane".to_owned(),
         password: Secret::new(PASSWORD),
+        servers: Vec::new(),
     };
     secrets::store(&account.id, &basic).unwrap();
     let http = std::sync::Arc::new(FakeServer::default());
@@ -2666,6 +2714,7 @@ async fn calendar_account() -> (Core<FakeServer>, Account) {
     let basic = Credentials::Basic {
         username: "jane".to_owned(),
         password: Secret::new(PASSWORD),
+        servers: Vec::new(),
     };
     secrets::store(&account.id, &basic).unwrap();
     core.cache().upsert_account(&account).unwrap();
@@ -3505,6 +3554,7 @@ fn test_account(core: &Core<FakeServer>, remote_id: &str) -> AccountId {
     let credentials = Credentials::Basic {
         username: "me".to_owned(),
         password: Secret::new(PASSWORD),
+        servers: Vec::new(),
     };
     crate::secrets::store(&id, &credentials).unwrap();
     id
@@ -3791,6 +3841,7 @@ async fn an_older_provider_names_no_recipients_and_no_way_to_unsubscribe() {
         &Credentials::Basic {
             username: "me".to_owned(),
             password: Secret::new(PASSWORD),
+            servers: Vec::new(),
         },
     )
     .unwrap();
@@ -4336,4 +4387,363 @@ async fn a_printed_message_has_its_head_above_it_as_plain_text() {
         "{html}"
     );
     assert!(head < html.find("Look: <img").unwrap());
+}
+
+const IMAP: Script = &[
+    ("TLS imap.example.com", "* OK hello\r\n"),
+    (
+        "d2 CAPABILITY",
+        "* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\nd2 OK\r\n",
+    ),
+    ("d3 AUTHENTICATE PLAIN", "+ \r\n"),
+    ("AGphbmVAZXhhbXBsZS5jb20AcGEic3M=", "d3 OK in\r\n"),
+];
+const SMTP: Script = &[
+    ("TLS smtp.example.com", "220-hello\r\n220 there\r\n"),
+    (
+        "EHLO [127.0.0.1]",
+        "250-smtp.example.com\r\n250-SIZE 1000\r\n250 AUTH LOGIN PLAIN\r\n",
+    ),
+    ("AUTH PLAIN AGphbmVAZXhhbXBsZS5jb20AcGEic3M=", "235 in\r\n"),
+];
+const SERVERS: [(&str, &str); 2] = [
+    ("imap", "imaps://IMAP.example.com"),
+    ("smtp", "smtps://smtp.example.com:465"),
+];
+
+/// A core with the test provider and these servers, and an account that signed in at them.
+async fn mail_account(imap: Script, smtp: Script) -> (Core<FakeServer>, Result<Account, Error>) {
+    let server = FakeServer::default()
+        .script("imap.example.com:993", imap)
+        .script("imap.example.com:143", imap)
+        .script("smtp.example.com:465", smtp)
+        .script("smtp.example.com:587", smtp);
+    mail_account_at(server, &SERVERS).await
+}
+
+async fn mail_account_at(
+    server: FakeServer,
+    servers: &[(&str, &str)],
+) -> (Core<FakeServer>, Result<Account, Error>) {
+    let core = core(server);
+    let manifest = "id = \"org.example.files\"\nversion = \"0.1.0\"\n\
+                    provides = [\"mail.store\"]\nrequires = [\"dockpost.provider ^1.9\"]\n\
+                    [contributes.account]\nsign-in = [\"password\"]";
+    let package = dockpost_addon::Package {
+        manifest: dockpost_addon::Manifest::parse(manifest).unwrap(),
+        files: [(dockpost_addon::COMPONENT.to_owned(), TEST_PROVIDER.to_vec())].into(),
+        signed: false,
+    };
+    core.install_provider(&package).unwrap();
+    let account = core
+        .add_account_with_servers(
+            "org.example.files",
+            servers,
+            "jane@example.com",
+            Secret::new("pa\"ss"),
+        )
+        .await;
+    (core, account)
+}
+
+#[tokio::test]
+async fn signs_in_to_imap_and_smtp_before_the_provider_speaks() {
+    let (core, account) = mail_account(IMAP, SMTP).await;
+    let account = account.unwrap();
+    let elsewhere = [SERVERS[0], ("smtp", "smtp://smtp.example.com")];
+    let refused = core
+        .add_account_with_servers("org.example.files", &elsewhere, "jane", Secret::new("x"))
+        .await;
+    let no_smtp = core
+        .add_account_with_servers(
+            "org.example.files",
+            &SERVERS[..1],
+            "jane@example.com",
+            Secret::new("pa\"ss"),
+        )
+        .await;
+
+    assert_eq!(
+        account.id.0,
+        "org.example.files:imaps://imap.example.com:jane"
+    );
+    assert_eq!(account.server, "imaps://imap.example.com");
+    let heard = core.http.heard.lock().unwrap();
+    let scripts = IMAP.iter().chain(SMTP);
+    assert!(
+        heard
+            .iter()
+            .zip(scripts)
+            .all(|(heard, (expected, _))| heard == expected)
+    );
+    assert!(refused.is_err());
+    let reason = no_smtp.unwrap_err().to_string();
+    assert!(reason.contains("no server for smtp"), "{reason}");
+    let Credentials::Basic { servers, .. } = secrets::load(&account.id).unwrap() else {
+        panic!("a password");
+    };
+    assert_eq!(servers.len(), 2);
+    assert_eq!(servers[1].1.as_str(), "smtps://smtp.example.com:465");
+}
+
+/// What signing in comes to when the IMAP server behaves like this; SMTP works.
+async fn imap_refusal(scheme: &str, imap: Script) -> (Error, Vec<String>) {
+    let server = FakeServer::default()
+        .script("imap.example.com:993", imap)
+        .script("imap.example.com:143", imap);
+    let url = format!("{scheme}://imap.example.com");
+    let (core, account) = mail_account_at(server, &[("imap", &url), SERVERS[1]]).await;
+    let heard = core.http.heard.lock().unwrap().clone();
+    (account.unwrap_err(), heard)
+}
+
+#[tokio::test]
+async fn never_sends_a_password_without_encryption() {
+    let refuses: Script = &[
+        ("", "* OK hello\r\n"),
+        ("d1 STARTTLS", "d1 NO not here\r\n"),
+    ];
+    let skips: Script = &[("", "* PREAUTH welcome\r\n")];
+    // What comes along with the answer could be anyone's: the core asks again once encrypted.
+    let injects: Script = &[
+        ("", "* OK hello\r\n"),
+        (
+            "d1 STARTTLS",
+            "d1 OK go\r\n* CAPABILITY IMAP4rev1\r\nd2 OK\r\nd3 OK in\r\n",
+        ),
+        ("TLS imap.example.com", ""),
+        (
+            "d2 CAPABILITY",
+            "* CAPABILITY IMAP4rev1 LOGINDISABLED\r\nd2 OK\r\n",
+        ),
+    ];
+    for (script, reason) in [
+        (refuses, "no encryption"),
+        (skips, "PREAUTH"),
+        (injects, "no sign-in with a password"),
+    ] {
+        let (error, heard) = imap_refusal("imap", script).await;
+        assert!(error.to_string().contains(reason), "{error}");
+        assert!(
+            !heard
+                .iter()
+                .any(|l| l.contains("LOGIN") || l.contains("AUTHENTICATE"))
+        );
+    }
+
+    let mut plain = SERVERS;
+    plain[1].1 = "smtp://smtp.example.com";
+    let smtp: Script = &[
+        ("", "220 hello\r\n"),
+        ("EHLO [127.0.0.1]", "250 AUTH PLAIN\r\n"),
+        ("STARTTLS", "502 what?\r\n"),
+    ];
+    let server = FakeServer::default()
+        .script("imap.example.com:993", IMAP)
+        .script("smtp.example.com:587", smtp);
+    let (_, account) = mail_account_at(server, &plain).await;
+    assert!(account.unwrap_err().to_string().contains("no encryption"));
+}
+
+#[tokio::test]
+async fn switches_to_tls_and_signs_in_the_way_the_server_knows() {
+    let imap: Script = &[
+        ("", "* OK hello\r\n"),
+        ("d1 STARTTLS", "d1 OK go\r\n"),
+        ("TLS imap.example.com", ""),
+        ("d2 CAPABILITY", "* CAPABILITY IMAP4rev1\r\nd2 OK\r\n"),
+        ("d3 LOGIN \"jane@example.com\" \"pa\\\"ss\"", "d3 OK in\r\n"),
+    ];
+    let smtp: Script = &[
+        ("", "220 hello\r\n"),
+        ("EHLO [127.0.0.1]", "250 STARTTLS\r\n"),
+        ("STARTTLS", "220 go\r\n"),
+        ("TLS smtp.example.com", ""),
+        ("EHLO [127.0.0.1]", "250 AUTH LOGIN\r\n"),
+        ("AUTH LOGIN", "334 VXNlcm5hbWU6\r\n"),
+        ("amFuZUBleGFtcGxlLmNvbQ==", "334 UGFzc3dvcmQ6\r\n"),
+        ("cGEic3M=", "235 in\r\n"),
+    ];
+    let server = FakeServer::default()
+        .script("imap.example.com:143", imap)
+        .script("smtp.example.com:587", smtp);
+    let servers = [
+        ("imap", "imap://imap.example.com"),
+        ("smtp", "smtp://smtp.example.com"),
+    ];
+    let (_, account) = mail_account_at(server, &servers).await;
+    account.unwrap();
+}
+
+#[tokio::test]
+async fn tells_a_wrong_password_from_a_server_that_is_busy() {
+    const WRONG_SAYS: Script = &[
+        IMAP[0],
+        IMAP[1],
+        IMAP[2],
+        (IMAP[3].0, "d3 NO [AUTHENTICATIONFAILED] no\r\n"),
+    ];
+    const BUSY_SAYS: Script = &[
+        IMAP[0],
+        IMAP[1],
+        IMAP[2],
+        (IMAP[3].0, "d3 NO [UNAVAILABLE] later\r\n"),
+    ];
+
+    let (error, _) = imap_refusal("imaps", WRONG_SAYS).await;
+    assert!(matches!(error, Error::Unauthorized), "{error}");
+    let (error, _) = imap_refusal("imaps", BUSY_SAYS).await;
+    assert!(
+        matches!(&error, Error::Unreachable(r) if r.contains("later")),
+        "{error}"
+    );
+    let (_, account) = mail_account_at(FakeServer::default(), &SERVERS).await;
+    assert!(matches!(account, Err(Error::Unreachable(_))));
+    for bad in [
+        "https://imap.example.com",
+        "imaps://",
+        "imaps://x@y.z",
+        "imaps://y.z/a",
+        "smtps://y.z",
+    ] {
+        assert!(connections::url("imap", bad).is_err(), "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn an_attachment_without_a_url_comes_through_the_provider() {
+    const IMAP_SAYS: Script = &[
+        IMAP[0],
+        IMAP[1],
+        IMAP[2],
+        IMAP[3],
+        ("FETCH m1", "%PDF and more"),
+    ];
+    let (core, account) = mail_account(IMAP_SAYS, SMTP).await;
+    let account = account.unwrap();
+    let mut provider = core.start(&account.id).await.unwrap();
+
+    let bytes = provider.attachment_data("m1", "1", 100).await.unwrap();
+    let too_large = provider.attachment_data("m1", "1", 5).await;
+
+    assert_eq!(bytes, b"%PDF and more");
+    assert!(too_large.is_err());
+}
+
+#[tokio::test]
+async fn files_go_out_over_the_connection_in_lines_of_base64() {
+    const SMTP_SAYS: Script = &[
+        SMTP[0],
+        SMTP[1],
+        SMTP[2],
+        (
+            "DATA YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh",
+            "",
+        ),
+        ("YWFh", "250 taken\r\n"),
+    ];
+    let (core, account) = mail_account(IMAP, SMTP_SAYS).await;
+    let account = account.unwrap();
+    let mut provider = core.start(&account.id).await.unwrap();
+    let content = [b'a'; 60];
+    let read = |_: usize, start: u64, end: u64| Ok(content[start as usize..end as usize].to_vec());
+    let message = addons::Outgoing {
+        message_id: "1@example.com".to_owned(),
+        from: None,
+        to: Vec::new(),
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        subject: String::new(),
+        text: String::new(),
+        reply_to_email: None,
+        draft: None,
+    };
+    let file = |name: &str| addons::File {
+        name: name.to_owned(),
+        media_type: "text/plain".to_owned(),
+        size: 60,
+    };
+
+    let sent = provider
+        .submit_files(&message, None, &[file("a")], read)
+        .await;
+    let beyond = provider
+        .submit_files(&message, None, &[file("beyond")], read)
+        .await;
+
+    sent.unwrap();
+    assert!(
+        beyond
+            .unwrap_err()
+            .to_string()
+            .contains("bytes no file has")
+    );
+}
+
+#[tokio::test]
+async fn waits_for_news_and_syncs_when_the_server_listens_and_when_it_tells() {
+    const IMAP_SAYS: Script = &[
+        IMAP[0],
+        IMAP[1],
+        IMAP[2],
+        IMAP[3],
+        ("IDLE", "* 5 EXISTS\r\n"),
+        ("never", ""),
+    ];
+    let (core, account) = mail_account(IMAP_SAYS, SMTP).await;
+    let account = account.unwrap();
+    let (mut synced, mut connected) = (0, false);
+    let mut on_synced = |part: Synced| synced += usize::from(part == Synced::Mail);
+
+    let watching = core.watch_once(&account.id, &mut on_synced, &mut connected);
+    let time = std::time::Duration::from_secs(2);
+    let ended = tokio::time::timeout(time, watching).await;
+
+    assert!(ended.is_err(), "it goes on waiting");
+    assert!(connected);
+    assert_eq!(synced, 3, "at the start, once it listens, and for the news");
+    assert_eq!(
+        core.http
+            .heard
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| *l == "IDLE")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn another_smtp_server_is_the_same_account_and_only_this_device_goes_without_tls() {
+    // Without `TLS` in the scripts, any attempt to encrypt would end the conversation.
+    let (imap, smtp): (Script, Script) = (
+        const { &[("", "* OK hello\r\n"), IMAP[1], IMAP[2], IMAP[3]] },
+        const { &[("", "220 hello\r\n"), SMTP[1], SMTP[2]] },
+    );
+    let server = FakeServer::default()
+        .script("127.0.0.1:1143", imap)
+        .script("127.0.0.1:1587", smtp)
+        .script("localhost:587", smtp);
+    let servers = [
+        ("imap", "imap://127.0.0.1:1143"),
+        ("smtp", "smtp://127.0.0.1:1587"),
+    ];
+    let (core, first) = mail_account_at(server, &servers).await;
+    let first = first.unwrap();
+    let elsewhere = [servers[0], ("smtp", "smtp://localhost")];
+    let password = Secret::new("pa\"ss");
+    let again = core
+        .add_account_with_servers(
+            "org.example.files",
+            &elsewhere,
+            "jane@example.com",
+            password,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(first.id.0, "org.example.files:imap://127.0.0.1:1143:jane");
+    assert_eq!(first.id, again.id);
+    assert_eq!(core.accounts().unwrap().len(), 1);
 }

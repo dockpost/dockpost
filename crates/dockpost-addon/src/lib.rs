@@ -127,6 +127,8 @@ pub const CONTRACTS: &[(&str, &str)] = &[
     ("mail.store", "1.9.0"),
     ("calendar.store", "1.0.0"),
     ("tasks.store", "1.0.0"),
+    // The provider interface itself (`wit/provider.wit`), since 0.15.
+    ("dockpost.provider", "1.9.0"),
 ];
 
 fn contract_version(version: &str) -> Version {
@@ -457,6 +459,17 @@ languages   = ["en", "de"]
 [contributes]
 rail = { icon = "inbox.svg", title = "Inbox Zero" }
 "#;
+
+    #[test]
+    fn the_provider_contract_has_the_version_of_its_interface() {
+        let version = CONTRACTS
+            .iter()
+            .find(|(name, _)| *name == "dockpost.provider")
+            .unwrap()
+            .1;
+        let wit = include_str!("../../../wit/provider.wit");
+        assert!(wit.contains(&format!("package dockpost:provider@{version};")));
+    }
 
     #[test]
     fn parses_the_documented_example() {
