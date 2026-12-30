@@ -7,6 +7,7 @@
 
 mod addons;
 mod api;
+mod autoconfig;
 mod calendar;
 mod connections;
 mod discovery;

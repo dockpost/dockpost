@@ -1,0 +1,87 @@
+// Adding an account at IMAP and SMTP servers, which the test plays itself.
+import assert from "node:assert/strict";
+import { createServer } from "node:net";
+import { createInterface } from "node:readline";
+import { after, before, test } from "node:test";
+
+import { By, byText, fixtures, launch, until } from "./app.mjs";
+
+const PASSWORD = "correct horse";
+const token = (password) => Buffer.from(`\0jane@nowhere.invalid\0${password}`).toString("base64");
+
+let app;
+let driver;
+let imap;
+let smtp;
+
+/** A server on loopback that says `greeting` and then what `answer` returns for each line. */
+async function play(greeting, answer) {
+  const server = createServer((socket) => {
+    socket.on("error", () => {});
+    socket.write(greeting);
+    createInterface({ input: socket }).on("line", (line) => socket.write(answer(line)));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return server;
+}
+
+before(async () => {
+  imap = await play("* OK hello\r\n", (line) => {
+    if (line === "d2 CAPABILITY") return "* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\nd2 OK\r\n";
+    if (line === "d3 AUTHENTICATE PLAIN") return "+ \r\n";
+    if (line === "IDLE") return "";
+    return line === token(PASSWORD) ? "d3 OK in\r\n" : "d3 NO [AUTHENTICATIONFAILED] no\r\n";
+  });
+  smtp = await play("220 hello\r\n", (line) => {
+    if (line.startsWith("EHLO")) return "250 AUTH PLAIN\r\n";
+    return line === `AUTH PLAIN ${token(PASSWORD)}` ? "235 in\r\n" : "535 no\r\n";
+  });
+  app = await launch();
+  driver = app.driver;
+});
+
+after(async () => {
+  await app?.close();
+  imap?.close();
+  smtp?.close();
+});
+
+const url = (scheme, server) => `${scheme}://127.0.0.1:${server.address().port}`;
+const input = (selector) => driver.wait(until.elementLocated(By.css(`dialog[open] form input${selector}`)), 30_000);
+const next = () => driver.findElement(By.css("dialog[open] form button.primary")).click();
+
+test("an account at servers named by hand is added, after a wrong server and a wrong password", async () => {
+  await driver.findElement(By.css('nav.rail button[title="Add-ons"]')).click();
+  await driver.findElement(By.css('.store input[type="file"]')).sendKeys(`${fixtures}/mail-servers.zip`);
+  await driver.wait(until.elementLocated(By.css(".consent button.primary")), 10_000).click();
+  await byText(driver, "org.example.imap 1.0.0 installed", 60_000);
+
+  await driver.findElement(By.css('nav.rail button[aria-label="Accounts"]')).click();
+  await (await input('[autocomplete="email"]')).sendKeys("jane@nowhere.invalid");
+  await next();
+  await byText(driver, "No mail server answered for this address.", 30_000);
+  // Nothing listens on port 1.
+  await (await input('[name="server"]')).sendKeys("imap://127.0.0.1:1");
+  await next();
+  await byText(driver, "No mail server answered there.", 30_000);
+  await (await input('[name="server"]')).clear();
+  await (await input('[name="server"]')).sendKeys(url("imap", imap));
+  await (await input('[name="smtp"]')).sendKeys(url("smtp", smtp));
+  await next();
+  await byText(driver, `Receiving: 127.0.0.1:${imap.address().port}`);
+  await byText(driver, `Sending: 127.0.0.1:${smtp.address().port}`);
+
+  // Both servers can be corrected before any password is asked for.
+  await driver.findElement(By.xpath('//dialog[@open]//button[normalize-space(.)="Change"]')).click();
+  assert.equal(await (await input('[name="server"]')).getAttribute("value"), url("imap", imap));
+  await next();
+
+  assert.equal(await (await input('[autocomplete="username"]')).getAttribute("value"), "jane@nowhere.invalid");
+  await (await input('[type="password"]')).sendKeys("wrong");
+  await next();
+  await driver.wait(until.elementLocated(By.css('dialog[open] form [role="alert"]')), 30_000);
+  await (await input('[type="password"]')).sendKeys(PASSWORD);
+  await next();
+  const account = await driver.wait(until.elementLocated(By.css("dialog[open] ul.accounts li")), 30_000);
+  assert.match(await account.getText(), /jane@example\.com/);
+});

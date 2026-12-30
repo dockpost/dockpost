@@ -1223,6 +1223,7 @@ dependencies = [
  "keyring-core",
  "mime_guess",
  "percent-encoding",
+ "quick-xml",
  "reqwest",
  "rustls",
  "rustls-platform-verifier",

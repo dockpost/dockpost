@@ -1651,6 +1651,8 @@ async fn finds_the_server_behind_an_address_at_its_mail_host() {
         [Service {
             provider: "dockpost.jmap".to_owned(),
             server: "https://mail.example.org/.well-known/jmap".to_owned(),
+            smtp: None,
+            username: None,
             sign_in: vec![
                 dockpost_addon::SignIn::Browser,
                 dockpost_addon::SignIn::Password
@@ -2518,6 +2520,8 @@ async fn an_outlook_address_leads_to_microsoft_sign_in_without_probing() {
         [Service {
             provider: "dockpost.graph".to_owned(),
             server: GRAPH.to_owned(),
+            smtp: None,
+            username: None,
             sign_in: vec![dockpost_addon::SignIn::Browser],
             ask_identity_provider: false,
         }]
@@ -4425,16 +4429,7 @@ async fn mail_account_at(
     server: FakeServer,
     servers: &[(&str, &str)],
 ) -> (Core<FakeServer>, Result<Account, Error>) {
-    let core = core(server);
-    let manifest = "id = \"org.example.files\"\nversion = \"0.1.0\"\n\
-                    provides = [\"mail.store\"]\nrequires = [\"dockpost.provider ^1.9\"]\n\
-                    [contributes.account]\nsign-in = [\"password\"]";
-    let package = dockpost_addon::Package {
-        manifest: dockpost_addon::Manifest::parse(manifest).unwrap(),
-        files: [(dockpost_addon::COMPONENT.to_owned(), TEST_PROVIDER.to_vec())].into(),
-        signed: false,
-    };
-    core.install_provider(&package).unwrap();
+    let core = mail_core(server);
     let account = core
         .add_account_with_servers(
             "org.example.files",
@@ -4444,6 +4439,23 @@ async fn mail_account_at(
         )
         .await;
     (core, account)
+}
+
+/// A core with a provider that speaks IMAP and SMTP.
+fn mail_core(server: FakeServer) -> Core<FakeServer> {
+    let core = core(server);
+    let manifest = "id = \"org.example.files\"\nversion = \"0.1.0\"\n\
+                    provides = [\"mail.store\"]\nrequires = [\"dockpost.provider ^1.9\"]\n\
+                    [contributes.account]\ndiscovery = [\"mail-servers\"]\nsign-in = [\"password\"]\n\
+                    [[contributes.account.servers]]\ndomains = [\"known.example\"]\n\
+                    imap = \"imaps://imap.known.example\"\nsmtp = \"smtp://out.known.example\"";
+    let package = dockpost_addon::Package {
+        manifest: dockpost_addon::Manifest::parse(manifest).unwrap(),
+        files: [(dockpost_addon::COMPONENT.to_owned(), TEST_PROVIDER.to_vec())].into(),
+        signed: false,
+    };
+    core.install_provider(&package).unwrap();
+    core
 }
 
 #[tokio::test]
@@ -4746,4 +4758,111 @@ async fn another_smtp_server_is_the_same_account_and_only_this_device_goes_witho
     assert_eq!(first.id.0, "org.example.files:imap://127.0.0.1:1143:jane");
     assert_eq!(first.id, again.id);
     assert_eq!(core.accounts().unwrap().len(), 1);
+}
+
+const IMAP_GREETS: Script = &[("TLS imap.example.com", "* OK hello\r\n")];
+const MAIL_GREETS: Script = &[
+    ("", "220 hello\r\n"),
+    ("EHLO [127.0.0.1]", "250 STARTTLS\r\n"),
+    ("STARTTLS", "220 go\r\n"),
+    ("TLS mail.example.com", ""),
+];
+
+/// The servers found, as `imap smtp`.
+fn both(found: &[Service]) -> Vec<String> {
+    let both = |s: &Service| format!("{} {}", s.server, s.smtp.as_deref().unwrap_or("-"));
+    found.iter().map(both).collect()
+}
+
+#[tokio::test]
+async fn finds_mail_servers_in_the_list_in_the_domains_file_and_at_usual_hosts() {
+    let file = r#"<clientConfig><emailProvider>
+        <incomingServer type="imap"><hostname>in.example.net</hostname><port>993</port>
+        <socketType>SSL</socketType><username>%EMAILLOCALPART%</username></incomingServer>
+        <outgoingServer type="smtp"><hostname>out.example.net</hostname><port>465</port>
+        <socketType>SSL</socketType></outgoingServer></emailProvider></clientConfig>"#;
+    let config = "/.well-known/autoconfig/mail/config-v1.1.xml";
+    let core = mail_core(
+        FakeServer::default()
+            .route(
+                &format!("GET https://example.org{config}"),
+                302,
+                Some("https://auto.example.net/config.xml"),
+                "",
+            )
+            .route("GET https://auto.example.net/config.xml", 200, None, file)
+            .route(
+                &format!("GET https://plain.example{config}"),
+                302,
+                Some("http://auto.example.net/config.xml"),
+                "",
+            )
+            .script("imap.example.com:993", IMAP_GREETS)
+            .script("mail.example.com:587", MAIL_GREETS),
+    );
+
+    let size = std::mem::size_of_val(&core.discover("jane@example.com"));
+    assert!(size < 16 << 10, "{size} bytes on the stack");
+    let listed = core.discover("jane@Known.example").await.unwrap();
+    let published = core.discover("jane@example.org").await.unwrap();
+    let guessed = core.discover("jane@example.com").await.unwrap();
+    let nothing = core.discover("jane@plain.example").await.unwrap();
+
+    assert_eq!(
+        both(&listed),
+        ["imaps://imap.known.example smtp://out.known.example"]
+    );
+    assert_eq!(
+        both(&published),
+        ["imaps://in.example.net:993 smtps://out.example.net:465"]
+    );
+    assert_eq!(published[0].username.as_deref(), Some("jane"));
+    assert_eq!(
+        both(&guessed),
+        ["imaps://imap.example.com smtp://mail.example.com"]
+    );
+    assert_eq!(guessed[0].username, None);
+    assert!(nothing.is_empty(), "no redirect away from HTTPS");
+    let asked = core.http.requests();
+    assert!(asked.iter().all(|(url, _)| !url.contains("jane")));
+}
+
+#[tokio::test]
+async fn jmap_wins_over_mail_servers() {
+    let core = mail_core(
+        server("example.com")
+            .script("imap.example.com:993", IMAP_GREETS)
+            .script("mail.example.com:587", MAIL_GREETS),
+    );
+
+    let found = core.discover("jane@example.com").await.unwrap();
+
+    assert_eq!(both(&found), ["https://example.com/.well-known/jmap -"]);
+}
+
+#[tokio::test]
+async fn finds_the_servers_the_user_names() {
+    let core = mail_core(
+        FakeServer::default()
+            .script("imap.example.com:993", IMAP_GREETS)
+            .script("imap.example.com:1993", IMAP_GREETS)
+            .script("mail.example.com:587", MAIL_GREETS)
+            .script("smtp.example.com:465", SMTP),
+    );
+    let find = async |server, smtp| both(&core.discover_servers(server, smtp).await.unwrap());
+
+    assert_eq!(
+        find("IMAP.example.com", "").await,
+        ["imaps://imap.example.com smtps://smtp.example.com"]
+    );
+    assert_eq!(
+        find("imap.example.com:1993", "smtp://mail.example.com").await,
+        ["imaps://imap.example.com:1993 smtp://mail.example.com"]
+    );
+    assert!(
+        find("imap.example.com", "nowhere.example.com")
+            .await
+            .is_empty()
+    );
+    assert!(core.account_providers().iter().any(|p| p.mail_servers));
 }

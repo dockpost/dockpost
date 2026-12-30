@@ -11,6 +11,7 @@ fn main() {
         "list_accounts",
         "account_providers",
         "discover_account",
+        "discover_servers",
         "add_account",
         "add_account_oauth",
         "cancel_sign_in",
