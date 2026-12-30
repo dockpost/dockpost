@@ -3235,7 +3235,9 @@ async fn an_attachment_is_saved_under_a_name_no_other_file_has() {
     let server = FakeServer::default()
         .route("PROPFIND https://files.example.com/", 200, None, "Jane")
         .route("GET https://files.example.com/files/m1", 200, None, "%PDF");
-    let core = core(server).with_downloads(dir.clone());
+    let core = core(server)
+        .with_downloads(dir.clone())
+        .with_opened(dir.join("opened"));
     let manifest = "id = \"org.example.files\"\nversion = \"0.1.0\"\n\
                     provides = [\"mail.store\"]\n\
                     [contributes.account]\nsign-in = [\"password\"]";
@@ -3279,10 +3281,14 @@ async fn an_attachment_is_saved_under_a_name_no_other_file_has() {
     let without = core
         .addon_call(&addon("[]"), "mail.saveAttachment", save("m1"))
         .await;
+    let opened = core
+        .addon_call(&reader, "mail.openAttachment", save("m1"))
+        .await
+        .unwrap();
 
     assert_eq!(
         listed,
-        serde_json::json!([{ "id": "1", "name": "report.pdf", "type": "application/pdf", "size": 4, "embedded": false }]),
+        serde_json::json!([{ "id": "1", "name": "report.pdf", "type": "application/pdf", "size": 4, "embedded": false, "opens": true }]),
         "the view never sees where the file is"
     );
     assert_eq!(first["path"], dir.join("report.pdf").to_str().unwrap());
@@ -3290,6 +3296,9 @@ async fn an_attachment_is_saved_under_a_name_no_other_file_has() {
     assert_eq!(std::fs::read(dir.join("report (2).pdf")).unwrap(), b"%PDF");
     assert!(matches!(elsewhere, Err(Error::NotPermitted(_))));
     assert!(matches!(without, Err(Error::NotPermitted(_))));
+    let copy = dir.join("opened").join("report.pdf");
+    assert_eq!(opened["path"], copy.to_str().unwrap());
+    assert!(std::fs::metadata(&copy).unwrap().permissions().readonly());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -4208,7 +4217,7 @@ async fn outlook_attachments_are_listed_and_saved_but_attached_messages_are_not(
 
     assert_eq!(
         attachments,
-        serde_json::json!([{ "id": "AAMkAtt=", "name": "minutes.pdf", "type": "application/pdf", "size": 4, "embedded": false }])
+        serde_json::json!([{ "id": "AAMkAtt=", "name": "minutes.pdf", "type": "application/pdf", "size": 4, "embedded": false, "opens": false }])
     );
     assert_eq!(saved["path"], dir.join("minutes.pdf").to_str().unwrap());
     assert_eq!(std::fs::read(dir.join("minutes.pdf")).unwrap(), b"%PDF");

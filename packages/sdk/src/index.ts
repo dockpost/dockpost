@@ -141,6 +141,8 @@ export interface Attachment {
   size: number;
   /** An image the message shows in its text, so it need not be listed. Since `mail.store` 1.8. */
   embedded: boolean;
+  /** Whether `mail.openAttachment()` takes it: a type that runs nothing. Since `mail.store` 1.10. */
+  opens: boolean;
 }
 
 /** Changes to one email; leave out what stays as it is. Moving replaces `mailboxes`. */
@@ -419,6 +421,11 @@ export interface Dockpost {
      * already. Since `mail.store` 1.2. Needs `mail:read`.
      */
     saveAttachment(ref: EmailRef, attachment: string): Promise<{ name: string }>;
+    /**
+     * Opens a copy of one attachment in the user's program for its type. Rejects unless the
+     * attachment `opens`. Since `mail.store` 1.10. Needs `mail:read`.
+     */
+    openAttachment(ref: EmailRef, attachment: string): Promise<void>;
     /**
      * Syncs one account, or all, at once; `mail.synced` events follow. Since `mail.store` 1.1.
      * Needs `mail:read`.
@@ -733,6 +740,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       recipients: (ref) => call("mail.recipients", ref),
       attachments: (ref) => call("mail.attachments", ref),
       saveAttachment: (ref, attachment) => call("mail.saveAttachment", { ...ref, attachment }),
+      openAttachment: (ref, attachment) => call("mail.openAttachment", { ...ref, attachment }),
       sync: (account) => call("mail.sync", account ? { account } : {}),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),

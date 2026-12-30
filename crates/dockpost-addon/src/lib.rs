@@ -143,7 +143,7 @@ pub enum Error {
 
 /// The contracts this Dockpost serves to add-ons, and their versions; see docs/addons/versioning.md.
 pub const CONTRACTS: &[(&str, &str)] = &[
-    ("mail.store", "1.9.0"),
+    ("mail.store", "1.10.0"),
     ("calendar.store", "1.0.0"),
     ("tasks.store", "1.0.0"),
     // The provider interface itself (`wit/provider.wit`), since 0.15.

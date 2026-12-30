@@ -245,6 +245,7 @@ impl<T: Transport> Core<T> {
                         "type": a.media_type,
                         "size": a.size,
                         "embedded": shown.contains(&a.id),
+                        "opens": self.opened.is_some() && opens(&file_name(a.name.as_deref())),
                     })
                 }))
             }
@@ -252,6 +253,17 @@ impl<T: Transport> Core<T> {
                 let params: AttachmentParams = parse(method, params)?;
                 let path = self
                     .save_attachment(
+                        &AccountId(params.account),
+                        &params.email,
+                        &params.attachment,
+                    )
+                    .await?;
+                Ok(serde_json::json!({ "path": path }))
+            }
+            "mail.openAttachment" => {
+                let params: AttachmentParams = parse(method, params)?;
+                let path = self
+                    .copy_to_open(
                         &AccountId(params.account),
                         &params.email,
                         &params.attachment,
@@ -596,21 +608,55 @@ impl<T: Transport> Core<T> {
         let dir = self.downloads.clone().ok_or_else(|| {
             Error::NotPermitted("this Dockpost has no downloads folder".to_owned())
         })?;
-        let mut provider = self.start(id).await?;
-        let found = provider
-            .attachments(email)
-            .await?
-            .into_iter()
-            .find(|a| a.id == attachment)
-            .ok_or_else(|| {
-                Error::InvalidParams(format!("mail.saveAttachment: no attachment {attachment}"))
-            })?;
+        let (mut provider, found) = self.find_attachment(id, email, attachment).await?;
         let bytes = self
             .download(&mut provider, email, &found, MAX_ATTACHMENT)
             .await?;
         std::fs::create_dir_all(&dir).map_err(|e| Error::Addon(e.to_string()))?;
         save_new(&dir, &file_name(found.name.as_deref()), &bytes)
             .map_err(|e| Error::Addon(format!("cannot save the attachment: {e}")))
+    }
+
+    /// Downloads a copy of one attachment for another program to show, and returns its path.
+    /// Only for types that show something and run nothing (ADR 22).
+    async fn copy_to_open(
+        &self,
+        id: &AccountId,
+        email: &str,
+        attachment: &str,
+    ) -> Result<PathBuf, Error> {
+        let dir = self
+            .opened
+            .clone()
+            .ok_or_else(|| Error::NotPermitted("this Dockpost opens no attachments".to_owned()))?;
+        let (mut provider, found) = self.find_attachment(id, email, attachment).await?;
+        let name = file_name(found.name.as_deref());
+        if !opens(&name) {
+            return Err(Error::NotPermitted(format!("{name} can only be saved")));
+        }
+        let bytes = self
+            .download(&mut provider, email, &found, MAX_ATTACHMENT)
+            .await?;
+        private_dir(&dir)
+            .and_then(|()| save_new(&dir, &name, &bytes))
+            .and_then(|path| mark_as_foreign(&path).map(|()| path))
+            .map_err(|e| Error::Addon(format!("cannot open the attachment: {e}")))
+    }
+
+    async fn find_attachment(
+        &self,
+        id: &AccountId,
+        email: &str,
+        attachment: &str,
+    ) -> Result<(Instance<T>, Attachment), Error> {
+        let mut provider = self.start(id).await?;
+        let found = provider
+            .attachments(email)
+            .await?
+            .into_iter()
+            .find(|a| a.id == attachment)
+            .ok_or_else(|| Error::InvalidParams(format!("no attachment {attachment}")))?;
+        Ok((provider, found))
     }
 
     async fn download(
@@ -707,6 +753,43 @@ fn file_name(name: Option<&str>) -> String {
     }
 }
 
+/// Whether a click may open a file of this name: by its last extension, which is what the system
+/// goes by, and never for one that can run something, such as a program, a script, a web page or
+/// an Office file that is made for macros.
+fn opens(name: &str) -> bool {
+    const TYPES: &[&str] = &[
+        "pdf", "txt", "md", "log", "csv", // text
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "avif", // images
+        "docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp", // documents
+        "mp3", "m4a", "ogg", "wav", "flac", "mp4", "mov", "webm", "mkv", // sound and video
+    ];
+    name.rsplit_once('.')
+        .is_some_and(|(_, extension)| TYPES.contains(&extension.to_lowercase().as_str()))
+}
+
+/// Creates `dir` for this user only.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    Ok(())
+}
+
+/// Tells the program that opens a copy that it came from elsewhere, and keeps the user from
+/// writing into it: it is gone after the next start.
+fn mark_as_foreign(path: &Path) -> std::io::Result<()> {
+    // What browsers do; Office then opens the file in its protected view, without macros.
+    #[cfg(windows)]
+    {
+        let mut zone = path.as_os_str().to_owned();
+        zone.push(":Zone.Identifier");
+        std::fs::write(zone, "[ZoneTransfer]\r\nZoneId=3\r\n")?;
+    }
+    let mut permissions = std::fs::metadata(path)?.permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(path, permissions)
+}
+
 /// Writes `bytes` to `dir/name`, or to `name (2)`, `name (3)` … if that is taken.
 fn save_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let (stem, extension) = match name.rsplit_once('.') {
@@ -747,6 +830,7 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.canUnsubscribe"
         | "mail.attachments"
         | "mail.saveAttachment"
+        | "mail.openAttachment"
         | "mail.drafts"
         | "mail.outbox"
         | "mail.rules"
@@ -1137,7 +1221,7 @@ impl From<Email> for EmailView {
 
 #[cfg(test)]
 mod tests {
-    use super::file_name;
+    use super::{file_name, opens};
 
     #[test]
     fn a_file_name_cannot_leave_the_downloads_folder_or_hide() {
@@ -1146,5 +1230,23 @@ mod tests {
         assert_eq!(file_name(Some("a<b>:c?.txt")), "abc.txt");
         assert_eq!(file_name(Some("  ")), "attachment");
         assert_eq!(file_name(None), "attachment");
+    }
+
+    #[test]
+    fn only_what_runs_nothing_opens() {
+        for name in ["report.pdf", "Photo.JPG", "a.b.docx"] {
+            assert!(opens(name), "{name}");
+        }
+        for name in [
+            "invoice.pdf.exe",
+            "page.html",
+            "logo.svg",
+            "sheet.xlsm",
+            "a.desktop",
+            "pdf",
+            "x.pdf.",
+        ] {
+            assert!(!opens(name), "{name}");
+        }
     }
 }

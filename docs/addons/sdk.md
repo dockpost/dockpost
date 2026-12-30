@@ -106,10 +106,10 @@ answers; if it is empty, answer the sender. Null if its provider cannot tell, in
 ### mail.attachments()
 
 `(ref: EmailRef): Promise<Attachment[]>` · `mail:read`. Since `mail.store` 1.2. The
-email's attachments, each `{ id, name, type, size, embedded }`: `name` is the file name the sender
+email's attachments, each `{ id, name, type, size, embedded, opens }`: `name` is the file name the sender
 gave, or null; `type` a media type such as `application/pdf`; `size` in bytes. `embedded`
 (since 1.8) marks an image that the message shows in its text, which a list of attachments can
-leave out. Empty if the email has none or its provider serves no attachments.
+leave out. `opens` (since 1.10) says whether `mail.openAttachment()` takes it. Empty if the email has none or its provider serves no attachments.
 
 ### mail.saveAttachment()
 
@@ -118,6 +118,14 @@ leave out. Empty if the email has none or its provider serves no attachments.
 shows it in the file manager. Resolves to the saved file's name: a file of the same
 name is never replaced, so it can differ from the attachment's. The view never learns
 where the folder is.
+
+### mail.openAttachment()
+
+`(ref: EmailRef, attachment: string): Promise<void>` · `mail:read`. Since `mail.store` 1.10.
+Opens a read-only copy of the attachment in the user's program for its type, without
+saving it to the downloads folder. Only for an attachment that `opens`: text, images, PDFs,
+documents, sound and video. All others, such as programs, scripts and web pages, reject
+with `not-permitted` and can only be saved. Call it when the user asks, never by itself.
 
 ### mail.sync()
 

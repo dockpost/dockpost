@@ -512,8 +512,9 @@ refuses. The view loads the page in a nested iframe with `sandbox=""`.
 
 ### Attachments
 
-- Never opened automatically. Executable types and double extensions
-  (`invoice.pdf.exe`) trigger a warning.
+- Never opened by themselves. A click opens types that run nothing, in the user's program for
+  them; all others, such as `invoice.pdf.exe`, can only be saved
+  ([ADR 22](decisions/0022-a-click-opens-attachments-that-run-nothing.md)).
 - The detected file type is checked against the extension.
 - Previews (PDF, images) render in the same sandbox as messages.
 
