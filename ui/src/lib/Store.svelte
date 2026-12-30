@@ -14,7 +14,7 @@
     type Screenshot,
     uninstallAddon,
   } from "./core";
-  import { permissionText, t } from "./i18n.svelte";
+  import { handles, permissionText, t } from "./i18n.svelte";
   import { icon } from "./icon";
   import { notify, shell } from "./shell.svelte";
   import { iconUrl, matching, type StoreItem, storeItems } from "./store";
@@ -306,7 +306,7 @@
               {#each asked.network as host (host)}
                 <li>{t("addons.network", { host })}{#if asked.installed && asked.newNetwork.includes(host)} <em>{t("addons.new")}</em>{/if}</li>
               {/each}
-              {#if asked.signsIn}<li>{t("addons.signsIn")}</li>{/if}
+              {#if asked.signsIn}<li>{handles(asked.provides)}</li>{/if}
               {#each asked.actions as action (action)}<li>{t("addons.action", { action })}</li>{/each}
               {#if !asked.permissions.length && !asked.network.length && !asked.signsIn}<li>{t("addons.nothing")}</li>{/if}
             </ul>
@@ -358,7 +358,7 @@
           <ul class="lines">
             {#each permissions as p (p)}<li>{permissionText(p)}</li>{/each}
             {#each network as host (host)}<li>{t("addons.network", { host })}</li>{/each}
-            {#if signsIn}<li>{t("addons.signsIn")}</li>{/if}
+            {#if signsIn}<li>{handles(installed?.provides)}</li>{/if}
             {#each installed?.actions ?? [] as action (action)}<li>{t("addons.action", { action })}</li>{/each}
             {#if !permissions.length && !network.length && !signsIn}<li>{t("addons.nothing")}</li>{/if}
           </ul>

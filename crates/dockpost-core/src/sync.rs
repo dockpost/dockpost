@@ -186,7 +186,7 @@ impl<T: Transport> Core<T> {
         let mut changed = 0;
         for _ in 0..MAX_ROUNDS {
             let state = self.cache().sync_state(id, CALENDAR_EVENT)?;
-            let changes = provider.sync(state.as_deref(), window).await?;
+            let (changes, reminders) = provider.sync(state.as_deref(), window).await?;
             let calendars: Vec<_> = changes
                 .calendars
                 .into_iter()
@@ -204,6 +204,7 @@ impl<T: Transport> Core<T> {
             }
             cache.remove_events(id, &changes.removed_events)?;
             cache.upsert_events(&events)?;
+            cache.set_reminders(id, &reminders)?;
             match &changes.state {
                 Some(state) => cache.set_sync_state(id, CALENDAR_EVENT, state)?,
                 None => cache.remove_sync_state(id, CALENDAR_EVENT)?,

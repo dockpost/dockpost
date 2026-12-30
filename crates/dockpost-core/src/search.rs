@@ -116,8 +116,8 @@ impl<T: Transport> Core<T> {
                     PER_KIND as u64,
                 )?
                 .into_iter()
-                .map(EventView::from)
-                .collect(),
+                .map(|event| EventView::of(event, &cache))
+                .collect::<Result<_, _>>()?,
             tasks: cache
                 .search_tasks(&words, &using("tasks.store"), PER_KIND as u64)?
                 .into_iter()

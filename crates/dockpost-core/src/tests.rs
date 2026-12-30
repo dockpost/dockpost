@@ -2746,11 +2746,21 @@ fn the_calendar_window_spans_365_days_around_the_current_month() {
 
 /// An account whose calendars the test provider serves from its own database.
 async fn calendar_account() -> (Core<FakeServer>, Account) {
+    calendar_account_at(false).await
+}
+
+/// The same, with a provider from before the optional interfaces if it is `old`.
+async fn calendar_account_at(old: bool) -> (Core<FakeServer>, Account) {
     let mut core = core(FakeServer::default());
     let component = wasmtime::component::Component::new(addons::engine(), TEST_PROVIDER).unwrap();
     let manifest = "id = \"org.example.test\"\nversion = \"0.1.0\"\n\
                     provides = [\"mail.store\", \"calendar.store\"]";
-    core.install(addons::Provider::load(manifest, &component, addons::Limits::PROVIDER).unwrap());
+    let limits = addons::Limits::PROVIDER;
+    let mut provider = addons::Provider::load(manifest, &component, limits).unwrap();
+    if old {
+        provider.forget_sending();
+    }
+    core.install(provider);
     let account = Account {
         id: AccountId("test:calendar".to_owned()),
         provider: "org.example.test".to_owned(),
@@ -2874,6 +2884,87 @@ async fn creates_changes_and_removes_events_and_lists_their_occurrences() {
 }
 
 #[tokio::test]
+async fn reminds_once_of_events_that_have_reminders() {
+    let (core, account) = calendar_account().await;
+    let planner = addon(r#"["calendar:read", "calendar:write"]"#);
+    let now = Timestamp::now().as_millisecond();
+    let at = |minutes: i64| Timestamp::from_millisecond(now + minutes * 60_000).unwrap();
+    let event = |title: &str, start: i64| {
+        serde_json::json!({ "calendar": "personal", "title": title,
+            "start": at(start).to_string(), "end": at(start + 60).to_string() })
+    };
+    let with = |mut event: serde_json::Value, reminders: &[u32]| {
+        event["reminders"] = reminders.into();
+        serde_json::json!({ "account": account.id.0, "event": event })
+    };
+    let create = async |params| {
+        let created = core.addon_call(&planner, "calendar.create", params).await;
+        created.unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let dentist = create(with(event("Dentist", 60), &[15, 30])).await;
+    create(with(event("Quiet", 60), &[])).await;
+    create(serde_json::json!({ "account": account.id.0, "event": event("Default", 60) })).await;
+
+    let range = serde_json::json!({ "from": at(0).to_string(), "to": at(2000).to_string() });
+    let events = (core.addon_call(&planner, "calendar.events", range).await).unwrap();
+    let mut events = events.as_array().unwrap().iter();
+    let found = events.find(|e| e["title"] == "Dentist").unwrap();
+    assert_eq!(found["reminders"], serde_json::json!([15, 30]));
+    let calendars = core.addon_call(&planner, "calendar.calendars", serde_json::json!(null));
+    assert_eq!(calendars.await.unwrap()[0]["reminders"], true);
+
+    let mut since = None;
+    let mut due = |minutes: i64| -> Vec<String> {
+        let due = core.due_reminders(&mut since, at(minutes), &dockpost_model::TimeZone::UTC);
+        due.unwrap().into_iter().map(|r| r.event.title).collect()
+    };
+    assert!(due(0).is_empty());
+    assert!(due(29).is_empty());
+    assert_eq!(due(31), ["Dentist"]);
+    assert!(due(32).is_empty());
+    assert_eq!(due(46), ["Dentist"]);
+
+    // Left out when an event changes, its reminders stay.
+    let renamed = serde_json::json!({ "account": account.id.0, "id": dentist,
+        "event": event("Doctor", 60) });
+    core.addon_call(&planner, "calendar.update", renamed)
+        .await
+        .unwrap();
+    create(with(event("Dinner", 120), &[30])).await;
+    let utc = dockpost_model::TimeZone::UTC;
+    let titles = |mut since, minutes: i64| -> Vec<String> {
+        let due = core.due_reminders(&mut since, at(minutes), &utc).unwrap();
+        due.into_iter().map(|r| r.event.title).collect()
+    };
+    assert_eq!(titles(Some(at(20)), 31), ["Doctor"]);
+    // A restart goes on where the last reminder came, and what is over needs none.
+    assert_eq!(titles(None, 91), ["Doctor", "Dinner"]);
+    assert!(titles(Some(at(20)), 500).is_empty());
+}
+
+#[tokio::test]
+async fn an_older_provider_keeps_events_without_reminders() {
+    let (core, account) = calendar_account_at(true).await;
+    let planner = addon(r#"["calendar:read", "calendar:write"]"#);
+    let start = Timestamp::now().as_millisecond() + 86_400_000;
+    let at = |ms: i64| Timestamp::from_millisecond(start + ms).unwrap().to_string();
+    let create = async |reminders: Option<Vec<u32>>| {
+        let event = serde_json::json!({ "calendar": "personal", "title": "Dentist",
+            "start": at(0), "end": at(3_600_000), "reminders": reminders });
+        let params = serde_json::json!({ "account": account.id.0, "event": event });
+        core.addon_call(&planner, "calendar.create", params).await
+    };
+
+    assert!(matches!(
+        create(Some(vec![15])).await,
+        Err(Error::InvalidParams(_))
+    ));
+    assert!(create(None).await.is_ok());
+    let calendars = core.addon_call(&planner, "calendar.calendars", serde_json::json!(null));
+    assert_eq!(calendars.await.unwrap()[0]["reminders"], false);
+}
+
+#[tokio::test]
 async fn calendars_need_their_permissions_and_a_sane_range() {
     let (core, account) = calendar_account().await;
     core.sync_account(&account.id).await.unwrap();
@@ -2976,6 +3067,7 @@ fn graph_event(
     serde_json::json!({ "id": id, "subject": subject, "bodyPreview": "", "location": { "displayName": "" },
         "start": at(start), "end": at(end), "isAllDay": all_day,
         "showAs": if all_day { "free" } else { "busy" },
+        "isReminderOn": !all_day, "reminderMinutesBeforeStart": 15,
         "seriesMasterId": series, "type": if series.is_some() { "occurrence" } else { "singleInstance" } })
 }
 
@@ -3074,6 +3166,20 @@ async fn keeps_an_outlook_calendar_through_graph() {
         serde_json::json!({ "account": id.0, "event": weekly }),
     )
     .await;
+    // An older add-on has no reminders; Outlook keeps one.
+    let calendars = call("calendar.calendars", serde_json::json!(null)).await;
+    let reminds = calendars[0]["reminders"] == true;
+    let mut details = details;
+    if reminds {
+        assert_eq!(core.cache().reminders(id, "AAMkOcc1").unwrap(), [15]);
+        assert!(
+            core.cache()
+                .reminders(id, "AAMkHoliday")
+                .unwrap()
+                .is_empty()
+        );
+        details["reminders"] = serde_json::json!([30, 60]);
+    }
     // Moving one occurrence half an hour on moves the whole series by as much.
     call(
         "calendar.update",
@@ -3100,6 +3206,11 @@ async fn keeps_an_outlook_calendar_through_graph() {
         .map(|b| serde_json::from_str(b).unwrap())
         .collect();
     let created = &bodies[0];
+    assert!(created["isReminderOn"].is_null());
+    if reminds {
+        assert_eq!(bodies[1]["isReminderOn"], true);
+        assert_eq!(bodies[1]["reminderMinutesBeforeStart"], 30);
+    }
     assert_eq!(
         created["start"],
         serde_json::json!({ "dateTime": "2026-12-14T10:30:00", "timeZone": "Europe/Berlin" })

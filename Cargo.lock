@@ -1190,6 +1190,7 @@ dependencies = [
  "dockpost-core",
  "dockpost-model",
  "gtk",
+ "jiff 1.1.0",
  "keyring-core",
  "ksni",
  "mac-notification-sys",

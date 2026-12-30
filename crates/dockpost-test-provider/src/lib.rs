@@ -36,19 +36,20 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.9.0;
-            export dockpost:provider/mail-html@1.9.0;
-            export dockpost:provider/mail-attachments@1.9.0;
-            export dockpost:provider/mail-files@1.9.0;
-            export dockpost:provider/mail-recipients@1.9.0;
-            export dockpost:provider/mail-headers@1.9.0;
-            export dockpost:provider/mail-bodies@1.9.0;
-            export dockpost:provider/mail-search@1.9.0;
-            export dockpost:provider/mail-embedded@1.9.0;
-            export dockpost:provider/mail-folders@1.9.0;
-            export dockpost:provider/mail-rules@1.9.0;
-            export dockpost:provider/mail-attachment-data@1.9.0;
-            export dockpost:provider/mail-watch@1.9.0;
+            include dockpost:provider/mail-and-calendar-provider@1.10.0;
+            export dockpost:provider/calendar-reminders@1.10.0;
+            export dockpost:provider/mail-html@1.10.0;
+            export dockpost:provider/mail-attachments@1.10.0;
+            export dockpost:provider/mail-files@1.10.0;
+            export dockpost:provider/mail-recipients@1.10.0;
+            export dockpost:provider/mail-headers@1.10.0;
+            export dockpost:provider/mail-bodies@1.10.0;
+            export dockpost:provider/mail-search@1.10.0;
+            export dockpost:provider/mail-embedded@1.10.0;
+            export dockpost:provider/mail-folders@1.10.0;
+            export dockpost:provider/mail-rules@1.10.0;
+            export dockpost:provider/mail-attachment-data@1.10.0;
+            export dockpost:provider/mail-watch@1.10.0;
         }
     ",
     path: "../../wit",
@@ -59,6 +60,7 @@ wit_bindgen::generate!({
 use dockpost::provider::connections::{self, Connection};
 use dockpost::provider::{database, http};
 use exports::dockpost::provider::account::{self, SignedIn};
+use exports::dockpost::provider::calendar_reminders as reminders;
 use exports::dockpost::provider::calendar_store as calendar;
 use exports::dockpost::provider::mail_attachment_data as data;
 use exports::dockpost::provider::mail_attachments::Attachment;
@@ -698,6 +700,73 @@ impl calendar::Guest for Test {
     }
 }
 
+/// Every occurrence has its series' reminders.
+impl reminders::Guest for Test {
+    fn sync(
+        account: calendar::Account,
+        state: Option<String>,
+        window: calendar::Span,
+    ) -> Result<reminders::Synced, calendar::Error> {
+        let changes = <Test as calendar::Guest>::sync(account, state, window)?;
+        let mut all = Vec::new();
+        for event in &changes.events {
+            let found = query(
+                "SELECT minutes FROM reminder WHERE event = ?1",
+                &[database::Value::Text(series(&event.id).to_owned())],
+            )?;
+            all.push(reminders::Reminders {
+                event: event.id.clone(),
+                minutes: found.rows.iter().map(|row| int(&row[0]) as u32).collect(),
+            });
+        }
+        Ok(reminders::Synced {
+            changes,
+            reminders: all,
+        })
+    }
+
+    fn create(
+        account: calendar::Account,
+        event: calendar::Details,
+        minutes: Option<Vec<u32>>,
+    ) -> Result<String, calendar::Error> {
+        let id = <Test as calendar::Guest>::create(account, event)?;
+        remind(&id, &minutes.unwrap_or_default())?;
+        Ok(id)
+    }
+
+    fn update(
+        account: calendar::Account,
+        event: String,
+        details: calendar::Details,
+        minutes: Option<Vec<u32>>,
+        scope: calendar::Scope,
+    ) -> Result<(), calendar::Error> {
+        <Test as calendar::Guest>::update(account, event.clone(), details, scope)?;
+        minutes.map_or(Ok(()), |minutes| remind(series(&event), &minutes))
+    }
+}
+
+fn series(event: &str) -> &str {
+    event.split('/').next().unwrap_or_default()
+}
+
+fn remind(event: &str, minutes: &[u32]) -> Result<(), calendar::Error> {
+    let event = database::Value::Text(event.to_owned());
+    execute(
+        "DELETE FROM reminder WHERE event = ?1",
+        std::slice::from_ref(&event),
+    )?;
+    for minutes in minutes {
+        let minutes = database::Value::Integer(i64::from(*minutes));
+        execute(
+            "INSERT INTO reminder VALUES (?1, ?2)",
+            &[event.clone(), minutes],
+        )?;
+    }
+    Ok(())
+}
+
 /// Runs a statement once the calendar's tables exist.
 fn execute(sql: &str, params: &[database::Value]) -> Result<(), calendar::Error> {
     query("SELECT 1", &[])?;
@@ -711,6 +780,7 @@ fn query(sql: &str, params: &[database::Value]) -> Result<database::Rows, calend
         "CREATE TABLE IF NOT EXISTS event \
          (id TEXT, calendar TEXT, title TEXT, start INTEGER, end INTEGER, step INTEGER, count INTEGER)",
         "CREATE TABLE IF NOT EXISTS excluded (series TEXT, n INTEGER)",
+        "CREATE TABLE IF NOT EXISTS reminder (event TEXT, minutes INTEGER)",
     ] {
         database::execute(table, &[]).map_err(calendar::Error::Failed)?;
     }

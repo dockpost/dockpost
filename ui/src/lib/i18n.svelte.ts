@@ -33,3 +33,10 @@ export function permissionText(p: string): string {
   const text = t(key);
   return text === key ? p : text;
 }
+
+/** What an add-on that connects accounts handles, naming the kinds of data it `provides`. */
+export function handles(provides: string[] = []): string {
+  const kinds = provides.filter((c) => c.endsWith(".store")).map((c) => t(`contract.${c}`));
+  const list = new Intl.ListFormat(wanted(), { type: "unit" }).format(kinds);
+  return t("addons.signsIn", { what: list && ` (${list})` });
+}

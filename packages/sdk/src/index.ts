@@ -228,6 +228,8 @@ export interface Calendar {
   /** Where new events go unless the user picks another calendar. */
   isDefault: boolean;
   readOnly: boolean;
+  /** Whether its events can have reminders. Since `calendar.store` 1.1. */
+  reminders?: boolean;
 }
 
 /**
@@ -249,6 +251,11 @@ export interface CalendarEvent {
   /** The IANA time zone it was planned in, such as `Europe/Berlin`. */
   timeZone: string | null;
   busy: boolean;
+  /**
+   * How many minutes before its start Dockpost reminds the user, the nearest first; an all-day
+   * event starts at midnight. Since `calendar.store` 1.1.
+   */
+  reminders?: number[];
 }
 
 export interface Recurrence {
@@ -274,6 +281,11 @@ export interface EventDetails {
   busy?: boolean;
   /** Only when creating, or changing a whole series. */
   recurrence?: Recurrence;
+  /**
+   * As in CalendarEvent, for a calendar with `reminders`. Left out, an event keeps its own and a
+   * new one gets the server's defaults. Since `calendar.store` 1.1.
+   */
+  reminders?: number[];
 }
 
 export interface TaskList {
