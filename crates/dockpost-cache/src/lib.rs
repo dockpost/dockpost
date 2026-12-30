@@ -503,11 +503,7 @@ impl Cache {
     }
 
     pub fn enqueue(&self, account: &AccountId, kind: &str, payload: &str) -> Result<i64, Error> {
-        self.conn.execute(
-            "INSERT INTO outbox (account, kind, payload) VALUES (?1, ?2, ?3)",
-            params![account.0, kind, payload],
-        )?;
-        Ok(self.conn.last_insert_rowid())
+        enqueue(&self.conn, account, kind, payload)
     }
 
     /// Everything waiting for the account's server, oldest first, failed entries included.
@@ -625,12 +621,7 @@ impl Cache {
         total: i64,
         unread: i64,
     ) -> Result<(), Error> {
-        self.conn.execute(
-            "UPDATE mailbox SET total = MAX(total + ?3, 0), unread = MAX(unread + ?4, 0)
-             WHERE account = ?1 AND remote_id = ?2",
-            params![account.0, mailbox, total, unread],
-        )?;
-        Ok(())
+        adjust_counts(&self.conn, account, mailbox, total, unread)
     }
 
     pub fn mailboxes(&self, account: &AccountId) -> Result<Vec<Mailbox>, Error> {
@@ -912,6 +903,29 @@ impl Cache {
         let tx = self.conn.transaction()?;
         for e in emails {
             upsert_email(&tx, e)?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Shows changed emails, shifts their mailboxes' counts by (total, unread) and queues what the
+    /// server has to be told, all of it or nothing: one write, however many emails.
+    pub fn change_emails(
+        &mut self,
+        account: &AccountId,
+        emails: &[Email],
+        counts: &[(String, i64, i64)],
+        kind: &str,
+        payloads: &[String],
+    ) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for e in emails {
+            upsert_email(&tx, e)?;
+        }
+        for (mailbox, total, unread) in counts {
+            adjust_counts(&tx, account, mailbox, *total, *unread)?;
+        }
+        for payload in payloads {
+            enqueue(&tx, account, kind, payload)?;
         }
         Ok(tx.commit()?)
     }
@@ -1326,6 +1340,34 @@ fn email_row(account: &AccountId, row: &Row) -> rusqlite::Result<Email> {
         size: row.get(9)?,
         has_attachment: row.get(10)?,
     })
+}
+
+fn adjust_counts(
+    conn: &Connection,
+    account: &AccountId,
+    mailbox: &str,
+    total: i64,
+    unread: i64,
+) -> Result<(), Error> {
+    conn.execute(
+        "UPDATE mailbox SET total = MAX(total + ?3, 0), unread = MAX(unread + ?4, 0)
+         WHERE account = ?1 AND remote_id = ?2",
+        params![account.0, mailbox, total, unread],
+    )?;
+    Ok(())
+}
+
+fn enqueue(
+    conn: &Connection,
+    account: &AccountId,
+    kind: &str,
+    payload: &str,
+) -> Result<i64, Error> {
+    conn.execute(
+        "INSERT INTO outbox (account, kind, payload) VALUES (?1, ?2, ?3)",
+        params![account.0, kind, payload],
+    )?;
+    Ok(conn.last_insert_rowid())
 }
 
 fn upsert_email(tx: &Transaction, e: &Email) -> Result<(), Error> {

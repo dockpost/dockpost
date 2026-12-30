@@ -133,6 +133,8 @@ pub struct Core<T: Transport> {
     addon_data: Option<(PathBuf, [u8; 32])>,
     /// Where saved attachments go; without it they cannot be saved.
     downloads: Option<PathBuf>,
+    /// Where copies of attachments go to be opened; without it they can only be saved.
+    opened: Option<PathBuf>,
     /// Rendered messages, newest last.
     pages: Mutex<VecDeque<api::Page>>,
     /// One outbox replay at a time, so nothing is sent or changed twice.
@@ -150,6 +152,7 @@ impl<T: Transport> Core<T> {
             providers: RwLock::default(),
             addon_data: None,
             downloads: None,
+            opened: None,
             pages: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
             held: tokio::sync::Notify::default(),
@@ -188,6 +191,14 @@ impl<T: Transport> Core<T> {
     /// Saves attachments into `dir`, such as the user's downloads folder.
     pub fn with_downloads(mut self, dir: PathBuf) -> Self {
         self.downloads = Some(dir);
+        self
+    }
+
+    /// Puts copies of attachments the user opens into `dir`, and removes those of the last run.
+    pub fn with_opened(mut self, dir: PathBuf) -> Self {
+        // One still open elsewhere may refuse; the next start tries again.
+        let _ = std::fs::remove_dir_all(&dir);
+        self.opened = Some(dir);
         self
     }
 

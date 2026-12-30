@@ -1,6 +1,6 @@
 # 12. The core downloads attachments that providers name
 
-- Status: accepted
+- Status: accepted; [ADR 22](0022-a-click-opens-attachments-that-run-nothing.md) replaces its last point
 - Date: 2026-12-14
 
 ## Context

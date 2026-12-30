@@ -399,6 +399,18 @@ async fn addon_call(
         open_link(app, page.to_owned())?;
         return Ok(serde_json::json!({}));
     }
+    if method == "mail.openAttachment" {
+        let path = result["path"].as_str().unwrap_or_default();
+        app.opener().open_path(path, None::<&str>).map_err(|e| {
+            let detail = e.to_string();
+            ErrorInfo::new(
+                "open-failed",
+                format!("cannot open the file: {detail}"),
+                &[("detail", &detail)],
+            )
+        })?;
+        return Ok(serde_json::Value::Null);
+    }
     if method == "mail.saveAttachment" {
         // The view learns the file's name, not where it is; the file manager shows it.
         let path = std::path::PathBuf::from(result["path"].as_str().unwrap_or_default());
@@ -722,6 +734,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         Ok(downloads) => core.with_downloads(downloads),
         Err(_) => core,
     };
+    let core = core.with_opened(app.path().app_cache_dir()?.join("opened"));
     let (addons, packages) = addons.with_installed(&dir.join("addons").join("packages"));
     for package in packages.iter().filter(|p| p.component().is_some()) {
         if let Err(e) = core.install_provider(package) {
