@@ -279,6 +279,24 @@
             "Rules for incoming mail that your mail server runs, also while Dockpost is closed.",
             "Print a message, or save it as a PDF."
           ]
+        },
+        {
+          "version": "0.11.1",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.11.1/dockpost.mail-classic-0.11.1.zip",
+          "sha256": "51fe4f784536f591d8961c5f007fae2b4c7abcdc84f8ead7775d1840ec26a635",
+          "requires": [
+            "mail.store ^1.9"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Changing the folder no longer shows an empty list for a moment."
+          ]
         }
       ]
     },
