@@ -444,11 +444,15 @@ test("dragging an event moves it with Undo and opens no form; the end follows th
     // One wide column: in the week, events of earlier runs leave each only a sliver.
     await driver.findElement(By.xpath('//button[normalize-space(.)="Day"]')).click();
     await waitFor(async () => (await driver.findElements(By.css(".column"))).length === 1);
+    // From 23:30 on, the event's half hour is tomorrow's first.
+    const tomorrow = !(await driver.wait(until.elementLocated(event), 3_000).catch(() => null));
+    if (tomorrow) await driver.findElement(By.css('button[aria-label="Next"]')).click();
     const at = await driver.wait(until.elementLocated(event), 10_000);
     await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", at);
     const before = await label();
-    // Up two hours: late in the evening there is no room below.
-    await driver.actions().move({ origin: at }).press().move({ origin: "pointer", y: -40 }).move({ origin: "pointer", y: -56 }).release().perform();
+    // Two hours to where the day has room.
+    const way = tomorrow || new Date().getHours() < 12 ? 1 : -1;
+    await driver.actions().move({ origin: at }).press().move({ origin: "pointer", y: 40 * way }).move({ origin: "pointer", y: 56 * way }).release().perform();
     await waitFor(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Event moved")]')));
     assert.equal((await driver.findElements(By.css('[role="dialog"]'))).length, 0, "the form opened");
     assert.notEqual(await label(), before);
