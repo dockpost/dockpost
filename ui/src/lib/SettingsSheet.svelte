@@ -25,13 +25,14 @@
     }
   });
 
-  /** A found update shows in the update notice; here only the outcome is said. */
+  /** A found update shows in the update notice, which this dialog would cover and block; here only the other outcomes are said. */
   async function checkNow() {
     checking = true;
     checked = null;
     try {
       shell.update = await updateCheck();
-      checked = shell.update ? t("update.available", { version: shell.update.version }) : t("settings.upToDate");
+      if (shell.update) dialog?.close();
+      else checked = t("settings.upToDate");
     } catch (e) {
       checked = errorMessage(e);
     } finally {

@@ -45,3 +45,13 @@ test("a newer release shows at start, and a package that does not match its sign
   assert.match(await error.getText(), /signature|verif/i);
   await driver.findElement(By.css("nav.rail"));
 });
+
+test("an update found from the settings can be answered at once", async () => {
+  await driver.findElement(By.xpath('//section[@aria-label="Update"]//button[normalize-space(.)="Later"]')).click();
+  await driver.findElement(By.css('button[aria-label="Settings"]')).click();
+  await driver.wait(until.elementLocated(By.xpath('//dialog[@open]//button[normalize-space(.)="Check now"]')), 5_000).click();
+  const later = await driver.wait(until.elementLocated(By.xpath('//section[@aria-label="Update"]//button[normalize-space(.)="Later"]')), 15_000);
+  // WebDriver clicks what lies on top: a dialog above the notice fails this.
+  await later.click();
+  await driver.wait(async () => (await driver.findElements(By.css('section[aria-label="Update"]'))).length === 0, 5_000);
+});
