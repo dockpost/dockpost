@@ -83,5 +83,5 @@ test("an account at servers named by hand is added, after a wrong server and a w
   await (await input('[type="password"]')).sendKeys(PASSWORD);
   await next();
   const account = await driver.wait(until.elementLocated(By.css("dialog[open] ul.accounts li")), 30_000);
-  assert.match(await account.getText(), /jane@example\.com/);
+  assert.match(await account.getText(), /jane@nowhere\.invalid/);
 });

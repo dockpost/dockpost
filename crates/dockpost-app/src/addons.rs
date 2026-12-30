@@ -176,6 +176,22 @@ impl Addons {
         Ok(self)
     }
 
+    /// The providers among them that the core does not load with `with_dev_providers`, such as a
+    /// local build of the IMAP one.
+    #[cfg(debug_assertions)]
+    pub fn more_dev_providers(&self) -> Vec<Package> {
+        let known = ["dockpost.jmap", "dockpost.graph"];
+        let entries = self.entries.read().unwrap_or_else(PoisonError::into_inner);
+        let packages = entries.iter().map(|entry| Package {
+            manifest: entry.manifest.clone(),
+            files: (*entry.files).clone(),
+            signed: false,
+        });
+        packages
+            .filter(|p| p.component().is_some() && !known.contains(&p.manifest.id.as_str()))
+            .collect()
+    }
+
     /// Adds the packages kept in `dir` and returns them, so their providers can be loaded.
     /// A package that no longer reads is skipped, with a message.
     pub fn with_installed(mut self, dir: &Path) -> (Self, Vec<Package>) {

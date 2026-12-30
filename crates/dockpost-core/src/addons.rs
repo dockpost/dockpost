@@ -1370,6 +1370,13 @@ struct HostState<T> {
 }
 
 impl<T: Transport> connections::Host for HostState<T> {
+    async fn address(&mut self) -> String {
+        match &self.credentials {
+            Credentials::Basic { address, .. } => address.clone(),
+            Credentials::OAuth { .. } => String::new(),
+        }
+    }
+
     async fn open(&mut self, service: String) -> Result<Resource<Connection>, connections::Error> {
         let connection = connect(&*self.http, &service, &self.credentials).await?;
         self.table

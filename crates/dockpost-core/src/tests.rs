@@ -246,6 +246,7 @@ async fn adds_an_account_and_keeps_the_password_in_the_keychain_only() {
             username: "jane@example.com".to_owned(),
             password: Secret::new(PASSWORD),
             servers: Vec::new(),
+            address: String::new(),
         }
     );
     drop(core);
@@ -389,6 +390,7 @@ async fn syncs_mailboxes_with_the_stored_credentials() {
                 username: "jane".to_owned(),
                 password: Secret::new(PASSWORD),
                 servers: Vec::new(),
+                address: String::new(),
             }
             .authorization()
         )
@@ -1562,6 +1564,7 @@ async fn misbehaving(
         username: "jane".to_owned(),
         password: Secret::new(PASSWORD),
         servers: Vec::new(),
+        address: String::new(),
     };
     secrets::store(&account.id, &basic).unwrap();
     let http = std::sync::Arc::new(FakeServer::default());
@@ -2719,6 +2722,7 @@ async fn calendar_account() -> (Core<FakeServer>, Account) {
         username: "jane".to_owned(),
         password: Secret::new(PASSWORD),
         servers: Vec::new(),
+        address: String::new(),
     };
     secrets::store(&account.id, &basic).unwrap();
     core.cache().upsert_account(&account).unwrap();
@@ -3559,6 +3563,7 @@ fn test_account(core: &Core<FakeServer>, remote_id: &str) -> AccountId {
         username: "me".to_owned(),
         password: Secret::new(PASSWORD),
         servers: Vec::new(),
+        address: String::new(),
     };
     crate::secrets::store(&id, &credentials).unwrap();
     id
@@ -3846,6 +3851,7 @@ async fn an_older_provider_names_no_recipients_and_no_way_to_unsubscribe() {
             username: "me".to_owned(),
             password: Secret::new(PASSWORD),
             servers: Vec::new(),
+            address: String::new(),
         },
     )
     .unwrap();
@@ -4435,6 +4441,7 @@ async fn mail_account_at(
             "org.example.files",
             servers,
             "jane@example.com",
+            "jane@example.com",
             Secret::new("pa\"ss"),
         )
         .await;
@@ -4464,12 +4471,19 @@ async fn signs_in_to_imap_and_smtp_before_the_provider_speaks() {
     let account = account.unwrap();
     let elsewhere = [SERVERS[0], ("smtp", "smtp://smtp.example.com")];
     let refused = core
-        .add_account_with_servers("org.example.files", &elsewhere, "jane", Secret::new("x"))
+        .add_account_with_servers(
+            "org.example.files",
+            &elsewhere,
+            "jane@example.com",
+            "jane",
+            Secret::new("x"),
+        )
         .await;
     let no_smtp = core
         .add_account_with_servers(
             "org.example.files",
             &SERVERS[..1],
+            "jane@example.com",
             "jane@example.com",
             Secret::new("pa\"ss"),
         )
@@ -4749,6 +4763,7 @@ async fn another_smtp_server_is_the_same_account_and_only_this_device_goes_witho
         .add_account_with_servers(
             "org.example.files",
             &elsewhere,
+            "jane@example.com",
             "jane@example.com",
             password,
         )

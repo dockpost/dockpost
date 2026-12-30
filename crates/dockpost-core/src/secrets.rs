@@ -44,6 +44,9 @@ pub enum Credentials {
         /// Kept with them, so nothing else can send them to another server.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         servers: Vec<(String, Url)>,
+        /// The mail address the account is for, where the server cannot tell.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        address: String,
     },
     #[serde(rename = "oauth")]
     OAuth {
@@ -140,6 +143,7 @@ mod tests {
             username: "jane@example.com".to_owned(),
             password: Secret::new("hunter2"),
             servers: Vec::new(),
+            address: String::new(),
         };
 
         let debug = format!("{credentials:?}");
@@ -153,6 +157,7 @@ mod tests {
             username: "jane".to_owned(),
             password: Secret::new("pw"),
             servers: Vec::new(),
+            address: String::new(),
         };
 
         assert_eq!(credentials.authorization(), "Basic amFuZTpwdw==");

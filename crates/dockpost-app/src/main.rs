@@ -200,12 +200,14 @@ async fn discover_servers(
 }
 
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "the form's fields, by name")]
 async fn add_account(
     app: AppHandle,
     core: State<'_, AppCore>,
     provider: String,
     server: String,
     smtp: Option<String>,
+    address: String,
     username: String,
     password: String,
 ) -> Result<AccountView, ErrorInfo> {
@@ -213,7 +215,7 @@ async fn add_account(
     let account = match &smtp {
         Some(smtp) => {
             let servers = [("imap", server.as_str()), ("smtp", smtp.as_str())];
-            core.add_account_with_servers(&provider, &servers, &username, password)
+            core.add_account_with_servers(&provider, &servers, &address, &username, password)
                 .await?
         }
         None => {
@@ -709,6 +711,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(debug_assertions)]
     let (core, addons) = (core.with_dev_providers()?, addons.with_dev_addons()?);
     let core = core.with_addon_data(&dir.join("addons"), key);
+    #[cfg(debug_assertions)]
+    for package in addons.more_dev_providers() {
+        core.install_provider(&package)?;
+    }
     // Without XDG user folders Linux names no downloads folder; ~/Downloads is the usual one.
     let downloads = (app.path().download_dir())
         .or_else(|_| app.path().home_dir().map(|home| home.join("Downloads")));

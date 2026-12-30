@@ -56,6 +56,9 @@ interface connections {
         write: func(parts: list<part>) -> result<_, error>;
     }
 
+    /// The account's mail address, which neither protocol can tell.
+    address: func() -> string;
+
     /// Connects to the account's own server for `service`, `imap` or `smtp`, and signs in.
     open: func(service: string) -> result<connection, error>;
 }
@@ -105,10 +108,10 @@ watched. Everything else, and servers without `IDLE`, waits for the sync every f
 It keeps a table in its database from its ID to the folder, the folder's `UIDVALIDITY` and the UID.
 
 - **When Dockpost moves a message**, the ID moves along: the server's `COPYUID` answer names the new
-  UID. A server that does not send it is searched for the `Message-ID` in the target folder.
+  UID. Without it the next sync finds the message, as if another client had moved it.
 - **When another client moves it**, the ID moves along if the server has IDs of its own (`EMAILID`,
   [RFC 8474](https://www.rfc-editor.org/rfc/rfc8474.html), or Gmail's `X-GM-MSGID`), or if a message
-  with the same `Message-ID`, date and size goes in one folder and comes in another within one sync.
+  with the same `Message-ID` and size goes in one folder and comes in another.
   Otherwise it counts as removed and added.
 - **One email in several folders** exists only where the server's own IDs say so, such as Gmail's
   labels. Without them each copy is an email, since a message to oneself is not the same in Sent and
@@ -124,7 +127,7 @@ what it applied. If the database is lost, the provider starts over.
 
 | | With the extension | Without it |
 |---|---|---|
-| Changed flags | `CONDSTORE`: only what changed | flags of the newest 500 messages in a folder each time, all of them once a day |
+| Changed flags | `CONDSTORE`: only what changed | flags of the newest 500 messages: in the inbox and in folders whose counts changed each time, elsewhere every half hour; all of them once a day |
 | Removed messages | `QRESYNC`: named by the server | compare the list of UIDs when the folder's count does not add up |
 | Moving | `MOVE` | copy, mark as deleted, remove by UID |
 | Removing one message | `UIDPLUS` | only mark it as deleted and hide it: a plain `EXPUNGE` would also remove what other clients marked |

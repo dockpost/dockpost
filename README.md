@@ -136,6 +136,9 @@ cargo test -p dockpost-core --test stalwart -- --ignored
 docker rm -f dockpost-stalwart   # when done
 ```
 
+The IMAP provider has tests of its own (`--test imap`), against Stalwart and two Dovecot servers;
+[its repository](https://github.com/dockpost/dockimap#development) says how to run them.
+
 The end-to-end tests in `e2e/` drive a build of the app through its UI with
 WebDriver, headless and in a throwaway session (own X server, D-Bus, keyring and
 data folders). On Linux they need `tauri-driver` (`cargo install tauri-driver --locked`),
