@@ -75,6 +75,7 @@
   "accounts.searching": "Je mailserver wordt gezocht…",
   "accounts.notFound": "Er antwoordde geen mailserver voor dit adres. Vul het adres van je mailserver in zoals je provider het opgeeft.",
   "accounts.noAnswer": "Daar antwoordde geen mailserver. Controleer de namen en voeg de poort toe als je provider er een opgeeft, bijvoorbeeld mail.example.com:1993.",
+  "accounts.needsImap": "Geen mailserver heeft geantwoord. Installeer voor GMX, Gmail, iCloud en de meeste andere providers eerst ‘IMAP and SMTP’ onder Add-ons. Als je het adres van je server kent, vul het dan hier in.",
   "accounts.found": "Mailserver: {host}",
   "accounts.imap": "Mailserver",
   "accounts.smtp": "Server voor verzenden, als dat een andere is",

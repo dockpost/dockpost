@@ -75,6 +75,7 @@
   "accounts.searching": "Looking for your mail server…",
   "accounts.notFound": "No mail server answered for this address. Enter your mail server's address, as your provider names it.",
   "accounts.noAnswer": "No mail server answered there. Check the names, and add the port if your provider gives one, such as mail.example.com:1993.",
+  "accounts.needsImap": "No mail server answered. For GMX, Gmail, iCloud and most other providers, first install the add-on “IMAP and SMTP” under Add-ons. If you know your server's address, enter it here.",
   "accounts.found": "Mail server: {host}",
   "accounts.imap": "Mail server",
   "accounts.smtp": "Server for sending, if it is another one",

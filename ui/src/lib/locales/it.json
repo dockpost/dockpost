@@ -76,6 +76,7 @@
   "accounts.searching": "Ricerca del tuo server di posta…",
   "accounts.notFound": "Nessun server di posta ha risposto per questo indirizzo. Inserisci l'indirizzo del server di posta indicato dal tuo provider.",
   "accounts.noAnswer": "Lì non ha risposto alcun server di posta. Controlla i nomi e aggiungi la porta se il tuo provider ne indica una, ad esempio mail.example.com:1993.",
+  "accounts.needsImap": "Nessun server di posta ha risposto. Per GMX, Gmail, iCloud e la maggior parte degli altri provider, installa prima «IMAP and SMTP» in Componenti aggiuntivi. Se conosci l'indirizzo del tuo server, inseriscilo qui.",
   "accounts.found": "Server di posta: {host}",
   "accounts.imap": "Server di posta",
   "accounts.smtp": "Server per l'invio, se diverso",

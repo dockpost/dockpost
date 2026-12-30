@@ -74,6 +74,7 @@
   "accounts.searching": "正在查找你的邮件服务器…",
   "accounts.notFound": "没有邮件服务器响应此地址。请输入提供商给出的邮件服务器地址。",
   "accounts.noAnswer": "该处没有邮件服务器响应。请检查名称；如果提供商给出了端口，请加上端口，例如 mail.example.com:1993。",
+  "accounts.needsImap": "没有邮件服务器响应。对于 GMX、Gmail、iCloud 和大多数其他提供商，请先在“附加组件”中安装“IMAP and SMTP”。如果您知道服务器地址，请在此输入。",
   "accounts.found": "邮件服务器：{host}",
   "accounts.imap": "邮件服务器",
   "accounts.smtp": "发送服务器（如果不同）",

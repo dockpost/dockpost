@@ -388,11 +388,11 @@ that accounts still use is refused. Planned:
 
 ## Providers
 
-v1 ships two providers: JMAP for Stalwart and Microsoft Graph for personal
-Outlook accounts. Both are JSON over HTTPS, so neither needs IMAP or SMTP.
+Dockpost has three providers: JMAP for Stalwart, Microsoft Graph for personal Outlook
+accounts, and IMAP with SMTP for all others. The first two are JSON over HTTPS.
 Tasks on a JMAP server come over CalDAV on the same origin
 ([ADR 8](decisions/0008-tasks-on-jmap-servers-come-over-caldav-in-the-jmap-provider.md)).
-A provider for IMAP and SMTP is planned
+The IMAP provider brings mail only; it speaks over connections that the core signs in
 ([ADR 21](decisions/0021-imap-providers-speak-over-connections-the-core-signs-in.md)).
 
 | | JMAP (Stalwart) | Microsoft Graph (Outlook.com) |

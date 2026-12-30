@@ -176,8 +176,8 @@ impl Addons {
         Ok(self)
     }
 
-    /// The providers among them that the core does not load with `with_dev_providers`, such as a
-    /// local build of the IMAP one.
+    /// The providers among them that the core does not load with `with_dev_providers`: the IMAP
+    /// one, and local builds of others.
     #[cfg(debug_assertions)]
     pub fn more_dev_providers(&self) -> Vec<Package> {
         let known = ["dockpost.jmap", "dockpost.graph"];
@@ -501,6 +501,7 @@ mod tests {
             "dockpost.tasks",
             "dockpost.jmap",
             "dockpost.graph",
+            "dockpost.imap",
         ] {
             assert!(installed.iter().any(|a| a.id == id), "{id}");
         }

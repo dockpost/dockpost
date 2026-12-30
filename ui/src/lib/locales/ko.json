@@ -74,6 +74,7 @@
   "accounts.searching": "메일 서버를 찾는 중…",
   "accounts.notFound": "이 주소에 응답한 메일 서버가 없습니다. 공급자가 안내하는 메일 서버 주소를 입력하세요.",
   "accounts.noAnswer": "해당 위치에서 응답한 메일 서버가 없습니다. 이름을 확인하고, 공급자가 포트를 안내하는 경우 mail.example.com:1993과 같이 추가하세요.",
+  "accounts.needsImap": "응답한 메일 서버가 없습니다. GMX, Gmail, iCloud 및 대부분의 다른 공급자는 먼저 추가 기능에서 “IMAP and SMTP”를 설치하세요. 서버 주소를 알고 있다면 여기에 입력하세요.",
   "accounts.found": "메일 서버: {host}",
   "accounts.imap": "메일 서버",
   "accounts.smtp": "보내기용 서버 (다른 경우)",

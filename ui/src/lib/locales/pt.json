@@ -76,6 +76,7 @@
   "accounts.searching": "Procurando seu servidor de e-mail…",
   "accounts.notFound": "Nenhum servidor de e-mail respondeu para este endereço. Informe o endereço do seu servidor de e-mail, conforme indicado pelo provedor.",
   "accounts.noAnswer": "Nenhum servidor de e-mail respondeu nesse endereço. Verifique os nomes e adicione a porta se o provedor indicar uma, por exemplo mail.example.com:1993.",
+  "accounts.needsImap": "Nenhum servidor de e-mail respondeu. Para GMX, Gmail, iCloud e a maioria dos outros provedores, instale primeiro o “IMAP and SMTP” em Complementos. Se você souber o endereço do seu servidor, digite-o aqui.",
   "accounts.found": "Servidor de e-mail: {host}",
   "accounts.imap": "Servidor de e-mail",
   "accounts.smtp": "Servidor de envio, se for outro",

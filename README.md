@@ -6,8 +6,9 @@ Dockpost is an open-source mail client for Windows, macOS and Linux with a
 deliberately small core. Everything a user sees, including the mail view
 itself, is an add-on that can be disabled, removed or replaced.
 
-> **Status:** before 1.0. Mail, calendars and tasks work with JMAP servers such as
-> Stalwart and with Outlook.com; add-ons install from the store.
+> **Status:** before 1.0. Mail works with almost any provider over IMAP and SMTP.
+> JMAP servers such as Stalwart and Outlook.com also bring calendars and tasks. Add-ons
+> install from the store.
 
 Website: [dockpost.org](https://dockpost.org)
 
@@ -18,7 +19,8 @@ Website: [dockpost.org](https://dockpost.org)
 ## Goals
 
 - Native on Windows, macOS and Linux (Tauri shell, Rust core).
-- JMAP servers (first target: Stalwart) and personal Outlook.com accounts.
+- JMAP servers (first target: Stalwart), personal Outlook.com accounts, and any other
+  mailbox over IMAP and SMTP.
 - Every feature beyond the core is an add-on: mail view, calendar, tasks,
   contacts, themes, providers.
 - Secure by default: hostile mail and untrusted add-ons are the expected case.

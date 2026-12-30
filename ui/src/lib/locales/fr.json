@@ -76,6 +76,7 @@
   "accounts.searching": "Recherche de votre serveur de messagerie…",
   "accounts.notFound": "Aucun serveur de messagerie n'a répondu pour cette adresse. Saisissez l'adresse de votre serveur de messagerie telle que votre fournisseur l'indique.",
   "accounts.noAnswer": "Aucun serveur de messagerie n'a répondu à cet endroit. Vérifiez les noms et ajoutez le port si votre fournisseur en indique un, par exemple mail.example.com:1993.",
+  "accounts.needsImap": "Aucun serveur de messagerie n'a répondu. Pour GMX, Gmail, iCloud et la plupart des autres fournisseurs, installez d'abord le module « IMAP and SMTP » sous Modules complémentaires. Si vous connaissez l'adresse de votre serveur, saisissez-la ici.",
   "accounts.found": "Serveur de messagerie : {host}",
   "accounts.imap": "Serveur de messagerie",
   "accounts.smtp": "Serveur d'envoi, s'il est différent",
