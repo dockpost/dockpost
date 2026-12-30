@@ -1,4 +1,5 @@
-"""Stands in for the desktop: `notifications` shows them, `close <title>` closes a window."""
+"""Stands in for the desktop: `notifications` shows them, `close <title>` closes a window, `panel`
+prints the title of the app's icon and `panel click` clicks it."""
 
 import ctypes
 import json
@@ -96,5 +97,25 @@ def close(title):
     sys.exit(0 if closed else f"no window {title}")
 
 
+def panel(action=None):
+    """Talks to the icon as a panel does, over D-Bus."""
+    from gi.repository import Gio, GLib
+
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+    def call(name, path, interface, method, *args):
+        return bus.call_sync(name, path, interface, method, *args, None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0:1]
+
+    dbus = ("org.freedesktop.DBus", "/", "org.freedesktop.DBus")
+    icon = next(n for n in call(*dbus, "ListNames", None)[0] if n.startswith("org.kde.StatusNotifierItem-"))
+    item, path = "org.kde.StatusNotifierItem", "/StatusNotifierItem"
+    if action == "click":
+        call(icon, path, item, "Activate", GLib.Variant("(ii)", (0, 0)))
+        return
+    get = lambda name: call(icon, path, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (item, name)))[0]
+    width, height, data = get("IconPixmap")[0]
+    print(json.dumps({"title": get("Title"), "menuOnly": get("ItemIsMenu"), "width": width, "height": height, "argb": bytes(data).hex()}))
+
+
 if __name__ == "__main__":
-    {"notifications": notifications, "close": close}[sys.argv[1]](*sys.argv[2:])
+    {"notifications": notifications, "close": close, "panel": panel}[sys.argv[1]](*sys.argv[2:])

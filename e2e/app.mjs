@@ -112,6 +112,12 @@ export async function notifications() {
 /** Closes the window with this title the way its close button does. */
 export const closeWindow = (title) => execFileSync("python3", [DESKTOP, "close", title]);
 
+/** The app's icon in a Linux panel: its title, size and pixels; with "click", a left click on it. */
+export const panel = (...action) => {
+  const answer = execFileSync("python3", [DESKTOP, "panel", ...action], { encoding: "utf8" });
+  return answer ? JSON.parse(answer) : null;
+};
+
 /** The element whose text contains `text`, once it shows. */
 export function byText(driver, text, timeout = 10_000) {
   const literal = text.includes("'") ? `"${text}"` : `'${text}'`;

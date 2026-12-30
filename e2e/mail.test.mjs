@@ -1,12 +1,12 @@
 // Against the server scripts/stalwart-test-server.sh starts; skipped unless DOCKPOST_E2E_STALWART is set.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { Key } from "selenium-webdriver";
 
-import { By, closeWindow, launch, notifications, until } from "./app.mjs";
+import { By, closeWindow, launch, notifications, panel, until } from "./app.mjs";
 
 const SERVER = "http://localhost:8080";
 const USER = "jane@example.com";
@@ -14,6 +14,8 @@ const PASSWORD = process.env.DOCKPOST_STALWART_PASSWORD ?? "dockpost-test";
 const SUBJECT = `Planning meeting ${Date.now()}`;
 const TASK = `Water the plants ${Date.now()}`;
 const PICKED = ["Übersicht.txt", "draft notes.txt"];
+/** Where the stand-in for the system's "open this file" notes what it was given. */
+const OPENED = join(process.env.HOME, "opened.txt");
 const skip = !process.env.DOCKPOST_E2E_STALWART && "needs DOCKPOST_E2E_STALWART and the Stalwart test server";
 
 let app;
@@ -317,6 +319,10 @@ before(async () => {
   process.env.DOCKPOST_SKIP_PRINT_DIALOG = "1";
   process.env.DOCKPOST_PICK_FILES = PICKED.map((name) => join(process.env.HOME, name)).join(":");
   for (const name of PICKED) writeFileSync(join(process.env.HOME, name), `content of ${name}`);
+  // Notes what would open, instead of starting a program for it.
+  const bin = mkdtempSync(join(process.env.HOME, "bin-"));
+  writeFileSync(join(bin, "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$1" >> "${OPENED}"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
   desktop = await notifications();
   app = await launch();
   driver = app.driver;
@@ -633,6 +639,15 @@ test("closed, the app runs on and tells of new mail, and a click opens the messa
   await waitFor(() => told("Robin News"), 30_000);
   assert.equal(told("Robin News").body, subject.replace("<", "&lt;").replace(">", "&gt;"));
 
+  // The icon in the panel counts it, and a click on the icon brings the window back.
+  await waitFor(() => /^Dockpost \(\d+\)$/.test(panel().title));
+  assert.equal(panel().menuOnly, false);
+  if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/panel.json`, JSON.stringify(panel()));
+  panel("click");
+  await waitFor(visible);
+  closeWindow("Dockpost");
+  await waitFor(async () => !(await visible()));
+
   desktop.click(told("Robin News"));
   await waitFor(visible);
   await inView("Mail", () => waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === subject));
@@ -915,19 +930,148 @@ test("files dropped on the form go out with the message", { skip }, async () => 
   assert.deepEqual(await sentFiles(subject), { "dropped.txt": "dropped Grüße", "pasted.txt": "pasted" });
 });
 
-test("an attachment is saved to the downloads folder", { skip }, async () => {
+test("an attachment opens as a read-only copy or is saved, and one that could run something is only saved", { skip }, async () => {
   const subject = `With a file ${Date.now()}`;
-  const name = `notes-${Date.now()}.txt`;
+  const [name, script] = [`notes-${Date.now()}.txt`, `run-${Date.now()}.sh`];
   await deliver({ subject, text: "See the file.", attachment: { name, text: "the notes" } });
+  await deliver({ subject: `${subject} b`, text: "Run it.", attachment: { name: script, text: "echo" } });
+  const files = (label) => By.xpath(`//section[@aria-label="Attachments"]//button[${label}]`);
+  const saved = (file) => waitFor(until.elementLocated(By.xpath(`//*[@role="status"][contains(., "Saved to Downloads as ${file}")]`)));
   await inView("Mail", async () => {
-    const row = By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${subject}")]//button`);
-    await waitFor(until.elementLocated(row), 30_000);
-    await driver.findElement(row).click();
-    const file = By.xpath(`//section[@aria-label="Attachments"]//button[contains(., "${name}")]`);
-    await driver.wait(until.elementLocated(file), 10_000, "no attachment shown").click();
-    await waitFor(until.elementLocated(By.xpath(`//*[@role="status"][contains(., "Saved to Downloads as ${name}")]`)));
+    const row = (text) => By.xpath(`//section[@aria-label="Messages"]//li[.//span[contains(@class, "subject")][normalize-space(.)="${text}"]]//button`);
+    await waitFor(until.elementLocated(row(subject)), 30_000);
+    await driver.findElement(row(subject)).click();
+    await driver.wait(until.elementLocated(files(`contains(., "${name}")`)), 10_000, "no attachment shown").click();
+    await waitFor(() => existsSync(OPENED));
+    const copy = readFileSync(OPENED, "utf8").trim();
+    assert.equal(readFileSync(copy, "utf8"), "the notes");
+    assert.equal(statSync(copy).mode & 0o222, 0, "the copy can be written to");
+    assert.ok(!existsSync(join(process.env.HOME, "Downloads", name)), "opening saved the file");
+    await driver.findElement(files(`@aria-label="Save ${name} to Downloads"`)).click();
+    await saved(name);
+
+    await waitFor(until.elementLocated(row(`${subject} b`)), 30_000);
+    await driver.findElement(row(`${subject} b`)).click();
+    await driver.wait(until.elementLocated(files(`contains(., "${script}")`)), 10_000, "no script shown").click();
+    await saved(script);
+    assert.equal(readFileSync(OPENED, "utf8").trim(), copy, "the script was opened");
   });
   assert.equal(readFileSync(join(process.env.HOME, "Downloads", name), "utf8"), "the notes");
+});
+
+test("a folder is marked as read at once, before the server knows, and Undo takes it back", { skip }, async () => {
+  const [name, count] = [`Bulk${Date.now()}`, 20];
+  const [{ created }] = await jmap([["Mailbox/set", { create: { bulk: { name } } }]]);
+  const letter = (n) => ({
+    mailboxIds: { [created.bulk.id]: true },
+    from: [{ email: "bulk@example.org" }],
+    subject: `${name} ${n}`,
+    textBody: [{ partId: "1", type: "text/plain" }],
+    bodyValues: { 1: { value: "One of many" } },
+  });
+  await jmap([["Email/set", { create: Object.fromEntries(Array.from({ length: count }, (_, n) => [`m${n}`, letter(n)])) }]]);
+  const seen = async () => {
+    const [, { list }] = await jmap([
+      ["Email/query", { filter: { inMailbox: created.bulk.id } }],
+      ["Email/get", { "#ids": { resultOf: "0", name: "Email/query", path: "/ids" }, properties: ["keywords"] }],
+    ]);
+    return list.filter((e) => e.keywords?.$seen).length;
+  };
+  const unread = By.css("section.list button.message.unread");
+  await inView("Mail", async () => {
+    await driver.wait(until.elementLocated(folder(name)), 30_000, "no new folder").click();
+    await waitFor(async () => (await driver.findElements(unread)).length === count, 30_000);
+    await driver.actions().contextClick(await driver.findElement(folder(name))).perform();
+    const item = await driver.wait(until.elementLocated(By.css('[role="menu"] button[aria-label="Mark folder as read"]')), 5_000);
+    const took = await driver.executeAsyncScript(
+      `const [item, done] = arguments, start = performance.now();
+       item.click();
+       const look = () => document.querySelector("section.list button.message.unread") && performance.now() - start < 10000 ? requestAnimationFrame(look) : done(performance.now() - start);
+       look();`,
+      item,
+    );
+    assert.ok(took < 400, `the rows changed after ${Math.round(took)} ms`);
+    await driver.wait(async () => (await seen()) === count, 30_000, "the server was not told");
+    await driver.wait(until.elementLocated(By.xpath('//*[@role="status"]//button[normalize-space(.)="Undo"]')), 5_000, "no Undo").click();
+    await waitFor(async () => (await driver.findElements(unread)).length === count);
+    await driver.wait(async () => (await seen()) === 0, 30_000, "Undo did not reach the server");
+  });
+});
+
+/** Whether the server keeps the message with exactly this subject as read. */
+async function isSeen(subject) {
+  const [, { list }] = await jmap([
+    ["Email/query", { filter: { subject } }],
+    ["Email/get", { "#ids": { resultOf: "0", name: "Email/query", path: "/ids" }, properties: ["subject", "keywords"] }],
+  ]);
+  return Boolean(list.find((e) => e.subject === subject).keywords?.$seen);
+}
+
+test("a right click acts on a message without opening it, and one that opens by itself stays unread until clicked", { skip }, async () => {
+  const word = `Menu${Date.now()}`;
+  const at = (minutes) => `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19)}Z`;
+  // Newer than all others, so that the three stand together.
+  for (const [n, text] of ["one", "two", "three"].entries()) await deliver({ subject: `${word} ${text}`, text, receivedAt: at(n - 3) });
+  const heading = async () => driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "");
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await waitFor(until.elementLocated(row(`${word} three`)), 30_000);
+    const before = await heading();
+    const two = await driver.findElement(row(`${word} two`));
+    // The driver's pointer does not scroll by itself.
+    await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", two);
+    await driver.actions().contextClick(two).perform();
+    await waitFor(until.elementLocated(By.css('[role="menu"]')));
+    if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/menu.png`, Buffer.from(await driver.takeScreenshot(), "base64"));
+    await pickItem("Archive");
+    await waitFor(async () => (await driver.findElements(row(`${word} two`))).length === 0);
+    assert.equal(await heading(), before, "the right click opened a message");
+    await driver.wait(async () => (await rolesOf(`${word} two`)) === "archive", 15_000, "not archived");
+    assert.equal(await isSeen(`${word} two`), false);
+
+    await driver.findElement(row(`${word} one`)).click();
+    await waitFor(async () => (await heading()) === `${word} one`);
+    await driver.findElement(toolbar("Archive")).click();
+    await waitFor(async () => (await heading()) === `${word} three`);
+    await waitFor(until.elementLocated(By.css('article iframe[title="Message body"]')));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(await isSeen(`${word} three`), false, "the next message counts as read");
+    await driver.findElement(By.css('article iframe[title="Message body"]')).click();
+    await driver.wait(async () => isSeen(`${word} three`), 10_000, "a click into the message does not count");
+  });
+});
+
+test("a conversation shows all its messages, the read ones as lines", { skip }, async () => {
+  const subject = `Thread${Date.now()}`;
+  const id = (n) => `${subject}-${n}@example.org`;
+  const at = (minutes) => `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19)}Z`;
+  const thread = (n) => ({ messageId: [id(n)], ...(n > 1 && { inReplyTo: [id(n - 1)], references: [id(n - 1)] }) });
+  await deliver({ subject, text: "first", receivedAt: at(4), headers: thread(1), keywords: { $seen: true }, from: { name: "Ann", email: "ann@example.org" } });
+  await deliver({ subject: `Re: ${subject}`, text: "second", receivedAt: at(3), headers: thread(2), from: { name: "Bob", email: "bob@example.org" } });
+  await deliver({ subject: `Re: ${subject}`, text: "third", receivedAt: at(2), headers: thread(3), from: { name: "Cleo", email: "cleo@example.org" } });
+  await deliver({ subject: `Re: ${subject}`, text: "mine", receivedAt: at(1), headers: thread(4), keywords: { $seen: true }, from: { name: "Jane Doe", email: USER }, role: "sent" });
+  const part = (name) => `//article/section[@aria-label="${name}"]`;
+  const open = async (name) => (await driver.findElement(By.xpath(`${part(name)}//button[@aria-expanded]`)).getAttribute("aria-expanded")) === "true";
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    const entry = By.xpath(`//section[@aria-label="Messages"]/ul/li[contains(., "${subject}")][.//*[@aria-label="4 messages"]]//button`);
+    await waitFor(until.elementLocated(entry), 30_000);
+    await driver.findElement(entry).click();
+    await waitFor(until.elementLocated(By.xpath(part("Ann"))));
+    const order = await driver.executeScript(`return [...document.querySelectorAll("article > section[aria-label], article > .who")].map((e) => e.getAttribute("aria-label") ?? e.textContent.trim().split(" ")[0]).filter((l) => l !== "Attachments")`);
+    assert.deepEqual(order, ["Jane Doe", "Cleo", "Bob", "Ann"]);
+    assert.deepEqual([await open("Jane Doe"), await open("Bob"), await open("Ann")], [false, true, false]);
+    await driver.wait(async () => (await driver.findElements(By.css('article iframe[title="Message body"]'))).length === 2, 10_000, "not both unread messages show");
+    if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/conversation.png`, Buffer.from(await driver.takeScreenshot(), "base64"));
+    await driver.findElement(By.xpath(`${part("Ann")}//button[@aria-expanded]`)).click();
+    await waitFor(until.elementLocated(By.xpath(`${part("Ann")}//iframe`)));
+    assert.ok(await driver.executeScript("return arguments[0].getBoundingClientRect().bottom <= innerHeight + 1", await driver.findElement(By.xpath(part("Ann")))), "it opened out of sight");
+    if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/unfolded.png`, Buffer.from(await driver.takeScreenshot(), "base64"));
+    await driver.findElement(By.xpath(`${part("Ann")}//button[normalize-space(.)="Reply"]`)).click();
+    await driver.wait(until.elementLocated(By.css("form.compose")), 10_000);
+    await waitFor(() => driver.executeScript(`return [...document.querySelectorAll("form.compose input")].some((i) => i.value.includes("ann@example.org"))`));
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Discard"]')).click();
+  });
 });
 
 test("deleting moves a message to the trash with Undo, and from there for good after asking", { skip }, async () => {
