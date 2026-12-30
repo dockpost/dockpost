@@ -16,6 +16,8 @@ use crate::{Credentials, Error, on_loopback};
 
 /// From connecting to being signed in.
 const SIGN_IN_TIME: Duration = Duration::from_secs(60);
+/// How long a server that is only looked for may take to greet.
+const PROBE_TIME: Duration = Duration::from_secs(5);
 /// How long a write may make no progress.
 const STALLED: Duration = Duration::from_secs(60);
 /// What a server may say before the sign-in is done.
@@ -78,7 +80,7 @@ impl Connection {
                 let line: Vec<u8> = self.unread.drain(..=end).collect();
                 return Ok(String::from_utf8_lossy(&line).trim_end().to_owned());
             }
-            let mut chunk = [0; 4096];
+            let mut chunk = vec![0; 4096];
             let read = self.socket.read(&mut chunk).await;
             let read = read.map_err(|e| Refusal::Failed(e.to_string()))?;
             self.chatter += read;
@@ -163,25 +165,44 @@ pub(crate) async fn connect<T: Transport>(
             "this account has no server for {service}"
         )));
     };
+    let signing_in = async {
+        let connection = greet(http, service, url).await?;
+        let login = (username.as_str(), password.expose());
+        match service {
+            "imap" => imap(connection, login).await,
+            _ => smtp(connection, login).await,
+        }
+    };
+    let silent = |_| {
+        let host = url.host_str().unwrap_or_default();
+        Refusal::Failed(format!("{host} does not answer"))
+    };
+    timeout(SIGN_IN_TIME, signing_in).await.map_err(silent)?
+}
+
+/// Whether a server for `service` answers at `url`, with encryption and a valid certificate.
+/// Ends before the sign-in.
+pub(crate) async fn answers<T: Transport>(http: &T, service: &str, url: &Url) -> bool {
+    // On the heap: several run at once inside one future, which would outgrow the stack.
+    let greeting = timeout(PROBE_TIME, Box::pin(greet(http, service, url))).await;
+    matches!(greeting, Ok(Ok(_)))
+}
+
+/// Connects, hears the greeting and has the connection encrypted.
+async fn greet<T: Transport>(http: &T, service: &str, url: &Url) -> Result<Connection, Refusal> {
     let host = url.host_str().unwrap_or_default();
     let port = url.port().unwrap_or_else(|| default_port(url.scheme()));
     let encrypted = url.scheme().ends_with('s');
-    let signing_in = async {
-        let socket = http.connect(host, port).await.map_err(lost)?;
-        let mut connection = Connection::new(socket);
-        if encrypted {
-            connection = connection.encrypt(http, host).await?;
-        }
-        let upgrade = (!encrypted && !on_loopback(url)).then_some(host);
-        let login = (username.as_str(), password.expose());
-        match service {
-            "imap" => imap(http, connection, upgrade, login).await,
-            _ => smtp(http, connection, upgrade, login).await,
-        }
-    };
-    timeout(SIGN_IN_TIME, signing_in)
-        .await
-        .map_err(|_| Refusal::Failed(format!("{host} does not answer")))?
+    let socket = http.connect(host, port).await.map_err(lost)?;
+    let mut connection = Connection::new(socket);
+    if encrypted {
+        connection = connection.encrypt(http, host).await?;
+    }
+    let upgrade = (!encrypted && !on_loopback(url)).then_some(host);
+    match service {
+        "imap" => imap_greeting(http, connection, upgrade).await,
+        _ => smtp_greeting(http, connection, upgrade).await,
+    }
 }
 
 /// SASL PLAIN (RFC 4616).
@@ -196,11 +217,10 @@ fn has(text: &str, word: &str) -> bool {
 }
 
 /// With `upgrade`, switches to TLS first, for the server of that name.
-async fn imap<T: Transport>(
+async fn imap_greeting<T: Transport>(
     http: &T,
     mut connection: Connection,
     upgrade: Option<&str>,
-    login: (&str, &str),
 ) -> Result<Connection, Refusal> {
     let greeting = connection.line().await?;
     // `PREAUTH` skips the sign-in, and with it the switch to TLS: nothing a mail client can use.
@@ -214,6 +234,10 @@ async fn imap<T: Transport>(
         }
         connection = connection.encrypt(http, host).await?;
     }
+    Ok(connection)
+}
+
+async fn imap(mut connection: Connection, login: (&str, &str)) -> Result<Connection, Refusal> {
     connection.say("d2 CAPABILITY").await?;
     let offers = imap_answer(&mut connection, "d2").await?.lines;
     let answer = if has(&offers, "AUTH=PLAIN") {
@@ -287,11 +311,10 @@ fn quoted(text: &str) -> Result<String, Refusal> {
 const EHLO: &str = "EHLO [127.0.0.1]";
 
 /// With `upgrade`, switches to TLS first, for the server of that name.
-async fn smtp<T: Transport>(
+async fn smtp_greeting<T: Transport>(
     http: &T,
     mut connection: Connection,
     upgrade: Option<&str>,
-    login: (&str, &str),
 ) -> Result<Connection, Refusal> {
     smtp_expect(&mut connection, "220").await?;
     if let Some(host) = upgrade {
@@ -303,6 +326,10 @@ async fn smtp<T: Transport>(
         }
         connection = connection.encrypt(http, host).await?;
     }
+    Ok(connection)
+}
+
+async fn smtp(mut connection: Connection, login: (&str, &str)) -> Result<Connection, Refusal> {
     connection.say(EHLO).await?;
     let offers = smtp_expect(&mut connection, "250").await?;
     let methods = offers

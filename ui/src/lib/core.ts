@@ -29,6 +29,10 @@ export const listAccounts = () => invoke<AccountView[]>("list_accounts");
 export interface Service {
   provider: string;
   server: string;
+  /** The server for sending, where `server` speaks IMAP and only receives. */
+  smtp: string | null;
+  /** The username the server wants, where it is known. */
+  username: string | null;
   signIn: ("browser" | "password")[];
   /** Browser sign-in may need an identity provider from the user: the provider names none. */
   askIdentityProvider: boolean;
@@ -37,18 +41,29 @@ export interface Service {
 /** The servers the installed providers find for an email address or a server address. */
 export const discoverAccount = (address: string) => invoke<Service[]>("discover_account", { address });
 
+/** The same for servers the user names; without `smtp`, a likely one is looked for. */
+export const discoverServers = (server: string, smtp: string) => invoke<Service[]>("discover_servers", { server, smtp });
+
 /** An installed provider that accounts can be set up with. */
 export interface AccountProvider {
   id: string;
   signIn: Service["signIn"];
   askIdentityProvider: boolean;
+  /** It speaks IMAP and SMTP, so an account takes two servers. */
+  mailServers: boolean;
 }
 
 /** The providers to pick from when discovery finds nothing. */
 export const accountProviders = () => invoke<AccountProvider[]>("account_providers");
 
 export const addAccount = (service: Service, username: string, password: string) =>
-  invoke<AccountView>("add_account", { provider: service.provider, server: service.server, username, password });
+  invoke<AccountView>("add_account", {
+    provider: service.provider,
+    server: service.server,
+    smtp: service.smtp,
+    username,
+    password,
+  });
 
 export const addAccountOAuth = (service: Service, issuer: string, clientId: string, address: string) =>
   invoke<AccountView>("add_account_oauth", {

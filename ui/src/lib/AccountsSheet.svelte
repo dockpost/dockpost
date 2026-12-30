@@ -10,6 +10,7 @@
     addAccountOAuth,
     cancelSignIn,
     discoverAccount,
+    discoverServers,
     errorMessage,
     hostOf,
     listAccounts,
@@ -32,10 +33,16 @@
   let address = $state("");
   /** The server found for the address; null until then. */
   let service: Service | null = $state(null);
-  /** Nothing was found for the address, so the form asks for the server. */
+  /** The form asks for the server too: nothing was found for the address, or the user knows better. */
+  let byHand = $state(false);
   let notFound = $state(false);
+  /** What was not found is a server the user named, not one for the address. */
+  let tried = $state(false);
+  /** An installed provider speaks IMAP and SMTP, so there may be a second server, for sending. */
+  let mailServers = $state(false);
   let method: "browser" | "password" = $state("browser");
   let server = $state("");
+  let smtp = $state("");
   let issuer = $state("");
   let clientId = $state("");
   let username = $state("");
@@ -121,18 +128,31 @@
     void cancelSignIn();
   }
 
-  /** Looks for the address's server; a server typed by hand is tried even if it hides. */
+  /** Looks for the address's server; a web address typed by hand is tried even if it hides. */
   async function find(mine: number) {
-    const typed = notFound && server.trim();
-    const [found] = await discoverAccount(typed ? server : address);
-    const [provider] = typed && !found ? await accountProviders() : [];
+    const typed = byHand && server.trim();
+    const providers = await accountProviders();
+    const [found] = typed ? await discoverServers(server, smtp) : await discoverAccount(address);
     if (mine !== attempt) return;
-    const chosen = found ?? (provider ? { ...provider, provider: provider.id, server } : null);
+    mailServers = providers.some((p) => p.mailServers);
+    const maybe = typed && (!mailServers || typed.startsWith("https://"));
+    const provider = maybe ? providers.find((p) => !p.mailServers) : undefined;
+    const chosen = found ?? (provider ? { ...provider, provider: provider.id, server, smtp: null, username: null } : null);
     notFound = !chosen;
+    tried = !!typed;
+    byHand ||= notFound;
     if (!chosen) return;
     service = chosen;
     method = chosen.signIn[0] ?? "password";
-    if (address.includes("@")) username = address.trim();
+    username = chosen.username ?? (address.includes("@") ? address.trim() : "");
+  }
+
+  /** Mail servers go back into the form to be corrected; for others, the address decides. */
+  function change() {
+    const { server: imap, smtp: sending } = service!;
+    startOver();
+    if (!sending) return;
+    [server, smtp, byHand] = [imap, sending, true];
   }
 
   async function signIn(service: Service, mine: number) {
@@ -164,9 +184,9 @@
   function startOver() {
     giveUp();
     service = null;
-    notFound = false;
+    byHand = notFound = false;
     error = null;
-    server = username = password = issuer = clientId = "";
+    server = smtp = username = password = issuer = clientId = "";
   }
 
   async function showIdentity(id: string) {
@@ -290,12 +310,18 @@
         {t("accounts.address")}
         <input bind:value={address} placeholder="jane@example.com" required autocomplete="email" />
       </label>
-      {#if notFound}
-        <p class="muted small">{t("accounts.notFound")}</p>
+      {#if notFound}<p class="muted small" role="status">{t(tried ? "accounts.noAnswer" : "accounts.notFound")}</p>{/if}
+      {#if byHand}
         <label>
-          {t("accounts.server")}
-          <input bind:value={server} placeholder="mail.example.com" autocomplete="url" />
+          {t(mailServers ? "accounts.imap" : "accounts.server")}
+          <input name="server" bind:value={server} placeholder="mail.example.com" autocomplete="url" />
         </label>
+        {#if mailServers}
+          <label>
+            {t("accounts.smtp")}
+            <input name="smtp" bind:value={smtp} placeholder="smtp.example.com" autocomplete="off" />
+          </label>
+        {/if}
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="buttons">
@@ -306,8 +332,15 @@
       </div>
     {:else}
       <p class="found">
-        {t("accounts.found", { host: hostOf(service.server) })}
-        <button type="button" class="ghost" onclick={startOver}>{t("accounts.change")}</button>
+        {#if service.smtp}
+          <span>
+            {t("accounts.receiving", { host: hostOf(service.server) })}<br />
+            {t("accounts.sending", { host: hostOf(service.smtp) })}
+          </span>
+        {:else}
+          {t("accounts.found", { host: hostOf(service.server) })}
+        {/if}
+        <button type="button" class="ghost" onclick={change}>{t("accounts.change")}</button>
       </p>
       {#if service.signIn.length > 1}
         <div class="methods" role="radiogroup" aria-label={t("accounts.method")}>
@@ -340,7 +373,7 @@
           <input bind:value={username} placeholder="jane@example.com" required autocomplete="username" />
         </label>
         <label>
-          {t("accounts.appPassword")}
+          {t(service.smtp ? "accounts.password" : "accounts.appPassword")}
           <input bind:value={password} type="password" required autocomplete="current-password" />
         </label>
       {/if}
@@ -352,6 +385,7 @@
         </button>
       </div>
       <p class="muted small">
+        {#if service.smtp}{t("accounts.mailHelp")}{/if}
         {t(method === "browser" ? "accounts.browserHelp" : "accounts.passwordHelp")}
       </p>
     {/if}

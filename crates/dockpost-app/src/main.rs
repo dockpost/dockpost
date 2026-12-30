@@ -189,18 +189,38 @@ async fn discover_account(
     Ok(core.discover(&address).await?)
 }
 
+/// The same for the servers the user names; `smtp` may be empty.
+#[tauri::command]
+async fn discover_servers(
+    core: State<'_, AppCore>,
+    server: String,
+    smtp: String,
+) -> Result<Vec<Service>, ErrorInfo> {
+    Ok(core.discover_servers(&server, &smtp).await?)
+}
+
 #[tauri::command]
 async fn add_account(
     app: AppHandle,
     core: State<'_, AppCore>,
     provider: String,
     server: String,
+    smtp: Option<String>,
     username: String,
     password: String,
 ) -> Result<AccountView, ErrorInfo> {
-    let account = core
-        .add_account(&provider, &server, &username, Secret::new(password))
-        .await?;
+    let password = Secret::new(password);
+    let account = match &smtp {
+        Some(smtp) => {
+            let servers = [("imap", server.as_str()), ("smtp", smtp.as_str())];
+            core.add_account_with_servers(&provider, &servers, &username, password)
+                .await?
+        }
+        None => {
+            core.add_account(&provider, &server, &username, password)
+                .await?
+        }
+    };
     watch_account(&app, &account);
     Ok(account.into())
 }
@@ -790,6 +810,7 @@ fn main() {
             list_accounts,
             account_providers,
             discover_account,
+            discover_servers,
             add_account,
             add_account_oauth,
             cancel_sign_in,

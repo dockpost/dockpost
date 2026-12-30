@@ -563,7 +563,7 @@ sync engine keeps that cache in step with each provider.
 | Calendar | iCalendar semantics: time zones, recurrence rules with exceptions, invitations (iMIP accept/decline). Planned as its own workstream |
 | Performance | Lists load as they are scrolled; recent bodies fetched ahead, others on demand; cold start under 1 s as a target |
 | Background | Tray mode, native notifications, sync while the window is closed, battery-aware intervals |
-| Account setup | Autodiscovery (JMAP `.well-known`, Outlook sign-in) instead of server forms |
+| Account setup | Autodiscovery (JMAP `.well-known`, Outlook sign-in, IMAP and SMTP servers) instead of server forms |
 | Sending | Undo send (short delay before submission), forgotten-attachment warning |
 | Data ownership | Export as `.eml`/mbox, settings import/export; no telemetry, or opt-in only |
 | Accessibility & i18n | Screen-reader support and translations (English, German) from the first release |

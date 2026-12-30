@@ -67,6 +67,21 @@ impl Manifest {
             if by_domain && (account.domains.is_empty() || account.server.is_none()) {
                 return Err(Error::IncompleteDomains);
             }
+            let by_servers = account.discovery.contains(&Discovery::MailServers);
+            if !account.servers.is_empty() && !by_servers {
+                return Err(Error::InvalidMailServers);
+            }
+            let speaks = |url: &str, scheme: &str| {
+                url.strip_prefix(scheme)
+                    .and_then(|rest| rest.strip_prefix("s").or(Some(rest)))
+                    .and_then(|rest| rest.strip_prefix("://"))
+                    .is_some_and(|host| !host.is_empty())
+            };
+            if !account.servers.iter().all(|s| {
+                !s.domains.is_empty() && speaks(&s.imap, "imap") && speaks(&s.smtp, "smtp")
+            }) {
+                return Err(Error::InvalidMailServers);
+            }
         }
         for requirement in &manifest.requires {
             let name = requirement.capability.as_str();
@@ -108,6 +123,10 @@ pub enum Error {
     NoSignIn,
     #[error("discovery by domains needs `domains` and the `server` that serves them")]
     IncompleteDomains,
+    #[error(
+        "`servers` needs discovery by `mail-servers`, and each entry `domains`, an `imap` and an `smtp` URL"
+    )]
+    InvalidMailServers,
     #[error("two actions share the ID {0}")]
     DuplicateAction(String),
     #[error("not a minisign Ed25519 public key: {0:?}")]
@@ -403,8 +422,20 @@ pub struct AccountEntry {
     pub domains: Vec<String>,
     /// The server that serves the addresses at `domains`.
     pub server: Option<String>,
+    /// Well-known mail servers `mail-servers` discovery need not look for.
+    #[serde(default)]
+    pub servers: Vec<MailServers>,
     /// The identity provider for browser sign-in, for servers that do not publish one.
     pub oauth: Option<OAuthEntry>,
+}
+
+/// The IMAP and SMTP servers of the addresses at `domains`, such as `imaps://imap.example.com`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailServers {
+    pub domains: Vec<String>,
+    pub imap: String,
+    pub smtp: String,
 }
 
 /// A fixed OAuth identity provider and the client registered there for Dockpost.
@@ -425,6 +456,9 @@ pub enum Discovery {
     Jmap,
     /// The address's domain is one of the entry's `domains`, served at its `server`.
     Domains,
+    /// An IMAP and an SMTP server: one of the entry's `servers`, what the address's domain
+    /// publishes for mail clients, or its usual mail hosts.
+    MailServers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -538,6 +572,34 @@ rail = { icon = "inbox.svg", title = "Inbox Zero" }
             Manifest::parse(&format!("{provider}domains = [\"example.com\"]")),
             Err(Error::IncompleteDomains)
         ));
+    }
+
+    #[test]
+    fn a_mail_provider_lists_well_known_servers() {
+        let parse = |discovery: &str, imap: &str| {
+            Manifest::parse(&format!(
+                "id = \"org.example.p\"\nversion = \"1.0.0\"\nprovides = [\"mail.store\"]\n\
+                 [contributes.account]\ndiscovery = [\"{discovery}\"]\nsign-in = [\"password\"]\n\
+                 [[contributes.account.servers]]\ndomains = [\"example.com\"]\n\
+                 imap = \"{imap}\"\nsmtp = \"smtp://smtp.example.com\""
+            ))
+        };
+
+        let m = parse("mail-servers", "imaps://imap.example.com").unwrap();
+        assert_eq!(
+            m.contributes.account.unwrap().servers[0].domains,
+            ["example.com"]
+        );
+        for (discovery, imap) in [
+            ("jmap", "imaps://imap.example.com"),
+            ("mail-servers", "https://imap.example.com"),
+            ("mail-servers", "imaps://"),
+        ] {
+            assert!(matches!(
+                parse(discovery, imap),
+                Err(Error::InvalidMailServers)
+            ));
+        }
     }
 
     #[test]

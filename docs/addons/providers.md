@@ -147,10 +147,42 @@ sign in:
 
 | Field | What it does |
 |---|---|
-| `discovery` | `jmap`: look for a JMAP session at the address's domain, then at `mail.` and `jmap.` hosts. `domains`: the address's domain is one of `domains`, served at `server`. A user can always type a server's address instead. |
+| `discovery` | `jmap`: look for a JMAP session at the address's domain, then at `mail.` and `jmap.` hosts. `domains`: the address's domain is one of `domains`, served at `server`. `mail-servers` (since 0.15): an IMAP and an SMTP server, see [below](#finding-mail-servers). A user can always type a server's address instead. |
 | `domains`, `server` | For `domains` discovery. |
+| `[[contributes.account.servers]]` | For `mail-servers` discovery: well-known servers that need no search. |
 | `sign-in` | `password` (a username and an app password) and `browser` (OAuth in the system browser), in the order offered. |
 | `[contributes.account.oauth]` | For `browser` sign-in against a fixed identity provider: `authorization-endpoint`, `token-endpoint`, `client-id` and `scopes`. Without it, the core uses the server's own OAuth metadata, or asks the user. |
+
+#### Finding mail servers
+
+A provider that speaks IMAP and SMTP over [`connections`](#connections) finds its accounts with
+`mail-servers`:
+
+```toml
+requires = ["dockpost.provider ^1.9"]
+
+[contributes.account]
+discovery = ["mail-servers"]
+sign-in   = ["password"]
+
+[[contributes.account.servers]]
+domains = ["example.com", "example.net"]
+imap    = "imaps://imap.example.com"
+smtp    = "smtp://smtp.example.com"
+```
+
+`imaps` and `smtps` encrypt from the start, on ports 993 and 465; `imap` and `smtp` use STARTTLS, on
+ports 143 and 587. A port in the URL replaces these. For an address, the core tries in this order:
+
+1. JMAP, if an installed provider speaks it
+2. the `servers` in the manifest
+3. the file the domain publishes for mail clients (`config-v1.1.xml`), at `autoconfig.<domain>` and
+   under `/.well-known/autoconfig/`, over HTTPS only; the address itself is not sent
+4. `imap.` and `mail.` for receiving, `smtp.` and `mail.` for sending, if they answer with a valid
+   certificate
+
+The user sees both servers before the password is asked for, and can change them. `sign-in` gets the
+IMAP server's URL.
 
 The core runs the sign-in flow itself and keeps the credentials in the system keychain.
 The provider never sees a password or a token, nor the username. The core does not
@@ -193,8 +225,7 @@ connection and signs in. What you get is ready for the first command, such as `C
 - What the server sends is untrusted input: check lengths before you allocate for them.
 
 A provider that needs `connections` puts `requires = ["dockpost.provider ^1.9"]` into its manifest.
-The dialog for adding an account does not ask for these servers yet
-([#227](https://github.com/dockpost/dockpost/issues/227)).
+How the core learns the account's servers is under [Finding mail servers](#finding-mail-servers).
 
 ### `database`
 
