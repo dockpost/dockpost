@@ -379,6 +379,29 @@
             "A message that opens by itself stays unread until you turn to it",
             "Comes in twelve more languages"
           ]
+        },
+        {
+          "version": "0.15.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.15.0/dockpost.mail-classic-0.15.0.zip",
+          "sha256": "02a3033a256ca6661e7beb48840cffd8638f23c3dd313f75a99162e0cd5a4dbe",
+          "requires": [
+            "mail.store ^1.10"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Opens an answer at once and adds the quote as it arrives",
+            "Loads the next message ahead, so that it opens without waiting",
+            "Shows only unread or flagged messages on request",
+            "Marks messages with attachments and says Today and Yesterday",
+            "Puts the inbox and the other standard folders first",
+            "Answers from the list go to the address the sender asks for"
+          ]
         }
       ]
     },
@@ -471,6 +494,26 @@
           "changes": [
             "The button shows that an event is being saved."
           ]
+        },
+        {
+          "version": "0.4.0",
+          "url": "https://github.com/dockpost/dockcalendar/releases/download/v0.4.0/dockpost.calendar-0.4.0.zip",
+          "sha256": "b9f632e2bca1e985664789ab159b479faf87b7b5fe078229d5a679144b95db9c",
+          "requires": [
+            "calendar.store ^1"
+          ],
+          "permissions": [
+            "calendar:read",
+            "calendar:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Shows saved and deleted events at once",
+            "Deleting an event can be undone",
+            "Opens the form again if the server refuses an event",
+            "Comes in twelve more languages"
+          ]
         }
       ]
     },
@@ -544,6 +587,25 @@
           "changes": [
             "A new task shows at once.",
             "The list no longer says that nothing is due before it is loaded."
+          ]
+        },
+        {
+          "version": "0.3.0",
+          "url": "https://github.com/dockpost/docktasks/releases/download/v0.3.0/dockpost.tasks-0.3.0.zip",
+          "sha256": "babab7446dea271c518d4ad15550abf381803c948dbf397e5b03c5dbe63b21bc",
+          "requires": [
+            "tasks.store ^1"
+          ],
+          "permissions": [
+            "tasks:read",
+            "tasks:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Deleted tasks go at once",
+            "Says why the server refused a change",
+            "Comes in twelve more languages"
           ]
         }
       ]

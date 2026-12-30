@@ -1074,6 +1074,40 @@ test("a conversation shows all its messages, the read ones as lines", { skip }, 
   });
 });
 
+test("the list names today, marks attachments, and shows only unread or flagged messages on request", { skip }, async () => {
+  const word = `Filter ${Date.now()}`;
+  await deliver({ subject: `${word} read`, text: "one", keywords: { $seen: true }, attachment: { name: "plan.txt", text: "the plan" } });
+  await deliver({ subject: `${word} unread`, text: "two" });
+  await deliver({ subject: `${word} flagged`, text: "three", keywords: { $seen: true, $flagged: true } });
+  const shows = async () => {
+    const texts = await driver.executeScript(`return [...document.querySelectorAll('section.list .subject')].map((e) => e.textContent)`);
+    return ["read", "unread", "flagged"].filter((kind) => texts.includes(`${word} ${kind}`)).join();
+  };
+  const view = async (label) => {
+    await driver.findElement(By.css("#view")).click();
+    await pickItem(label);
+  };
+  await inView("Mail", async () => {
+    const folders = await driver.executeScript(`return [...document.querySelectorAll("nav button.folder [title]")].map((e) => e.title)`);
+    assert.equal(folders[0], "Inbox", folders.join());
+    await driver.findElement(folder("Inbox")).click();
+    await waitFor(async () => (await shows()) === "read,unread,flagged", 30_000);
+    assert.match(await driver.findElement(row(`${word} read`)).findElement(By.css("time")).getText(), /^Today \d/);
+    assert.equal((await driver.findElements(By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${word}")]//*[@aria-label="Attachments"]`))).length, 1);
+
+    await view("Only unread");
+    await waitFor(async () => (await shows()) === "unread");
+    // Read by opening it, the message stays until the user turns to another.
+    await openMessage(`${word} unread`);
+    assert.equal(await shows(), "unread");
+    await view("Only flagged");
+    await waitFor(async () => /flagged$/.test(await shows()));
+    if (process.env.SHOTS) writeFileSync(join(process.env.SHOTS, "filter.png"), await driver.takeScreenshot(), "base64");
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Show all"]')).click();
+    await waitFor(async () => (await shows()) === "read,unread,flagged");
+  });
+});
+
 test("deleting moves a message to the trash with Undo, and from there for good after asking", { skip }, async () => {
   const subject = `To delete ${Date.now()}`;
   await deliver({ subject, text: "Not needed" });
