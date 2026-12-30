@@ -1,6 +1,6 @@
 # Dockpost
 
-Calm mail. Nothing more.
+The mail client you can take apart.
 
 Dockpost is an open-source mail client for Windows, macOS and Linux with a
 deliberately small core. Everything a user sees, including the mail view
