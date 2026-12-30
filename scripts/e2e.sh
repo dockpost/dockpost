@@ -54,21 +54,6 @@ for name in signed update plain; do
 done
 mkdir "$fixtures/tampered"
 (cd "$fixtures/tampered" && unzip -q ../signed.zip && sed -i 's/Notes<\/h1>/Changed<\/h1>/' index.html && zip -qr ../tampered.zip .)
-# A provider that speaks IMAP and SMTP as far as the sign-in: the one the core's tests use.
-cargo build -q --locked --release --target wasm32-wasip2 -p dockpost-test-provider
-mkdir "$fixtures/mail-servers"
-cp target/wasm32-wasip2/release/dockpost_test_provider.wasm "$fixtures/mail-servers/component.wasm"
-cat > "$fixtures/mail-servers/addon.toml" <<'TOML'
-id       = "org.example.imap"
-version  = "1.0.0"
-provides = ["mail.store"]
-requires = ["dockpost.provider ^1.9"]
-
-[contributes.account]
-discovery = ["mail-servers"]
-sign-in   = ["password"]
-TOML
-pack pack "$fixtures/mail-servers" --out "$fixtures/mail-servers.zip" >/dev/null
 # An app update signed with a test key, and the package that does not match its signature.
 npx tauri signer generate --ci -w "$fixtures/updater.key" >/dev/null
 echo "the update" > "$fixtures/update.bin"

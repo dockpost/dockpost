@@ -338,6 +338,24 @@
             "A saved rule is in the list at once.",
             "A removed account's folders and unread count are gone at once."
           ]
+        },
+        {
+          "version": "0.12.1",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.12.1/dockpost.mail-classic-0.12.1.zip",
+          "sha256": "9b5c76b849a0e9822762c3732914cbeac9b70867dac0e773b65c420d2e3e86d1",
+          "requires": [
+            "mail.store ^1.9"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "The inbox is called Posteingang in German"
+          ]
         }
       ]
     },
@@ -787,6 +805,39 @@
           "changes": [
             "Create, rename, move and delete folders.",
             "Rules for incoming mail. An account you added before needs one more permission for them: remove it and add it again."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dockpost.imap",
+      "name": "IMAP and SMTP",
+      "description": "Connects a mailbox at almost any provider, such as GMX, WEB.DE, T-Online, iCloud, Yahoo or Gmail.",
+      "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
+      "source": "https://github.com/dockpost/dockimap",
+      "recommended": true,
+      "author": "Dockpost",
+      "category": "account",
+      "color": "#0f7a7a",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8\"/></svg>",
+      "highlights": [
+        "Finds the servers from your email address",
+        "New mail shows up by itself where the server allows it",
+        "Gmail, iCloud and Yahoo sign in with an app password"
+      ],
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/dockimap/releases/download/v0.1.0/dockpost.imap-0.1.0.zip",
+          "sha256": "fe7842e554bdf763c99c7fc225f8ddb7de9a16c63e518e09dbbdd6d255a22cc2",
+          "requires": [
+            "dockpost.provider ^1.9"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Mail from almost any provider over IMAP and SMTP"
           ]
         }
       ]

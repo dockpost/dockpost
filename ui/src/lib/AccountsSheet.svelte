@@ -313,7 +313,7 @@
         {t("accounts.address")}
         <input bind:value={address} placeholder="jane@example.com" required autocomplete="email" />
       </label>
-      {#if notFound}<p class="muted small" role="status">{t(tried ? "accounts.noAnswer" : "accounts.notFound")}</p>{/if}
+      {#if notFound}<p class="muted small" role="status">{t(!mailServers ? "accounts.needsImap" : tried ? "accounts.noAnswer" : "accounts.notFound")}</p>{/if}
       {#if byHand}
         <label>
           {t(mailServers ? "accounts.imap" : "accounts.server")}

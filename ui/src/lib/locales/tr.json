@@ -75,6 +75,7 @@
   "accounts.searching": "Posta sunucunuz aranıyor…",
   "accounts.notFound": "Bu adres için hiçbir posta sunucusu yanıt vermedi. Posta sunucunuzun adresini, sağlayıcınızın belirttiği şekilde girin.",
   "accounts.noAnswer": "Orada hiçbir posta sunucusu yanıt vermedi. Adları kontrol edin ve sağlayıcınız belirtiyorsa bağlantı noktasını ekleyin, örneğin mail.example.com:1993.",
+  "accounts.needsImap": "Hiçbir posta sunucusu yanıt vermedi. GMX, Gmail, iCloud ve diğer sağlayıcıların çoğu için önce Eklentiler bölümünden “IMAP and SMTP” eklentisini yükleyin. Sunucunuzun adresini biliyorsanız buraya girin.",
   "accounts.found": "Posta sunucusu: {host}",
   "accounts.imap": "Posta sunucusu",
   "accounts.smtp": "Farklıysa gönderme sunucusu",

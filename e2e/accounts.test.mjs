@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { createInterface } from "node:readline";
 import { after, before, test } from "node:test";
 
-import { By, byText, fixtures, launch, until } from "./app.mjs";
+import { By, byText, launch, until } from "./app.mjs";
 
 const PASSWORD = "correct horse";
 const token = (password) => Buffer.from(`\0jane@nowhere.invalid\0${password}`).toString("base64");
@@ -29,7 +29,9 @@ before(async () => {
   imap = await play("* OK hello\r\n", (line) => {
     if (line === "d2 CAPABILITY") return "* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\nd2 OK\r\n";
     if (line === "d3 AUTHENTICATE PLAIN") return "+ \r\n";
-    if (line === "IDLE") return "";
+    const [, tag, command] = /^(a\d+) (\w+)/.exec(line) ?? [];
+    // Signed in: an empty mailbox.
+    if (tag) return `${{ CAPABILITY: "* CAPABILITY IMAP4rev1\r\n", LIST: '* LIST () "/" INBOX\r\n' }[command] ?? ""}${tag} OK\r\n`;
     return line === token(PASSWORD) ? "d3 OK in\r\n" : "d3 NO [AUTHENTICATIONFAILED] no\r\n";
   });
   smtp = await play("220 hello\r\n", (line) => {
@@ -51,11 +53,6 @@ const input = (selector) => driver.wait(until.elementLocated(By.css(`dialog[open
 const next = () => driver.findElement(By.css("dialog[open] form button.primary")).click();
 
 test("an account at servers named by hand is added, after a wrong server and a wrong password", async () => {
-  await driver.findElement(By.css('nav.rail button[title="Add-ons"]')).click();
-  await driver.findElement(By.css('.store input[type="file"]')).sendKeys(`${fixtures}/mail-servers.zip`);
-  await driver.wait(until.elementLocated(By.css(".consent button.primary")), 10_000).click();
-  await byText(driver, "org.example.imap 1.0.0 installed", 60_000);
-
   await driver.findElement(By.css('nav.rail button[aria-label="Accounts"]')).click();
   await (await input('[autocomplete="email"]')).sendKeys("jane@nowhere.invalid");
   await next();

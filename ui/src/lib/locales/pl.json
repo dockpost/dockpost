@@ -77,6 +77,7 @@
   "accounts.searching": "Szukanie Twojego serwera poczty…",
   "accounts.notFound": "Dla tego adresu nie odpowiedział żaden serwer poczty. Podaj adres serwera poczty wskazany przez dostawcę.",
   "accounts.noAnswer": "Pod tym adresem nie odpowiedział żaden serwer poczty. Sprawdź nazwy i dodaj port, jeśli dostawca go podaje, na przykład mail.example.com:1993.",
+  "accounts.needsImap": "Żaden serwer poczty nie odpowiedział. W przypadku GMX, Gmaila, iCloud i większości innych dostawców najpierw zainstaluj „IMAP and SMTP” w sekcji Dodatki. Jeśli znasz adres swojego serwera, wpisz go tutaj.",
   "accounts.found": "Serwer poczty: {host}",
   "accounts.imap": "Serwer poczty",
   "accounts.smtp": "Serwer wysyłania, jeśli jest inny",

@@ -76,6 +76,7 @@
   "accounts.searching": "Buscando tu servidor de correo…",
   "accounts.notFound": "Ningún servidor de correo ha respondido para esta dirección. Introduce la dirección de tu servidor de correo tal como la indica tu proveedor.",
   "accounts.noAnswer": "Ningún servidor de correo ha respondido ahí. Comprueba los nombres y añade el puerto si tu proveedor indica uno, por ejemplo mail.example.com:1993.",
+  "accounts.needsImap": "Ningún servidor de correo ha respondido. Para GMX, Gmail, iCloud y la mayoría de los demás proveedores, instala primero el complemento «IMAP and SMTP» en Complementos. Si conoces la dirección de tu servidor, introdúcela aquí.",
   "accounts.found": "Servidor de correo: {host}",
   "accounts.imap": "Servidor de correo",
   "accounts.smtp": "Servidor de envío, si es otro",

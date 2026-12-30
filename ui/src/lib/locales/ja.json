@@ -74,6 +74,7 @@
   "accounts.searching": "メールサーバーを探しています…",
   "accounts.notFound": "このアドレスに対応するメールサーバーから応答がありません。プロバイダーが案内しているメールサーバーのアドレスを入力してください。",
   "accounts.noAnswer": "そこではメールサーバーからの応答がありません。名前を確認し、プロバイダーがポートを案内している場合は mail.example.com:1993 のように追加してください。",
+  "accounts.needsImap": "メールサーバーからの応答がありません。GMX、Gmail、iCloud など、ほとんどのプロバイダーでは、先に「アドオン」から「IMAP and SMTP」をインストールしてください。サーバーのアドレスがわかる場合は、ここに入力してください。",
   "accounts.found": "メールサーバー: {host}",
   "accounts.imap": "メールサーバー",
   "accounts.smtp": "送信用サーバー (異なる場合)",
