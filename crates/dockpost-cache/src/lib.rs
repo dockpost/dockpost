@@ -177,6 +177,8 @@ impl Cache {
             }
         };
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // Up to 64 MiB of decrypted pages; with SQLite's 2 MB, opening a large folder decrypts most of them again.
+        conn.pragma_update(None, "cache_size", -65_536)?;
         Self::init(conn)
     }
 

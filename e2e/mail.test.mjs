@@ -37,6 +37,12 @@ async function jmap(calls, capabilities = ["mail"]) {
       methodCalls: calls.map(([name, args], i) => [name, { accountId: account, ...args }, String(i)]),
     }),
   });
+  if (response.status === 429) {
+    // The app and other tests use up the same account's requests; the server says when there are more.
+    await new Promise((resolve) => setTimeout(resolve, (Number(response.headers.get("retry-after")) + 1) * 1000));
+    return jmap(calls, capabilities);
+  }
+  assert.ok(response.ok, `JMAP answered ${response.status}`);
   return (await response.json()).methodResponses.map(([, result]) => result);
 }
 
@@ -1236,10 +1242,33 @@ test("the search shows more messages than the first eight on request", { skip },
   await driver.actions().sendKeys(Key.ESCAPE).perform();
 });
 
+/** Clicks a folder; tells whether that marked it before anything was loaded, and what each frame of the next second showed. */
+const clickFolder = async (name) =>
+  driver.executeAsyncScript(
+    `const [button, done] = arguments, frames = [], start = performance.now();
+     const count = (rows) => document.querySelectorAll("section.list > ul" + rows + " > li:not([inert])").length;
+     const see = () => frames.push({ rows: count(":not(.skeleton)"), placeholders: count(".skeleton") });
+     button.click();
+     queueMicrotask(() => {
+       see();
+       const marked = button.getAttribute("aria-current") === "true";
+       const look = () => {
+         see();
+         if (performance.now() - start < 1000) requestAnimationFrame(look); else done({ marked, frames });
+       };
+       requestAnimationFrame(look);
+     });`,
+    await driver.findElement(folder(name)),
+  );
+
 test("a folder scrolls to its oldest message, and the server finds a word deep inside it", { skip }, async () => {
   const letters = By.xpath('//section[@aria-label="Messages"]/ul/li[contains(., "Old letter")]');
   await inView("Mail", async () => {
-    await driver.findElement(folder(OLD)).click();
+    // Never opened before: placeholders stand in until the first messages are there.
+    const { marked, frames } = await clickFolder(OLD);
+    assert.ok(marked && frames[0].placeholders > 0, JSON.stringify(frames[0]));
+    assert.ok(frames.every(({ rows, placeholders }) => rows + placeholders > 0), JSON.stringify(frames));
+    assert.equal(frames.at(-1).placeholders, 0);
     await waitFor(async () => (await driver.findElements(letters)).length >= 100, 30_000);
     // Each step to the end brings more rows, the last ones from a later round of the first sync.
     await waitFor(async () => {
@@ -1254,26 +1283,14 @@ test("a folder scrolls to its oldest message, and the server finds a word deep i
   await inView("Mail", () => waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === "Old letter 1"));
 });
 
-test("changing the folder never shows an empty list in between", { skip }, async () => {
-  const rows = "section.list > ul > li:not([inert])";
+test("a click on a folder marks it at once, and one opened before shows its messages without waiting", { skip }, async () => {
   await inView("Mail", async () => {
     for (const [from, to] of [[OLD, "Inbox"], ["Inbox", OLD]]) {
-      await driver.findElement(folder(from)).click();
-      await waitFor(async () => (await driver.findElement(By.css("section.list .bar strong")).getText()).includes(from));
-      await waitFor(async () => (await driver.findElements(By.css(rows))).length > 0);
-      // What each frame shows for a second after the click; rows on their way out are inert.
-      const counts = await driver.executeAsyncScript(
-        `const [button, rows, done] = arguments, counts = [], start = performance.now();
-         const look = () => {
-           counts.push(document.querySelectorAll(rows).length);
-           if (performance.now() - start < 1000) requestAnimationFrame(look); else done(counts);
-         };
-         button.click();
-         requestAnimationFrame(look);`,
-        await driver.findElement(folder(to)),
-        rows,
-      );
-      assert.ok(counts.length > 5 && !counts.includes(0), `${from} to ${to}: ${counts}`);
+      await clickFolder(from);
+      await waitFor(async () => (await driver.findElements(By.css("section.list > ul:not(.skeleton) > li"))).length > 0);
+      const { marked, frames } = await clickFolder(to);
+      assert.ok(marked, `${to} is not marked`);
+      assert.ok(frames.length > 5 && frames.every(({ rows }) => rows > 0), `${from} to ${to}: ${JSON.stringify(frames)}`);
     }
   });
 });
