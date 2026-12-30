@@ -1,5 +1,5 @@
 import { errorText } from "@dockpost/sdk/i18n";
-import type { Email } from "@dockpost/sdk";
+import type { CalendarEvent, Email } from "@dockpost/sdk";
 import type { ErrorInfo } from "@dockpost/sdk/protocol";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
@@ -307,9 +307,11 @@ export const setBadge = (count: number) => invoke<void>("set_badge", { count });
 /** The user's choices for notifications and the background, with the app's words for them. */
 export const setDesktop = (settings: ReturnType<typeof desktopSettings>) => invoke<void>("set_desktop", { settings });
 
-/** Calls `listener` with a message the user opened from its notification. */
-export async function onOpened(listener: (data: { account: string; email: Email }) => void): Promise<void> {
-  const channel = new Channel<{ account: string; email: Email }>();
+type Opened = { kind: "email"; account: string; email: Email } | { kind: "event"; event: CalendarEvent };
+
+/** Calls `listener` with a message or event the user opened from its notification. */
+export async function onOpened(listener: (data: Opened) => void): Promise<void> {
+  const channel = new Channel<Opened>();
   channel.onmessage = listener;
   await invoke("opened_events", { channel });
 }

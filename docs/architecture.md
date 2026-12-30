@@ -125,7 +125,7 @@ no add-on touches the keychain, the cache file or the network directly.
 | Storage | Per-add-on SQLite schemas and migrations, shared mail/calendar/task cache |
 | Sync scheduler | Runs provider sync jobs, push channels, the outbox queue |
 | Event bus | Typed events between add-ons (for example `mail.create-task`) without direct dependencies |
-| Notifications | Native OS notifications and tray ([ADR 19](decisions/0019-dockpost-runs-on-when-its-window-is-closed.md)) |
+| Notifications | Native OS notifications about new mail and events, and tray ([ADR 19](decisions/0019-dockpost-runs-on-when-its-window-is-closed.md), [ADR 23](decisions/0023-dockpost-reminds-of-events-itself.md)) |
 
 The core ships with no feature UI of its own. A default bundle (Mail Classic,
 JMAP provider, Outlook provider) is installed on first run.

@@ -98,7 +98,7 @@
   "addons.asks": "요청하는 권한:",
   "addons.new": "신규",
   "addons.network": "{host}에 연결",
-  "addons.signsIn": "계정 설정 및 해당 계정의 로그인 처리",
+  "addons.signsIn": "계정을 연결하고 계정의 모든 데이터를 처리합니다{what}. 비밀번호는 절대 볼 수 없습니다.",
   "addons.action": "다른 보기에 “{action}” 제공",
   "addons.nothing": "자체 보기를 표시하는 것 외에는 없음",
   "addons.cancel": "취소",
@@ -208,11 +208,13 @@
   "accounts.signature": "서명",
   "accounts.identityHelp": "다른 사람이 메시지에서 이 이름을 보게 됩니다. Outlook.com은 항상 Microsoft 계정의 이름을 사용합니다.",
   "settings.notifications": "새 메일 알림 받기",
+  "settings.reminders": "일정 미리 알림 받기",
   "settings.background": "창을 닫아도 계속 실행",
   "settings.backgroundHelp": "새 메일이 계속 도착합니다. 시스템 트레이의 아이콘에서 Dockpost를 열거나 종료하고, 창을 다시 보려면 Dockpost를 다시 시작하세요.",
   "tray.open": "Dockpost 열기",
   "command.quit": "Dockpost 종료",
   "notice.several": "새 메시지 {count}개",
   "notice.noSubject": "(제목 없음)",
+  "notice.noTitle": "(제목 없음)",
   "notice.running": "Dockpost가 계속 실행되며 새 메일을 알려 드립니다. 설정에서 끌 수 있습니다."
 }

@@ -766,6 +766,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     for account in &accounts {
         watch_account(app.handle(), account);
     }
+    tauri::async_runtime::spawn(desktop::remind(app.handle().clone()));
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mut since = i64::MIN;

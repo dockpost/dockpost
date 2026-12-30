@@ -98,7 +98,7 @@
   "addons.asks": "它请求以下权限：",
   "addons.new": "新增",
   "addons.network": "连接 {host}",
-  "addons.signsIn": "设置账户并处理其登录",
+  "addons.signsIn": "连接账户并处理其所有数据{what}。它绝不会看到你的密码。",
   "addons.action": "向其他视图提供“{action}”",
   "addons.nothing": "除显示自己的视图外，无其他权限",
   "addons.cancel": "取消",
@@ -208,11 +208,13 @@
   "accounts.signature": "签名",
   "accounts.identityHelp": "其他人会在你的邮件中看到此姓名。Outlook.com 始终使用你的 Microsoft 账户名称。",
   "settings.notifications": "有新邮件时通知我",
+  "settings.reminders": "提醒我日程",
   "settings.background": "关闭窗口后继续运行",
   "settings.backgroundHelp": "新邮件会继续送达。可通过系统托盘中的图标打开或退出 Dockpost，也可以再次启动它来恢复窗口。",
   "tray.open": "打开 Dockpost",
   "command.quit": "退出 Dockpost",
   "notice.several": "{count} 封新邮件",
   "notice.noSubject": "(无主题)",
+  "notice.noTitle": "(无标题)",
   "notice.running": "Dockpost 会继续运行，并在有新邮件时通知你。你可以在设置中关闭此功能。"
 }

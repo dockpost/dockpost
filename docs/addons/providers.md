@@ -25,6 +25,7 @@ matches the contracts the provider serves:
 | `account-provider` | `account` | none: the base the others include |
 | `mail-provider` | `account`, `mail-store` | `mail.store` |
 | `calendar-provider` | `account`, `calendar-store` | `calendar.store` |
+| `calendar-reminders-provider` | `account`, `calendar-store`, `calendar-reminders` | `calendar.store` |
 | `tasks-provider` | `account`, `tasks-store` | `tasks.store` |
 | `mail-and-calendar-provider` | `account`, `mail-store`, `calendar-store` | both |
 | `groupware-provider` | all four | all three |
@@ -52,26 +53,27 @@ lets it search on the server. Since 1.7, `mail-embedded` names the images a mess
 its text. Since 1.8, `mail-folders` creates, renames, moves and removes folders, and `mail-rules`
 has the server sort incoming mail
 ([ADR 20](../decisions/0020-rules-run-on-the-server-and-foreign-ones-stay.md)). Since 1.9, `mail-attachment-data` reads attachments that have no URL, and
-`mail-watch` waits for new mail over the provider's own connection. To add them to a world that serves more, write the world inline:
+`mail-watch` waits for new mail over the provider's own connection. Since 1.10, `calendar-reminders` reads and writes the
+reminders of events. To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.9.0;
-            export dockpost:provider/mail-html@1.9.0;
-            export dockpost:provider/mail-attachments@1.9.0;
-            export dockpost:provider/mail-files@1.9.0;
-            export dockpost:provider/mail-recipients@1.9.0;
-            export dockpost:provider/mail-headers@1.9.0;
-            export dockpost:provider/mail-bodies@1.9.0;
-            export dockpost:provider/mail-search@1.9.0;
-            export dockpost:provider/mail-embedded@1.9.0;
-            export dockpost:provider/mail-folders@1.9.0;
-            export dockpost:provider/mail-rules@1.9.0;
-            export dockpost:provider/mail-attachment-data@1.9.0;
-            export dockpost:provider/mail-watch@1.9.0;
+            include dockpost:provider/groupware-provider@1.10.0;
+            export dockpost:provider/mail-html@1.10.0;
+            export dockpost:provider/mail-attachments@1.10.0;
+            export dockpost:provider/mail-files@1.10.0;
+            export dockpost:provider/mail-recipients@1.10.0;
+            export dockpost:provider/mail-headers@1.10.0;
+            export dockpost:provider/mail-bodies@1.10.0;
+            export dockpost:provider/mail-search@1.10.0;
+            export dockpost:provider/mail-embedded@1.10.0;
+            export dockpost:provider/mail-folders@1.10.0;
+            export dockpost:provider/mail-rules@1.10.0;
+            export dockpost:provider/mail-attachment-data@1.10.0;
+            export dockpost:provider/mail-watch@1.10.0;
         }
     ",
     path: "wit",
@@ -299,6 +301,13 @@ The window is a pair of UTC timestamps in milliseconds, from 60 days before the 
 month's start to 305 days after it; it moves when the month changes. Keep the window in your
 `state` and answer a changed window with a reset. All-day events are placed by their UTC
 days. A `color` of `none` lets the view pick one.
+
+A provider whose events have reminders also exports `calendar-reminders`. The core then calls its
+`sync`, `create` and `update` instead of those in `calendar-store`. Reminders are minutes before the
+start; `sync` names them for every event it sends, by the event's ID. When they first come with an
+update of your add-on, answer the state from before with a reset, or the core never learns those of
+events it has
+([ADR 23](../decisions/0023-dockpost-reminds-of-events-itself.md)).
 
 The core syncs each account every five minutes, again after each write, and mail at once
 when its `push-url` announces a change or `mail-watch` hears of one. After a failure it retries with a backoff from 15 seconds to five

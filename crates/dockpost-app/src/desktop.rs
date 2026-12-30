@@ -1,9 +1,13 @@
-//! Notifications about new mail, and running on in the background with an icon in the tray.
+//! Notifications about new mail and events, and running on in the background with an icon in the tray.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use dockpost_model::{AccountId, Email};
-use serde::{Deserialize, Serialize};
+use dockpost_core::Reminder;
+use dockpost_model::{AccountId, Email, EventTime, TimeZone, Timestamp};
+use jiff::ZonedDateTime;
+use jiff::fmt::strtime;
+use serde::Deserialize;
+use serde_json::{Value, json};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
@@ -12,6 +16,8 @@ use crate::windows::{Listeners, MAIN};
 
 /// More new messages than this at once make one notification.
 const MAX_SINGLE: usize = 3;
+/// How long a reminder may come late.
+const REMINDER_CHECK: std::time::Duration = std::time::Duration::from_secs(20);
 #[cfg(not(target_os = "linux"))]
 const TRAY: &str = "main";
 
@@ -20,6 +26,7 @@ const TRAY: &str = "main";
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     notify: bool,
+    remind: bool,
     background: bool,
     /// Such as "Open Dockpost" and "Quit", for the tray's menu.
     open: String,
@@ -27,6 +34,10 @@ pub struct Settings {
     /// Such as "{count} new messages".
     several: String,
     no_subject: String,
+    no_title: String,
+    /// How the user's language writes a time and a date, for `strftime`.
+    time: String,
+    date: String,
     /// Says once that Dockpost goes on in the background.
     running: String,
 }
@@ -34,15 +45,9 @@ pub struct Settings {
 #[derive(Default)]
 pub struct Desktop {
     settings: Mutex<Option<Settings>>,
-    /// The main window's channel for messages opened from a notification.
-    opened: Listeners<Opened>,
-}
-
-/// A message the user opened from its notification, as the SDK's `show` event names it.
-#[derive(Clone, Serialize)]
-pub struct Opened {
-    account: String,
-    email: serde_json::Value,
+    /// The main window's channel for what the user opens from a notification, as the data of the
+    /// SDK's `show` event.
+    opened: Listeners<Value>,
 }
 
 impl Desktop {
@@ -87,7 +92,7 @@ pub fn set_desktop(app: AppHandle, desktop: State<'_, Desktop>, settings: Settin
 }
 
 #[tauri::command]
-pub fn opened_events(window: tauri::Window, desktop: State<'_, Desktop>, channel: Channel<Opened>) {
+pub fn opened_events(window: tauri::Window, desktop: State<'_, Desktop>, channel: Channel<Value>) {
     desktop.opened.listen(window.label(), channel);
 }
 
@@ -189,9 +194,64 @@ pub fn tell_of_mail(app: &AppHandle, account: &AccountId) {
         return;
     }
     for (title, body, email) in notices(&new, &settings) {
-        let opens = email.map(|email| (account.clone(), email));
+        let opens = email.map(|email| Opens::Email(account.clone(), email));
         notify(title, body, app.clone(), opens);
     }
+}
+
+/// Reminds of events for as long as the app runs, also while the user is looking at Dockpost.
+pub async fn remind(app: AppHandle) {
+    let mut since = None;
+    loop {
+        tokio::time::sleep(REMINDER_CHECK).await;
+        // Before the shell has said what the user chose, reminders wait.
+        let Some(settings) = app.state::<Desktop>().chosen() else {
+            continue;
+        };
+        let now = ZonedDateTime::now();
+        let due =
+            app.state::<AppCore>()
+                .due_reminders(&mut since, now.timestamp(), now.time_zone());
+        match due {
+            Ok(due) if settings.remind => {
+                for reminder in due {
+                    let (title, body) = reminder_text(&reminder, &settings, &now);
+                    let opens = Some(Opens::Event(reminder.view));
+                    notify(title, body, app.clone(), opens);
+                }
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("cannot look for reminders: {e}"),
+        }
+    }
+}
+
+/// The event's title, and when and where it is: its day only if that is not today.
+fn reminder_text(
+    reminder: &Reminder,
+    settings: &Settings,
+    now: &ZonedDateTime,
+) -> (String, String) {
+    let event = &reminder.event;
+    let at = |start: Timestamp, zone: TimeZone, timed: bool| {
+        let start = start.to_zoned_datetime(zone);
+        let date = !timed || start.date() != now.date();
+        let write = |pattern: &str| strtime::format(pattern, &start).unwrap_or_default();
+        let date = date.then(|| write(&settings.date));
+        let time = timed.then(|| write(&settings.time));
+        [date, time].into_iter().flatten().collect::<Vec<_>>()
+    };
+    let mut lines = match event.time {
+        EventTime::Timed { start, .. } => at(start, now.time_zone().clone(), true),
+        EventTime::AllDay { start, .. } => match start.to_zoned_datetime(TimeZone::UTC) {
+            Ok(start) => at(start.timestamp(), TimeZone::UTC, false),
+            Err(_) => Vec::new(),
+        },
+    };
+    lines.extend(Some(event.location.clone()).filter(|l| !l.trim().is_empty()));
+    let title = Some(&event.title).filter(|t| !t.trim().is_empty());
+    let title = title.unwrap_or(&settings.no_title).clone();
+    (title, lines.join(" · "))
 }
 
 /// The notifications for new mail: title, text and the message each opens.
@@ -222,23 +282,32 @@ fn notices(new: &[Email], settings: &Settings) -> Vec<(String, String, Option<St
     new.iter().rev().map(one).collect()
 }
 
-/// Shows a notification; clicking it brings the window back, with the message `opens` names.
-fn notify(title: String, body: String, app: AppHandle, opens: Option<(AccountId, String)>) {
+/// What a click on a notification shows.
+enum Opens {
+    Email(AccountId, String),
+    /// The event as views get it.
+    Event(Value),
+}
+
+/// Shows a notification; clicking it brings the window back, with what it `opens`.
+fn notify(title: String, body: String, app: AppHandle, opens: Option<Opens>) {
     // Waiting for the click blocks a thread until the notification is gone.
     std::thread::spawn(move || {
         let clicked = move || {
             show_main(&app);
-            let Some((account, email)) = &opens else {
-                return;
+            let shown = match &opens {
+                None => return,
+                Some(Opens::Event(event)) => json!({ "kind": "event", "event": event }),
+                Some(Opens::Email(account, email)) => {
+                    match app.state::<AppCore>().email_view(account, email) {
+                        Ok(Some(view)) => {
+                            json!({ "kind": "email", "account": account.0, "email": view })
+                        }
+                        _ => return,
+                    }
+                }
             };
-            if let Ok(Some(view)) = app.state::<AppCore>().email_view(account, email) {
-                let account = account.0.clone();
-                let opened = Opened {
-                    account,
-                    email: view,
-                };
-                app.state::<Desktop>().opened.send_to(MAIN, opened);
-            }
+            app.state::<Desktop>().opened.send_to(MAIN, shown);
         };
         if let Err(e) = show(&title, &body, clicked) {
             eprintln!("cannot show a notification: {e}");
@@ -264,7 +333,6 @@ fn show(title: &str, body: &str, clicked: impl Fn()) -> Result<(), String> {
         .body(&body)
         .icon("dockpost")
         .hint(notify_rust::Hint::DesktopEntry("Dockpost".to_owned()))
-        .hint(notify_rust::Hint::Category("email.arrived".to_owned()))
         .action("default", "Open")
         .show()
         .map_err(|e| e.to_string())?;
@@ -334,17 +402,61 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_few_messages_get_a_notification_each_and_many_get_one() {
-        let settings = Settings {
+    fn settings() -> Settings {
+        Settings {
             notify: true,
+            remind: true,
             background: true,
             open: String::new(),
             quit: String::new(),
             several: "{count} new messages".to_owned(),
             no_subject: "(no subject)".to_owned(),
+            no_title: "(no title)".to_owned(),
+            time: "%-I:%M %p".to_owned(),
+            date: "%d/%m/%Y".to_owned(),
             running: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_reminder_says_when_and_where() {
+        let text = |title: &str, location: &str, time: EventTime| {
+            let event = dockpost_model::Event {
+                account: AccountId("a".to_owned()),
+                remote_id: "e".to_owned(),
+                calendar: "c".to_owned(),
+                series: None,
+                title: title.to_owned(),
+                location: location.to_owned(),
+                description: String::new(),
+                time,
+                time_zone: None,
+                busy: true,
+            };
+            let view = Value::Null;
+            let now = "2027-01-04T09:00[Europe/Berlin]".parse().unwrap();
+            reminder_text(&Reminder { event, view }, &settings(), &now)
         };
+        let timed = |start: &str| EventTime::Timed {
+            start: start.parse().unwrap(),
+            end: "2027-01-06T00:00:00Z".parse().unwrap(),
+        };
+        let day = EventTime::AllDay {
+            start: "2027-01-04".parse().unwrap(),
+            end: "2027-01-05".parse().unwrap(),
+        };
+
+        let today = text("Standup", "Room 4", timed("2027-01-04T08:15:00Z"));
+        assert_eq!(today, ("Standup".to_owned(), "9:15 AM · Room 4".to_owned()));
+        let tomorrow = text(" ", "", timed("2027-01-05T12:00:00Z"));
+        let expected = "05/01/2027 · 1:00 PM".to_owned();
+        assert_eq!(tomorrow, ("(no title)".to_owned(), expected));
+        assert_eq!(text("Fair", "", day).1, "04/01/2027");
+    }
+
+    #[test]
+    fn a_few_messages_get_a_notification_each_and_many_get_one() {
+        let settings = settings();
         let few = [email("new", Some("Sam"), "Hi"), email("old", None, " ")];
 
         let shown = notices(&few, &settings);

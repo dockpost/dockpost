@@ -86,15 +86,15 @@
   // The app shows notifications and the tray itself, in the user's words.
   $effect(() => {
     void shell.desktopChanged;
-    setDesktop(desktopSettings(localStorage, t)).catch(() => {});
+    setDesktop(desktopSettings(localStorage, t, wanted())).catch(() => {});
   });
 
-  // A click on a notification opens its message, as a search result does.
-  onOpened(({ account, email }) => {
-    const view = shell.views.find((v) => v.slot === "mail.view");
+  // A click on a notification opens its message or event, as a search result does.
+  onOpened((data) => {
+    const view = shell.views.find((v) => v.slot === (data.kind === "event" ? "calendar.view" : "mail.view"));
     if (!view) return;
     show(view.id);
-    deliver(view.id, { kind: "event", name: "show", data: { kind: "email", account, email } });
+    deliver(view.id, { kind: "event", name: "show", data });
   }).catch(() => {});
 
   // A first start runs the setup; someone who already has accounts never sees it.

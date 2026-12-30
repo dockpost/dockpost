@@ -100,7 +100,7 @@
   "addons.asks": "Ele pede para:",
   "addons.new": "novo",
   "addons.network": "Acessar {host}",
-  "addons.signsIn": "Configurar contas, cujo login ele gerencia",
+  "addons.signsIn": "Conecta contas e gerencia todos os dados delas{what}. Nunca vê sua senha.",
   "addons.action": "Oferecer “{action}” a outras visões",
   "addons.nothing": "Nada além de mostrar sua visão",
   "addons.cancel": "Cancelar",
@@ -212,11 +212,13 @@
   "accounts.signature": "Assinatura",
   "accounts.identityHelp": "Outras pessoas veem este nome nas suas mensagens. O Outlook.com sempre usa o nome da sua conta Microsoft.",
   "settings.notifications": "Notificar-me sobre novos e-mails",
+  "settings.reminders": "Lembrar-me dos eventos",
   "settings.background": "Continuar em execução quando a janela for fechada",
   "settings.backgroundHelp": "Novos e-mails continuam chegando. Abra ou encerre o Dockpost pelo ícone na bandeja do sistema, ou inicie-o novamente para trazer a janela de volta.",
   "tray.open": "Abrir o Dockpost",
   "command.quit": "Sair do Dockpost",
   "notice.several": "{count} novas mensagens",
   "notice.noSubject": "(sem assunto)",
+  "notice.noTitle": "(sem título)",
   "notice.running": "O Dockpost continua em execução e avisa sobre novos e-mails. Você pode desativar isso nas configurações."
 }

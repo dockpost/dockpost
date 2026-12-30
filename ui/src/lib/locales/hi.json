@@ -99,7 +99,7 @@
   "addons.asks": "यह इनकी अनुमति माँगता है:",
   "addons.new": "नया",
   "addons.network": "{host} से जुड़ना",
-  "addons.signsIn": "खाते सेट अप करना और उनका साइन-इन सँभालना",
+  "addons.signsIn": "खाते जोड़ता है और उनका सारा डेटा सँभालता है{what}। यह आपका पासवर्ड कभी नहीं देखता।",
   "addons.action": "दूसरे दृश्यों को “{action}” उपलब्ध कराना",
   "addons.nothing": "अपना दृश्य दिखाने के अलावा कुछ नहीं",
   "addons.cancel": "रद्द करें",
@@ -210,11 +210,13 @@
   "accounts.signature": "हस्ताक्षर",
   "accounts.identityHelp": "दूसरों को आपके संदेशों पर यह नाम दिखता है। Outlook.com हमेशा आपके Microsoft खाते का नाम इस्तेमाल करता है।",
   "settings.notifications": "मुझे नई मेल की सूचना दें",
+  "settings.reminders": "मुझे कार्यक्रमों की याद दिलाएँ",
   "settings.background": "विंडो बंद होने पर भी चलता रहे",
   "settings.backgroundHelp": "नई मेल आती रहती है। Dockpost को सिस्टम ट्रे में उसके आइकन से खोलें या बंद करें, या विंडो वापस लाने के लिए उसे फिर से शुरू करें।",
   "tray.open": "Dockpost खोलें",
   "command.quit": "Dockpost बंद करें",
   "notice.several": "{count} नए संदेश",
   "notice.noSubject": "(कोई विषय नहीं)",
+  "notice.noTitle": "(कोई शीर्षक नहीं)",
   "notice.running": "Dockpost चलता रहता है और आपको नई मेल की सूचना देता है। आप इसे सेटिंग में बंद कर सकते हैं।"
 }

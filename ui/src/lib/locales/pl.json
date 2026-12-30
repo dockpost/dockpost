@@ -101,7 +101,7 @@
   "addons.asks": "Dodatek prosi o zgodę na:",
   "addons.new": "nowe",
   "addons.network": "Łączenie się z {host}",
-  "addons.signsIn": "Konfigurowanie kont, których logowanie obsługuje",
+  "addons.signsIn": "Łączy konta i obsługuje wszystkie ich dane{what}. Nigdy nie widzi Twojego hasła.",
   "addons.action": "Udostępnianie „{action}” innym widokom",
   "addons.nothing": "Nic poza wyświetlaniem swojego widoku",
   "addons.cancel": "Anuluj",
@@ -214,6 +214,7 @@
   "accounts.signature": "Podpis",
   "accounts.identityHelp": "Inni widzą tę nazwę w Twoich wiadomościach. Outlook.com zawsze używa nazwy z konta Microsoft.",
   "settings.notifications": "Powiadamiaj mnie o nowej poczcie",
+  "settings.reminders": "Przypominaj mi o wydarzeniach",
   "settings.background": "Działaj dalej po zamknięciu okna",
   "settings.backgroundHelp": "Nowa poczta nadal przychodzi. Otwórz lub zakończ Dockpost za pomocą ikony w zasobniku systemowym albo uruchom go ponownie, aby przywrócić okno.",
   "tray.open": "Otwórz Dockpost",
@@ -223,5 +224,6 @@
   "notice.several.many": "{count} nowych wiadomości",
   "notice.several.other": "{count} nowej wiadomości",
   "notice.noSubject": "(brak tematu)",
+  "notice.noTitle": "(bez tytułu)",
   "notice.running": "Dockpost działa dalej i powiadamia o nowej poczcie. Możesz to wyłączyć w ustawieniach."
 }

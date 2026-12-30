@@ -98,7 +98,7 @@
   "addons.asks": "求めている権限:",
   "addons.new": "新規",
   "addons.network": "{host} への接続",
-  "addons.signsIn": "アカウントの設定とサインインの処理",
+  "addons.signsIn": "アカウントに接続し、そのすべてのデータを扱います{what}。パスワードを見ることはありません。",
   "addons.action": "ほかのビューへの「{action}」の提供",
   "addons.nothing": "自身のビューの表示のみ",
   "addons.cancel": "キャンセル",
@@ -208,11 +208,13 @@
   "accounts.signature": "署名",
   "accounts.identityHelp": "この名前はメッセージの相手に表示されます。Outlook.com では常に Microsoft アカウントの名前が使われます。",
   "settings.notifications": "新着メールを通知する",
+  "settings.reminders": "予定をリマインドする",
   "settings.background": "ウィンドウを閉じても実行を続ける",
   "settings.backgroundHelp": "新着メールは引き続き届きます。Dockpost を開く、または終了するには、システムトレイのアイコンを使います。もう一度起動してもウィンドウが戻ります。",
   "tray.open": "Dockpost を開く",
   "command.quit": "Dockpost を終了",
   "notice.several": "{count} 件の新着メッセージ",
   "notice.noSubject": "(件名なし)",
+  "notice.noTitle": "(タイトルなし)",
   "notice.running": "Dockpost は実行を続け、新着メールをお知らせします。設定でオフにできます。"
 }

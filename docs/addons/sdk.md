@@ -305,18 +305,21 @@ Calendars of every account that offers them. Events reach about a year around to
 
 ### calendar.calendars()
 
-`(): Promise<Calendar[]>` · `calendar:read`. With `color`, `isDefault` and `readOnly`.
+`(): Promise<Calendar[]>` · `calendar:read`. With `color`, `isDefault`, `readOnly` and, since
+`calendar.store` 1.1, `reminders`: whether its events can have them.
 
 ### calendar.events()
 
 `({ from, to }): Promise<CalendarEvent[]>` · `calendar:read`. The occurrences
 overlapping the range, at most 62 days. Timed events have instants, all-day events have
-days; `end` is not included. `series` links an occurrence to its series.
+days; `end` is not included. `series` links an occurrence to its series. `reminders` (since
+`calendar.store` 1.1) says how many minutes before the start Dockpost reminds the user.
 
 ### calendar.create()
 
 `({ account, event: EventDetails }): Promise<{ id }>` · `calendar:write`. With
-`recurrence` for a series.
+`recurrence` for a series. `reminders` (since `calendar.store` 1.1) needs a calendar that has them;
+left out, a new event gets the server's defaults and a changed one keeps its own.
 
 ### calendar.update()
 

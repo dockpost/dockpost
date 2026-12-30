@@ -925,3 +925,35 @@ fn keeps_bodies_while_their_email_is_there() {
     cache.remove_emails(&id, &["m2".to_owned()]).unwrap();
     assert_eq!(cache.body(&id, "m2").unwrap(), None);
 }
+
+#[test]
+fn an_all_day_event_reminds_at_midnight_wherever_the_user_is() {
+    let mut cache = Cache::open_in_memory().unwrap();
+    cache.upsert_account(&account()).unwrap();
+    let day = EventTime::AllDay {
+        start: "2027-01-05".parse().unwrap(),
+        end: "2027-01-06".parse().unwrap(),
+    };
+    cache.upsert_events(&[event("fair", "c", day)]).unwrap();
+    let reminders = [
+        ("fair".to_owned(), vec![360, 10_080]),
+        ("gone".to_owned(), vec![5]),
+    ];
+    cache.set_reminders(&account_id(), &reminders).unwrap();
+    let reminds = |cache: &Cache, at: &str| {
+        let at = at.parse().unwrap();
+        !(cache.events_reminding(&account_id(), at, at).unwrap()).is_empty()
+    };
+
+    assert_eq!(
+        cache.reminders(&account_id(), "fair").unwrap(),
+        [360, 10_080]
+    );
+    // Six in the evening before, in Auckland and in Honolulu.
+    assert!(reminds(&cache, "2027-01-04T05:00:00Z"));
+    assert!(reminds(&cache, "2027-01-05T04:00:00Z"));
+    assert!(!reminds(&cache, "2027-01-08T00:00:00Z"));
+
+    cache.upsert_events(&[event("fair", "c", day)]).unwrap();
+    assert!(cache.reminders(&account_id(), "fair").unwrap().is_empty());
+}

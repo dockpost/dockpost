@@ -33,6 +33,7 @@ pub use dockpost_cache::Identity;
 use dockpost_model::{Account, AccountId, Contract, Mailbox};
 use url::{Host, Origin, Url};
 
+pub use calendar::Reminder;
 pub use connections::Socket;
 pub use discovery::{AccountProvider, Service};
 pub use error_info::ErrorInfo;

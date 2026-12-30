@@ -99,7 +99,7 @@
   "addons.asks": "İstediği izinler:",
   "addons.new": "yeni",
   "addons.network": "{host} adresine bağlanma",
-  "addons.signsIn": "Oturum açmasını kendisinin yönettiği hesaplar kurma",
+  "addons.signsIn": "Hesapları bağlar ve tüm verilerini işler{what}. Parolanızı hiçbir zaman görmez.",
   "addons.action": "Diğer görünümlere “{action}” sunma",
   "addons.nothing": "Kendi görünümünü göstermekten başka bir şey istemiyor",
   "addons.cancel": "İptal",
@@ -210,11 +210,13 @@
   "accounts.signature": "İmza",
   "accounts.identityHelp": "Diğer kişiler iletilerinizde bu adı görür. Outlook.com her zaman Microsoft hesabınızın adını kullanır.",
   "settings.notifications": "Yeni postaları bana bildir",
+  "settings.reminders": "Etkinlikleri bana hatırlat",
   "settings.background": "Pencere kapatıldığında çalışmayı sürdür",
   "settings.backgroundHelp": "Yeni postalar gelmeye devam eder. Dockpost'u sistem tepsisindeki simgesinden açın veya kapatın ya da pencereyi geri getirmek için yeniden başlatın.",
   "tray.open": "Dockpost'u aç",
   "command.quit": "Dockpost'tan çık",
   "notice.several": "{count} yeni ileti",
   "notice.noSubject": "(konu yok)",
+  "notice.noTitle": "(başlık yok)",
   "notice.running": "Dockpost çalışmayı sürdürür ve yeni postaları size bildirir. Bunu ayarlardan kapatabilirsiniz."
 }

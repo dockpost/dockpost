@@ -1,7 +1,8 @@
 //! The calendar functions add-on views call through the SDK, on top of the occurrences
 //! providers sync within the window ([ADR 5](../../../docs/decisions/0005-calendar-events-sync-as-occurrences-in-a-window.md)).
 
-use dockpost_model::{Account, AccountId, Calendar, Date, Event, EventTime, Timestamp};
+use dockpost_cache::Cache;
+use dockpost_model::{Account, AccountId, Calendar, Date, Event, EventTime, TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -12,6 +13,17 @@ use crate::{Core, Error};
 const CALENDARS: &str = "calendar.store";
 /// The longest range one `calendar.events` call covers.
 const MAX_RANGE_DAYS: i64 = 62;
+/// Where the cache keeps up to when the user has been reminded, among the add-ons' values.
+const REMINDED: (&str, &str) = ("dockpost", "reminded");
+/// How old that may get while nothing is due, so that it is not written all the time.
+const REMINDED_MS: i64 = 5 * 60_000;
+
+/// An event the user is to be reminded of now.
+pub struct Reminder {
+    pub event: Event,
+    /// The event as views get it.
+    pub view: Value,
+}
 
 impl<T: Transport> Core<T> {
     pub(crate) async fn calendar_call(&self, method: &str, params: Value) -> Result<Value, Error> {
@@ -20,8 +32,13 @@ impl<T: Transport> Core<T> {
             "calendar.calendars" => {
                 let mut views = Vec::new();
                 for account in self.calendar_accounts()? {
+                    let reminders = self.provider(&account.provider)?.reminds();
                     let calendars = self.cache().calendars(&account.id)?;
-                    views.extend(calendars.into_iter().map(CalendarView::from));
+                    views.extend(
+                        calendars
+                            .into_iter()
+                            .map(|c| CalendarView::of(c, reminders)),
+                    );
                 }
                 Ok(to_value(views))
             }
@@ -33,30 +50,41 @@ impl<T: Transport> Core<T> {
                     events.extend(self.cache().events_between(&account.id, from, to)?);
                 }
                 events.sort_by_key(|e| start_key(&e.time));
-                Ok(to_value(events.into_iter().map(EventView::from).collect()))
+                let cache = self.cache();
+                let views = (events.into_iter())
+                    .map(|event| EventView::of(event, &cache))
+                    .collect::<Result<_, _>>()?;
+                Ok(to_value(views))
             }
             "calendar.create" => {
-                let params: Create = serde_json::from_value(params).map_err(invalid)?;
+                let mut params: Create = serde_json::from_value(params).map_err(invalid)?;
                 let account = self.calendar_account(&params.account)?;
+                let reminders = params.event.reminders.take();
                 let details = params.event.into_wit()?;
                 let mut provider = self
                     .provider(&account.provider)?
                     .start_calendar(self.http.clone(), &account)
                     .await?;
-                let id = provider.create(&details).await?;
+                let id = provider.create(&details, reminders.as_deref()).await?;
                 self.sync_calendars(&account).await?;
                 Ok(serde_json::json!({ "id": id }))
             }
             "calendar.update" => {
-                let params: Update = serde_json::from_value(params).map_err(invalid)?;
+                let mut params: Update = serde_json::from_value(params).map_err(invalid)?;
                 let account = self.calendar_account(&params.account)?;
+                let reminders = params.event.reminders.take();
                 let details = params.event.into_wit()?;
                 let mut provider = self
                     .provider(&account.provider)?
                     .start_calendar(self.http.clone(), &account)
                     .await?;
                 provider
-                    .update(&params.id, &details, params.scope.into())
+                    .update(
+                        &params.id,
+                        &details,
+                        reminders.as_deref(),
+                        params.scope.into(),
+                    )
                     .await?;
                 self.sync_calendars(&account).await?;
                 Ok(Value::Null)
@@ -74,6 +102,58 @@ impl<T: Transport> Core<T> {
             }
             _ => Err(Error::UnknownMethod(method.to_owned())),
         }
+    }
+
+    /// The events with a reminder that came since the last call, unless they are over; all-day
+    /// ones start at midnight in `here`. `since` is where the last call stopped.
+    // ponytail: a reminder whose time has passed when its event arrives here never shows.
+    pub fn due_reminders(
+        &self,
+        since: &mut Option<Timestamp>,
+        now: Timestamp,
+        here: &TimeZone,
+    ) -> Result<Vec<Reminder>, Error> {
+        let accounts = self.calendar_accounts()?;
+        let cache = self.cache();
+        let kept = (cache.addon_value(REMINDED.0, REMINDED.1)?)
+            .and_then(|ms| Timestamp::from_millisecond(ms.parse().ok()?).ok());
+        // Nothing is due at the very first look, or after the clock went back.
+        let from = since.or(kept).filter(|from| *from <= now).unwrap_or(now);
+        *since = Some(now);
+        let mut due = Vec::new();
+        for account in accounts {
+            for event in cache.events_reminding(&account.id, from, now)? {
+                let (start, end) = match event.time {
+                    EventTime::Timed { start, end } => (start, end),
+                    EventTime::AllDay { start, end } => {
+                        let midnight =
+                            |day: Date| Some(day.to_zoned_datetime(here.clone()).ok()?.timestamp());
+                        let (Some(start), Some(end)) = (midnight(start), midnight(end)) else {
+                            continue;
+                        };
+                        (start, end)
+                    }
+                };
+                let comes = |minutes: u32| start.as_millisecond() - i64::from(minutes) * 60_000;
+                let since = from.as_millisecond() + 1..=now.as_millisecond();
+                let minutes = cache.reminders(&account.id, &event.remote_id)?;
+                // One without a length is over as soon as it starts.
+                if end.max(start) >= now && minutes.into_iter().any(|m| since.contains(&comes(m))) {
+                    let view = EventView::of(event.clone(), &cache)?;
+                    let view = serde_json::to_value(view).expect("views always serialize");
+                    due.push(Reminder { event, view });
+                }
+            }
+        }
+        if !due.is_empty()
+            || kept.is_none_or(|kept| {
+                (now.as_millisecond() - kept.as_millisecond()).abs() > REMINDED_MS
+            })
+        {
+            let now = now.as_millisecond().to_string();
+            cache.set_addon_value(REMINDED.0, REMINDED.1, Some(&now))?;
+        }
+        Ok(due)
     }
 
     fn calendar_accounts(&self) -> Result<Vec<Account>, Error> {
@@ -122,10 +202,12 @@ struct CalendarView {
     color: Option<String>,
     is_default: bool,
     read_only: bool,
+    /// Whether its events can have reminders.
+    reminders: bool,
 }
 
-impl From<Calendar> for CalendarView {
-    fn from(c: Calendar) -> Self {
+impl CalendarView {
+    fn of(c: Calendar, reminders: bool) -> Self {
         Self {
             account: c.account.0,
             id: c.remote_id,
@@ -133,6 +215,7 @@ impl From<Calendar> for CalendarView {
             color: c.color,
             is_default: c.is_default,
             read_only: c.read_only,
+            reminders,
         }
     }
 }
@@ -153,15 +236,18 @@ pub(crate) struct EventView {
     end: String,
     time_zone: Option<String>,
     busy: bool,
+    /// Minutes before the start.
+    reminders: Vec<u32>,
 }
 
-impl From<Event> for EventView {
-    fn from(e: Event) -> Self {
+impl EventView {
+    pub(crate) fn of(e: Event, cache: &Cache) -> Result<Self, Error> {
+        let reminders = cache.reminders(&e.account, &e.remote_id)?;
         let (all_day, start, end) = match e.time {
             EventTime::AllDay { start, end } => (true, start.to_string(), end.to_string()),
             EventTime::Timed { start, end } => (false, start.to_string(), end.to_string()),
         };
-        Self {
+        Ok(Self {
             account: e.account.0,
             id: e.remote_id,
             calendar: e.calendar,
@@ -174,7 +260,8 @@ impl From<Event> for EventView {
             end,
             time_zone: e.time_zone,
             busy: e.busy,
-        }
+            reminders,
+        })
     }
 }
 
@@ -219,6 +306,8 @@ struct Details {
     #[serde(default = "busy")]
     busy: bool,
     recurrence: Option<Recurrence>,
+    /// Left out, they stay as they are, or as the server would have them.
+    reminders: Option<Vec<u32>>,
 }
 
 fn busy() -> bool {

@@ -75,6 +75,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_account_identity.sql"),
     include_str!("../migrations/0011_email_by_thread.sql"),
     include_str!("../migrations/0012_email_body.sql"),
+    include_str!("../migrations/0013_event_reminder.sql"),
 ];
 
 /// How the user signs messages from an account; empty where nothing is set.
@@ -743,6 +744,58 @@ impl Cache {
             )?;
         }
         Ok(tx.commit()?)
+    }
+
+    /// Keeps the reminders of events that have just been stored, in minutes before the start.
+    pub fn set_reminders(
+        &mut self,
+        account: &AccountId,
+        reminders: &[(String, Vec<u32>)],
+    ) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for (event, minutes) in reminders {
+            for minutes in minutes {
+                // A provider may name an event it did not send.
+                tx.execute(
+                    "INSERT OR IGNORE INTO event_reminder (account, event, minutes)
+                     SELECT account, remote_id, ?3 FROM event WHERE account = ?1 AND remote_id = ?2",
+                    params![account.0, event, minutes],
+                )?;
+            }
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// How many minutes before its start to remind of an event, the nearest first.
+    pub fn reminders(&self, account: &AccountId, event: &str) -> Result<Vec<u32>, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT minutes FROM event_reminder WHERE account = ?1 AND event = ?2 ORDER BY minutes",
+        )?;
+        let rows = statement.query_map(params![account.0, event], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The events with a reminder that may come between `from` and `to`, with a day's margin
+    /// for all-day events, whose start depends on where the user is.
+    pub fn events_reminding(
+        &self,
+        account: &AccountId,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> Result<Vec<Event>, Error> {
+        const DAY: i64 = 86_400_000;
+        let mut statement = self.conn.prepare_cached(&format!(
+            "SELECT {EVENT_COLUMNS} FROM event WHERE account = ?1 AND EXISTS (
+                SELECT 1 FROM event_reminder r
+                WHERE r.account = event.account AND r.event = event.remote_id
+                  AND start_ms - r.minutes * 60000 BETWEEN ?2 - all_day * {DAY} AND ?3 + all_day * {DAY})
+             ORDER BY start_ms, remote_id"
+        ))?;
+        let rows = statement.query_map(
+            params![account.0, from.as_millisecond(), to.as_millisecond()],
+            event_row,
+        )?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn remove_events(&mut self, account: &AccountId, ids: &[String]) -> Result<(), Error> {

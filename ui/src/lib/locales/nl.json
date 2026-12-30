@@ -99,7 +99,7 @@
   "addons.asks": "De add-on vraagt om:",
   "addons.new": "nieuw",
   "addons.network": "Verbinding te maken met {host}",
-  "addons.signsIn": "Accounts in te stellen en de aanmelding ervan af te handelen",
+  "addons.signsIn": "Verbindt accounts en verwerkt al hun gegevens{what}. Je wachtwoord krijgt het nooit te zien.",
   "addons.action": "“{action}” aan te bieden aan andere weergaven",
   "addons.nothing": "Niets anders dan de eigen weergave te tonen",
   "addons.cancel": "Annuleren",
@@ -210,11 +210,13 @@
   "accounts.signature": "Handtekening",
   "accounts.identityHelp": "Anderen zien deze naam bij je berichten. Outlook.com gebruikt altijd de naam van je Microsoft-account.",
   "settings.notifications": "Mij waarschuwen bij nieuwe e-mail",
+  "settings.reminders": "Mij aan afspraken herinneren",
   "settings.background": "Actief blijven als het venster is gesloten",
   "settings.backgroundHelp": "Nieuwe e-mail blijft binnenkomen. Open of sluit Dockpost af via het pictogram in het systeemvak, of start het opnieuw om het venster terug te halen.",
   "tray.open": "Dockpost openen",
   "command.quit": "Dockpost afsluiten",
   "notice.several": "{count} nieuwe berichten",
   "notice.noSubject": "(geen onderwerp)",
+  "notice.noTitle": "(geen titel)",
   "notice.running": "Dockpost blijft actief en waarschuwt je bij nieuwe e-mail. Je kunt dat in de instellingen uitschakelen."
 }

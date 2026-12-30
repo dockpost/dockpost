@@ -28,18 +28,18 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.9.0;
-                export dockpost:provider/mail-attachments@1.9.0;
-                export dockpost:provider/mail-files@1.9.0;
-                export dockpost:provider/mail-recipients@1.9.0;
-                export dockpost:provider/mail-headers@1.9.0;
-                export dockpost:provider/mail-bodies@1.9.0;
-                export dockpost:provider/mail-search@1.9.0;
-                export dockpost:provider/mail-embedded@1.9.0;
-                export dockpost:provider/mail-folders@1.9.0;
-                export dockpost:provider/mail-rules@1.9.0;
-                export dockpost:provider/mail-attachment-data@1.9.0;
-                export dockpost:provider/mail-watch@1.9.0;
+                include dockpost:provider/mail-html-provider@1.10.0;
+                export dockpost:provider/mail-attachments@1.10.0;
+                export dockpost:provider/mail-files@1.10.0;
+                export dockpost:provider/mail-recipients@1.10.0;
+                export dockpost:provider/mail-headers@1.10.0;
+                export dockpost:provider/mail-bodies@1.10.0;
+                export dockpost:provider/mail-search@1.10.0;
+                export dockpost:provider/mail-embedded@1.10.0;
+                export dockpost:provider/mail-folders@1.10.0;
+                export dockpost:provider/mail-rules@1.10.0;
+                export dockpost:provider/mail-attachment-data@1.10.0;
+                export dockpost:provider/mail-watch@1.10.0;
             }
         ",
         path: "../../wit",
@@ -70,7 +70,7 @@ mod account_bindings {
 /// Calendar providers, built on the same imports.
 mod calendar_bindings {
     wasmtime::component::bindgen!({
-        world: "calendar-provider",
+        world: "calendar-reminders-provider",
         path: "../../wit",
         imports: { default: async },
         exports: { default: async },
@@ -115,6 +115,7 @@ use bindings::exports::dockpost::provider::mail_rules as rules;
 use bindings::exports::dockpost::provider::mail_search as search;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 use bindings::exports::dockpost::provider::mail_watch as watch;
+use calendar_bindings::exports::dockpost::provider::calendar_reminders as reminders;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
 pub(crate) use tasks_bindings::exports::dockpost::provider::tasks_store as tasks;
 
@@ -260,6 +261,14 @@ struct MailPre<T: Transport> {
     watch: Option<watch::GuestIndices>,
 }
 
+/// A calendar provider's component, ready to instantiate.
+struct CalendarPre<T: Transport> {
+    pre: InstancePre<HostState<T>>,
+    store: calendar::GuestIndices,
+    /// Since provider 1.10; older components know no reminders.
+    reminders: Option<reminders::GuestIndices>,
+}
+
 /// A loaded provider add-on, ready to sign accounts in and serve them.
 pub(crate) struct Provider<T: Transport> {
     /// The add-on ID accounts it serves are stored under.
@@ -269,7 +278,7 @@ pub(crate) struct Provider<T: Transport> {
     /// Only for providers of `mail.store`.
     mail: Option<MailPre<T>>,
     /// Only for providers of `calendar.store`.
-    calendar: Option<calendar_bindings::CalendarProviderPre<HostState<T>>>,
+    calendar: Option<CalendarPre<T>>,
     /// Only for providers of `tasks.store`.
     tasks: Option<tasks_bindings::TasksProviderPre<HostState<T>>>,
     data: Arc<Mutex<AddonData>>,
@@ -341,7 +350,13 @@ impl<T: Transport> Provider<T> {
             account: manifest.contributes.account.clone(),
             signs_in: account_bindings::AccountProviderPre::new(pre.clone()).map_err(addon)?,
             calendar: serves("calendar.store")
-                .then(|| calendar_bindings::CalendarProviderPre::new(pre.clone()))
+                .then(|| -> wasmtime::Result<_> {
+                    Ok(CalendarPre {
+                        store: calendar::GuestIndices::new(&pre)?,
+                        reminders: reminders::GuestIndices::new(&pre).ok(),
+                        pre: pre.clone(),
+                    })
+                })
                 .transpose()
                 .map_err(addon)?,
             tasks: serves("tasks.store")
@@ -569,6 +584,9 @@ impl<T: Transport> Provider<T> {
             mail.data = None;
             mail.watch = None;
         }
+        if let Some(calendar) = &mut self.calendar {
+            calendar.reminders = None;
+        }
     }
 
     /// Whether messages with files can go out through it.
@@ -603,6 +621,13 @@ impl<T: Transport> Provider<T> {
         self.calendar.is_some()
     }
 
+    /// Whether its events can have reminders.
+    pub(crate) fn reminds(&self) -> bool {
+        self.calendar
+            .as_ref()
+            .is_some_and(|c| c.reminders.is_some())
+    }
+
     /// A fresh calendar instance serving `account`.
     pub(crate) async fn start_calendar(
         &self,
@@ -614,10 +639,18 @@ impl<T: Transport> Provider<T> {
             .as_ref()
             .ok_or_else(|| Error::Addon(format!("{} serves no calendars", self.id)))?;
         let mut store = self.account_store(http, account).await?;
-        let bindings = within(self.limits, pre.instantiate_async(&mut store)).await?;
+        let instance = within(self.limits, pre.pre.instantiate_async(&mut store)).await?;
+        let calendars = pre.store.load(&mut store, &instance).map_err(addon)?;
+        let reminders = pre
+            .reminders
+            .as_ref()
+            .map(|reminders| reminders.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(CalendarInstance {
             store,
-            bindings,
+            calendars,
+            reminders,
             limits: self.limits,
             account: calendar::Account {
                 remote_id: account.remote_id.clone(),
@@ -671,27 +704,43 @@ impl<T: Transport> Provider<T> {
 /// One running calendar provider instance for one account.
 pub(crate) struct CalendarInstance<T: Transport> {
     store: Store<HostState<T>>,
-    bindings: calendar_bindings::CalendarProvider,
+    calendars: calendar::Guest,
+    reminders: Option<reminders::Guest>,
     account: calendar::Account,
     limits: Limits,
 }
 
 impl<T: Transport> CalendarInstance<T> {
+    /// The changes, and the reminders of the events in them if the provider knows any.
     pub(crate) async fn sync(
         &mut self,
         state: Option<&str>,
         window: calendar::Span,
-    ) -> Result<calendar::Changes, Error> {
+    ) -> Result<(calendar::Changes, Vec<(String, Vec<u32>)>), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let calendars = self.bindings.dockpost_provider_calendar_store();
-        let call = calendars.call_sync(&mut self.store, &self.account, state, window);
-        Ok(within(self.limits, call).await??)
+        let Some(reminders) = &self.reminders else {
+            let calendars = &self.calendars;
+            let call = calendars.call_sync(&mut self.store, &self.account, state, window);
+            return Ok((within(self.limits, call).await??, Vec::new()));
+        };
+        let call = reminders.call_sync(&mut self.store, &self.account, state, window);
+        let synced = within(self.limits, call).await??;
+        let reminders = synced.reminders.into_iter().map(|r| (r.event, r.minutes));
+        Ok((synced.changes, reminders.collect()))
     }
 
-    pub(crate) async fn create(&mut self, details: &calendar::Details) -> Result<String, Error> {
+    pub(crate) async fn create(
+        &mut self,
+        details: &calendar::Details,
+        minutes: Option<&[u32]>,
+    ) -> Result<String, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let calendars = self.bindings.dockpost_provider_calendar_store();
-        let call = calendars.call_create(&mut self.store, &self.account, details);
+        let Some(reminders) = &self.reminders else {
+            no_reminders(minutes)?;
+            let call = (self.calendars).call_create(&mut self.store, &self.account, details);
+            return Ok(within(self.limits, call).await??);
+        };
+        let call = reminders.call_create(&mut self.store, &self.account, details, minutes);
         Ok(within(self.limits, call).await??)
     }
 
@@ -699,11 +748,17 @@ impl<T: Transport> CalendarInstance<T> {
         &mut self,
         event: &str,
         details: &calendar::Details,
+        minutes: Option<&[u32]>,
         scope: calendar::Scope,
     ) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let calendars = self.bindings.dockpost_provider_calendar_store();
-        let call = calendars.call_update(&mut self.store, &self.account, event, details, scope);
+        let (store, account) = (&mut self.store, &self.account);
+        let Some(reminders) = &self.reminders else {
+            no_reminders(minutes)?;
+            let call = (self.calendars).call_update(store, account, event, details, scope);
+            return Ok(within(self.limits, call).await??);
+        };
+        let call = reminders.call_update(store, account, event, details, minutes, scope);
         Ok(within(self.limits, call).await??)
     }
 
@@ -713,9 +768,18 @@ impl<T: Transport> CalendarInstance<T> {
         scope: calendar::Scope,
     ) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
-        let calendars = self.bindings.dockpost_provider_calendar_store();
+        let calendars = &self.calendars;
         let call = calendars.call_remove(&mut self.store, &self.account, event, scope);
         Ok(within(self.limits, call).await??)
+    }
+}
+
+fn no_reminders(minutes: Option<&[u32]>) -> Result<(), Error> {
+    match minutes {
+        Some([_, ..]) => Err(Error::InvalidParams(
+            "this account's events have no reminders".into(),
+        )),
+        _ => Ok(()),
     }
 }
 

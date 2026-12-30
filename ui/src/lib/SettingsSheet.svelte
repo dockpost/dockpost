@@ -49,7 +49,7 @@
   {#key shell.sheet}<Preferences />{/key}
 
   <div class="desktop">
-    {#each ["notifications", "background"] as const as choice (choice)}
+    {#each ["notifications", "reminders", "background"] as const as choice (choice)}
       <label class="check">
         <input
           type="checkbox"

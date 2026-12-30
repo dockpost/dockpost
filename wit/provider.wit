@@ -1,4 +1,4 @@
-package dockpost:provider@1.9.0;
+package dockpost:provider@1.10.0;
 
 /// HTTP on an add-on's behalf, provided by the core. The core allows only the
 /// origin of the account being served, with its credentials attached, and the
@@ -731,6 +731,34 @@ interface mail-watch {
     wait: func(account: account) -> result<news, error>;
 }
 
+/// Implemented by calendar providers whose events have reminders. Since 1.10. The core then
+/// calls these instead of the functions with the same names in `calendar-store`.
+interface calendar-reminders {
+    use types.{account, error};
+    use calendar-store.{changes, details, scope, span};
+
+    /// How many minutes before its start to remind of an event; an all-day one starts at
+    /// midnight where the user is. A server that keeps fewer takes the first ones.
+    record reminders {
+        event: string,
+        minutes: list<u32>,
+    }
+
+    record synced {
+        changes: changes,
+        /// Of the events in `changes`; one that is missing here has no reminders.
+        reminders: list<reminders>,
+    }
+
+    sync: func(account: account, state: option<string>, window: span) -> result<synced, error>;
+
+    /// `none` leaves the reminders to the server's defaults.
+    create: func(account: account, event: details, reminders: option<list<u32>>) -> result<string, error>;
+
+    /// `none` leaves the reminders as they are.
+    update: func(account: account, event: string, details: details, reminders: option<list<u32>>, scope: scope) -> result<_, error>;
+}
+
 /// A provider add-on: it signs accounts in and serves the contracts they offer.
 world account-provider {
     import http;
@@ -821,6 +849,12 @@ world mail-watch-provider {
 world calendar-provider {
     include account-provider;
     export calendar-store;
+}
+
+/// A provider add-on that serves calendars with reminders. Since 1.10.
+world calendar-reminders-provider {
+    include calendar-provider;
+    export calendar-reminders;
 }
 
 /// A provider add-on that serves mail and calendars.
