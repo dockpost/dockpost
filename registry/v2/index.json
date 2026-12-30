@@ -514,6 +514,25 @@
             "Opens the form again if the server refuses an event",
             "Comes in twelve more languages"
           ]
+        },
+        {
+          "version": "0.5.0",
+          "url": "https://github.com/dockpost/dockcalendar/releases/download/v0.5.0/dockpost.calendar-0.5.0.zip",
+          "sha256": "e74f5f341a9473a46f3374b7f687db8a003bbd456b8c225aa04e4ac180ce144c",
+          "requires": [
+            "calendar.store ^1"
+          ],
+          "permissions": [
+            "calendar:read",
+            "calendar:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Month view",
+            "Dates and times can be typed, such as \"1015\"",
+            "Reminders for events, with Dockpost 0.17"
+          ]
         }
       ]
     },
@@ -746,6 +765,18 @@
             "Create, rename, move and delete folders.",
             "Rules for incoming mail on servers with Sieve; a script you have already keeps running."
           ]
+        },
+        {
+          "version": "0.11.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.11.0/dockpost.jmap-0.11.0.zip",
+          "sha256": "dfd61c0f4b44b4d7f007c58ebdc2e6b20bd158e635c7606203b07a6b3f7358f5",
+          "requires": [],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Reads and saves the reminders of events."
+          ]
         }
       ]
     },
@@ -890,6 +921,21 @@
           "changes": [
             "Create, rename, move and delete folders.",
             "Rules for incoming mail. An account you added before needs one more permission for them: remove it and add it again."
+          ]
+        },
+        {
+          "version": "0.10.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.10.0/dockpost.graph-0.10.0.zip",
+          "sha256": "6b0fc2b4b6609040a2bfa197723a854b1a83bd2ed73d307152225c4cbf98fda2",
+          "requires": [],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Reads and saves the reminder of an event."
           ]
         }
       ]

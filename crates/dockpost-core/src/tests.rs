@@ -3166,20 +3166,18 @@ async fn keeps_an_outlook_calendar_through_graph() {
         serde_json::json!({ "account": id.0, "event": weekly }),
     )
     .await;
-    // An older add-on has no reminders; Outlook keeps one.
+    // Outlook keeps one reminder.
     let calendars = call("calendar.calendars", serde_json::json!(null)).await;
-    let reminds = calendars[0]["reminders"] == true;
+    assert_eq!(calendars[0]["reminders"], true);
     let mut details = details;
-    if reminds {
-        assert_eq!(core.cache().reminders(id, "AAMkOcc1").unwrap(), [15]);
-        assert!(
-            core.cache()
-                .reminders(id, "AAMkHoliday")
-                .unwrap()
-                .is_empty()
-        );
-        details["reminders"] = serde_json::json!([30, 60]);
-    }
+    assert_eq!(core.cache().reminders(id, "AAMkOcc1").unwrap(), [15]);
+    assert!(
+        core.cache()
+            .reminders(id, "AAMkHoliday")
+            .unwrap()
+            .is_empty()
+    );
+    details["reminders"] = serde_json::json!([30, 60]);
     // Moving one occurrence half an hour on moves the whole series by as much.
     call(
         "calendar.update",
@@ -3207,10 +3205,8 @@ async fn keeps_an_outlook_calendar_through_graph() {
         .collect();
     let created = &bodies[0];
     assert!(created["isReminderOn"].is_null());
-    if reminds {
-        assert_eq!(bodies[1]["isReminderOn"], true);
-        assert_eq!(bodies[1]["reminderMinutesBeforeStart"], 30);
-    }
+    assert_eq!(bodies[1]["isReminderOn"], true);
+    assert_eq!(bodies[1]["reminderMinutesBeforeStart"], 30);
     assert_eq!(
         created["start"],
         serde_json::json!({ "dateTime": "2026-12-14T10:30:00", "timeZone": "Europe/Berlin" })

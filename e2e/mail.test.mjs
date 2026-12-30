@@ -456,21 +456,86 @@ test("dragging an event moves it with Undo and opens no form; the end follows th
     await waitFor(async () => (await label().catch(() => "")) === before);
 
     await driver.findElement(event).click();
-    await driver.wait(until.elementLocated(By.css('[role="dialog"] input[type="date"]')), 10_000, "a click no longer opens the event");
-    const set = (index, next) =>
-      driver.executeScript(
-        `const input = document.querySelectorAll('[role="dialog"] input[type="date"], [role="dialog"] input[type="time"]')[arguments[0]];
-        input.value = arguments[1];
-        input.dispatchEvent(new Event("input", { bubbles: true }));`,
-        index,
-        next,
-      );
-    await set(0, "2027-03-04");
-    await set(1, "09:15");
-    const times = await driver.executeScript(`return [...document.querySelectorAll('[role="dialog"] input[type="date"], [role="dialog"] input[type="time"]')].map((i) => i.value)`);
-    assert.deepEqual(times, ["2027-03-04", "09:15", "2027-03-04", "10:15"]);
+    const fields = By.css('[role="dialog"] .when input');
+    await driver.wait(until.elementLocated(fields), 10_000, "a click no longer opens the event");
+    const type = async (index, text) => {
+      await (await driver.findElements(fields))[index].click();
+      await driver.actions().sendKeys(text).perform();
+    };
+    const shown = async () => Promise.all((await driver.findElements(fields)).map((field) => field.getProperty("value")));
+    await type(0, "2027-03-04");
+    await type(1, "915");
+    await type(3, "1015");
+    await (await driver.findElements(fields))[2].click();
+    assert.deepEqual((await shown()).map((text) => text.replace(/\s/g, " ")), ["Thu, 3/4/2027", "9:15 AM", "Thu, 3/4/2027", "10:15 AM"]);
+    // One click chooses a day, and another a time; the end follows the start.
+    await (await driver.findElements(fields))[0].click();
+    await driver.findElement(By.css('.popup button[aria-label="Friday, March 5, 2027"]')).click();
+    await (await driver.findElements(fields))[1].click();
+    await driver.findElement(By.xpath('//*[@role="listbox"]//button[starts-with(normalize-space(.), "11:30")]')).click();
+    assert.deepEqual((await shown()).map((text) => text.replace(/\s/g, " ")), ["Fri, 3/5/2027", "11:30 AM", "Fri, 3/5/2027", "12:30 PM"]);
     await driver.findElement(By.xpath('//form//button[normalize-space(.)="Cancel"]')).click();
   });
+});
+
+test("the month shows the events, opens a day and moves an event to another one", { skip }, async () => {
+  const chip = By.xpath(`//button[contains(@class, "chip")][contains(., "${SUBJECT}")]`);
+  const dayOf = () =>
+    driver.executeScript("return arguments[0].closest('.date').querySelector('.number').getAttribute('aria-label')", driver.findElement(chip));
+  await inView("Calendar", async () => {
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Today"]')).click();
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Month"]')).click();
+    await waitFor(async () => (await driver.findElements(By.css(".date"))).length === 42);
+    // Events of earlier runs may leave no room for this one.
+    await driver.executeScript("window.resizeTo?.(1900, 1190)");
+    const at = await driver.wait(until.elementLocated(chip), 10_000, "the event is not in the month");
+    const before = await dayOf();
+    const { width } = await driver.findElement(By.css(".date")).getRect();
+    const sunday = before.startsWith("Sunday");
+    await driver.actions().move({ origin: at }).press().move({ origin: "pointer", x: 10 }).move({ origin: "pointer", x: Math.round(sunday ? -width : width) - 10 }).release().perform();
+    await waitFor(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Event moved")]')));
+    assert.notEqual(await dayOf(), before);
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Undo"]')).click();
+    await waitFor(async () => (await dayOf().catch(() => "")) === before);
+    await driver.findElement(By.css(".number.today")).click();
+    await waitFor(async () => (await driver.findElements(By.css(".column"))).length === 1);
+    await driver.findElement(By.xpath('//button[normalize-space(.)="Week"]')).click();
+  });
+});
+
+test("a chosen reminder reaches the server, and a due one shows and opens its event", { skip }, async () => {
+  const calendars = (name, args) => jmap([[`CalendarEvent/${name}`, args]], ["calendars"]).then(([result]) => result);
+  const title = `${SUBJECT} now`;
+  const alerts = { 1: { "@type": "Alert", action: "display", trigger: { "@type": "OffsetTrigger", offset: "PT0S" } } };
+  let added;
+  const ours = async (title) => (await calendars("get", { ids: null })).list.find((e) => e.title === title);
+  await inView("Calendar", async () => {
+    const event = By.xpath(`//button[contains(@class, "event")][.//strong[normalize-space(.)="${SUBJECT}"]]`);
+    await driver.executeScript("arguments[0].click()", await driver.wait(until.elementLocated(event), 10_000));
+    const reminder = await driver.wait(until.elementLocated(By.xpath('//form//label[span[normalize-space(.)="Reminder"]]/select')), 10_000, "no reminders to choose");
+    assert.equal(await reminder.findElement(By.css("option:checked")).getText(), "15 minutes before");
+    await reminder.findElement(By.xpath('option[normalize-space(.)="1 hour before"]')).click();
+    // Saving also fetches the other event, whose reminder is due soon.
+    const { created } = await calendars("set", { create: { new: { "@type": "Event", calendarIds: (await ours(SUBJECT)).calendarIds, title, start: new Date(Date.now() + 20_000).toISOString().slice(0, 19), timeZone: "Etc/UTC", duration: "PT1H", alerts } } });
+    added = created?.new?.id;
+    assert.ok(added, "the server did not take the event");
+    await driver.findElement(By.css('form button[type="submit"]')).click();
+    const offsets = async () => Object.values((await ours(SUBJECT)).alerts ?? {}).map((alert) => alert.trigger.offset);
+    await waitFor(async () => ["-PT60M", "-PT1H"].includes((await offsets()).join()));
+  });
+
+  const told = () => desktop.shown.find((notice) => notice.title === title);
+  await driver.wait(told, 60_000, "no reminder");
+  assert.match(told().body, /^\d{1,2}:\d{2} [AP]M$/);
+  await driver.findElement(By.css('nav.rail button[aria-label="Tasks"]')).click();
+  desktop.click(told());
+  const frame = await driver.findElement(By.css('iframe[title="Calendar"]'));
+  await driver.wait(until.elementIsVisible(frame), 10_000, "calendar not shown");
+  await inView("Calendar", async () => {
+    await waitFor(async () => (await driver.findElement(By.css("form input.title")).getProperty("value").catch(() => "")) === title);
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Cancel"]')).click();
+  });
+  await calendars("set", { destroy: [added] });
 });
 
 test("the account's tasks come over CalDAV: added, edited and completed on the server", { skip }, async () => {

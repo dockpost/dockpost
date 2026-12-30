@@ -58,8 +58,7 @@ async fn keeps_a_calendar_on_a_real_server() {
     client.sync().await;
     let calendars = client.across("calendar.calendars", json!({})).await;
     let calendar = calendars[0]["id"].as_str().expect("a calendar").to_owned();
-    // An older add-on has none.
-    let reminds = calendars[0]["reminders"] == true;
+    assert_eq!(calendars[0]["reminders"], true);
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -89,17 +88,13 @@ async fn keeps_a_calendar_on_a_real_server() {
         "end": dockpost_model::Timestamp::from_millisecond(now + 86_400_000 + 900_000)
             .unwrap().to_string(),
         "timeZone": "Europe/Berlin", "recurrence": { "frequency": "weekly", "count": 4 } });
-    if reminds {
-        event["reminders"] = json!([15, 1440]);
-    }
+    event["reminders"] = json!([15, 1440]);
     client
         .call("calendar.create", json!({ "event": event.clone() }))
         .await;
     let found = series(&client.across("calendar.events", month.clone()).await);
     assert_eq!(found.len(), 4, "{found:?}");
-    if reminds {
-        assert_eq!(reminders(&found), vec![json!([15, 1440]); 4]);
-    }
+    assert_eq!(reminders(&found), vec![json!([15, 1440]); 4]);
 
     // One occurrence renamed, another removed, and the series stays.
     let mut renamed = event.clone();
@@ -107,9 +102,7 @@ async fn keeps_a_calendar_on_a_real_server() {
     renamed["start"] = found[1]["start"].clone();
     renamed["end"] = found[1]["end"].clone();
     renamed.as_object_mut().unwrap().remove("recurrence");
-    if reminds {
-        renamed["reminders"] = json!([]);
-    }
+    renamed["reminders"] = json!([]);
     client
         .call(
             "calendar.update",
@@ -129,24 +122,22 @@ async fn keeps_a_calendar_on_a_real_server() {
         [json!(title), json!(format!("Retro {stamp}")), json!(title)],
         "{changed:?}"
     );
-    if reminds {
-        let kept = [json!([15, 1440]), json!([]), json!([15, 1440])];
-        assert_eq!(reminders(&changed), kept);
-        // Left out, they stay, those of the changed occurrence too.
-        for (at, title) in [(1, "Review"), (0, "Standup")] {
-            let mut again = event.clone();
-            again["title"] = json!(format!("{title} {stamp}"));
-            again["start"] = changed[at]["start"].clone();
-            again["end"] = changed[at]["end"].clone();
-            again.as_object_mut().unwrap().remove("recurrence");
-            again.as_object_mut().unwrap().remove("reminders");
-            let scope = ["series", "occurrence"][at];
-            let update = json!({ "id": changed[at]["id"], "event": again, "scope": scope });
-            client.call("calendar.update", update).await;
-        }
-        let changed = series(&client.across("calendar.events", month.clone()).await);
-        assert_eq!(reminders(&changed), kept, "{changed:?}");
+    let kept = [json!([15, 1440]), json!([]), json!([15, 1440])];
+    assert_eq!(reminders(&changed), kept);
+    // Left out, they stay, those of the changed occurrence too.
+    for (at, title) in [(1, "Review"), (0, "Standup")] {
+        let mut again = event.clone();
+        again["title"] = json!(format!("{title} {stamp}"));
+        again["start"] = changed[at]["start"].clone();
+        again["end"] = changed[at]["end"].clone();
+        again.as_object_mut().unwrap().remove("recurrence");
+        again.as_object_mut().unwrap().remove("reminders");
+        let scope = ["series", "occurrence"][at];
+        let update = json!({ "id": changed[at]["id"], "event": again, "scope": scope });
+        client.call("calendar.update", update).await;
     }
+    let changed = series(&client.across("calendar.events", month.clone()).await);
+    assert_eq!(reminders(&changed), kept, "{changed:?}");
 
     client
         .call(
