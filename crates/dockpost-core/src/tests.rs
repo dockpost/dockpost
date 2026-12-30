@@ -1220,6 +1220,50 @@ async fn archiving_moves_the_email_on_the_server_and_in_the_cache() {
 }
 
 #[tokio::test]
+async fn many_emails_are_marked_at_once_and_a_refused_one_goes_back() {
+    let first = jmap(&[
+        mailboxes("m1", &["inbox-id"]),
+        query(&["e1", "e2"]),
+        emails("s1", &[("e1", "One"), ("e2", "Two")]),
+    ]);
+    let set = |answer: serde_json::Value| jmap(&[serde_json::json!(["Email/set", answer])]);
+    let updated = set(serde_json::json!({
+        "accountId": "A13824", "oldState": "s1", "newState": "s2", "updated": { "e1": null }
+    }));
+    let refused = set(serde_json::json!({
+        "accountId": "A13824", "oldState": "s2", "newState": "s2",
+        "notUpdated": { "e2": { "type": "forbidden" } }
+    }));
+    let server = server("sync.example.com")
+        .route(API, 200, None, &first)
+        .route(API, 200, None, &updated)
+        .route(API, 200, None, &refused);
+    let (core, id) = synced_account(server).await;
+    core.sync_account(&id).await.unwrap();
+    let flags = |email: &str| core.cache().email(&id, email).unwrap().unwrap().flags;
+    let unread = || core.cache().mailboxes(&id).unwrap()[0].unread;
+    let (was, before) = (flags("e2").seen, unread());
+
+    let refusal = core
+        .addon_call(
+            &addon(r#"["mail:write"]"#),
+            "mail.mark",
+            serde_json::json!({ "account": id.0, "emails": ["e1", "e2", "e1"], "seen": !was }),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(refusal.to_string().contains("forbidden"), "{refusal}");
+    assert_eq!((flags("e1").seen, flags("e2").seen), (!was, was));
+    assert_eq!(
+        unread().abs_diff(before),
+        1,
+        "each counts once, the refused one not at all"
+    );
+    assert!(core.cache().outbox(&id).unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn add_ons_keep_settings_of_their_own_without_any_permission() {
     let core = core(FakeServer::default());
     let mine = addon("[]");

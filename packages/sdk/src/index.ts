@@ -436,6 +436,11 @@ export interface Dockpost {
     /** Moves an email or sets its flags, on the server and in the cache. Needs `mail:write`. */
     update(update: EmailUpdate): Promise<void>;
     /**
+     * Sets flags on many emails of one account at once. The device knows of all of them right
+     * away; the promise resolves once the server does. Since `mail.store` 1.10. Needs `mail:write`.
+     */
+    mark(marks: { account: string; emails: string[]; seen?: boolean; flagged?: boolean }): Promise<void>;
+    /**
      * Removes an email for good, on the server and in the cache: nothing brings it back. To
      * delete it as people expect, move it to the trash. Since `mail.store` 1.4. Needs `mail:write`.
      */
@@ -744,6 +749,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       sync: (account) => call("mail.sync", account ? { account } : {}),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),
+      mark: (marks) => call("mail.mark", { ...marks }),
       remove: (ref) => call("mail.remove", ref),
       drafts: (account) => call("mail.drafts", { account }),
       saveDraft: (params) => call("mail.saveDraft", params),

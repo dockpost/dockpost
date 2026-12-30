@@ -3,6 +3,7 @@
 //! a retry after a lost answer never sends a message twice, because the provider
 //! sends idempotently by `Message-ID`.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -155,7 +156,24 @@ impl<T: Transport> Core<T> {
         email: &str,
         update: EmailUpdate,
     ) -> Result<(), Error> {
-        self.queue_change(id, email, update, UPDATE).await
+        self.queue_change(id, &[email.to_owned()], &update, UPDATE)
+            .await
+    }
+
+    /// Marks many emails at once: they all show it before the server hears of the first.
+    pub(crate) async fn queue_marks(
+        &self,
+        id: &AccountId,
+        emails: &[String],
+        seen: Option<bool>,
+        flagged: Option<bool>,
+    ) -> Result<(), Error> {
+        let update = EmailUpdate {
+            mailboxes: None,
+            seen,
+            flagged,
+        };
+        self.queue_change(id, emails, &update, UPDATE).await
     }
 
     /// Queues the removal of an email for good. Until the server has done it, the cache
@@ -166,52 +184,48 @@ impl<T: Transport> Core<T> {
             seen: None,
             flagged: None,
         };
-        self.queue_change(id, email, nowhere, DELETE).await
+        self.queue_change(id, &[email.to_owned()], &nowhere, DELETE)
+            .await
     }
 
     async fn queue_change(
         &self,
         id: &AccountId,
-        email: &str,
-        update: EmailUpdate,
+        emails: &[String],
+        update: &EmailUpdate,
         kind: &str,
     ) -> Result<(), Error> {
         {
             let mut cache = self.cache();
-            let before = cache.email(id, email)?.map(|mut cached| {
-                let before = Before {
-                    mailboxes: cached.mailboxes.clone(),
-                    seen: cached.flags.seen,
-                    flagged: cached.flags.flagged,
-                };
-                if let Some(mailboxes) = &update.mailboxes {
-                    cached.mailboxes = mailboxes.clone();
-                }
-                cached.flags.seen = update.seen.unwrap_or(cached.flags.seen);
-                cached.flags.flagged = update.flagged.unwrap_or(cached.flags.flagged);
-                (before, cached)
-            });
-            let before = match before {
-                Some((before, cached)) => {
-                    let from = (before.mailboxes.as_slice(), before.seen);
-                    for (mailbox, total, unread) in
-                        count_changes(from, (&cached.mailboxes, cached.flags.seen))
-                    {
-                        cache.adjust_counts(id, &mailbox, total, unread)?;
+            let (mut shown, mut counts, mut changes) = (Vec::new(), Vec::new(), Vec::new());
+            // Each once, or it would count twice.
+            for email in emails.iter().collect::<BTreeSet<_>>() {
+                let mut before = None;
+                if let Some(mut cached) = cache.email(id, email)? {
+                    let was = Before {
+                        mailboxes: cached.mailboxes.clone(),
+                        seen: cached.flags.seen,
+                        flagged: cached.flags.flagged,
+                    };
+                    if let Some(mailboxes) = &update.mailboxes {
+                        cached.mailboxes = mailboxes.clone();
                     }
-                    cache.upsert_emails(&[cached])?;
-                    Some(before)
+                    cached.flags.seen = update.seen.unwrap_or(cached.flags.seen);
+                    cached.flags.flagged = update.flagged.unwrap_or(cached.flags.flagged);
+                    let from = (was.mailboxes.as_slice(), was.seen);
+                    counts.extend(count_changes(from, (&cached.mailboxes, cached.flags.seen)));
+                    shown.push(cached);
+                    before = Some(was);
                 }
-                None => None,
-            };
-            let change = Change {
-                email: email.to_owned(),
-                mailboxes: update.mailboxes,
-                seen: update.seen,
-                flagged: update.flagged,
-                before,
-            };
-            cache.enqueue(id, kind, &to_json(&change))?;
+                changes.push(to_json(&Change {
+                    email: email.clone(),
+                    mailboxes: update.mailboxes.clone(),
+                    seen: update.seen,
+                    flagged: update.flagged,
+                    before,
+                }));
+            }
+            cache.change_emails(id, &shown, &counts, kind, &changes)?;
         }
         self.flush_now(id).await
     }

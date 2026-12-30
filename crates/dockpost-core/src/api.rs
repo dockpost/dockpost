@@ -282,6 +282,17 @@ impl<T: Transport> Core<T> {
                     .await?;
                 Ok(Value::Null)
             }
+            "mail.mark" => {
+                let params: MarkParams = parse(method, params)?;
+                self.queue_marks(
+                    &AccountId(params.account),
+                    &params.emails,
+                    params.seen,
+                    params.flagged,
+                )
+                .await?;
+                Ok(Value::Null)
+            }
             "mail.drafts" => {
                 let params: AccountParams = parse(method, params)?;
                 let id = AccountId(params.account);
@@ -837,6 +848,7 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.print"
         | "mail.sync" => Some(Permission::MailRead),
         "mail.update"
+        | "mail.mark"
         | "mail.remove"
         | "mail.allowRemoteContent"
         | "mail.editDraft"
@@ -1086,6 +1098,15 @@ struct UpdateParams {
     account: String,
     email: String,
     mailboxes: Option<Vec<String>>,
+    seen: Option<bool>,
+    flagged: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkParams {
+    account: String,
+    emails: Vec<String>,
     seen: Option<bool>,
     flagged: Option<bool>,
 }

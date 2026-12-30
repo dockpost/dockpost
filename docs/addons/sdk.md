@@ -144,6 +144,14 @@ this email's sender from now on.
 on the server and in the cache. `mailboxes` replaces the set, so moving to the archive
 is the current set without the source, plus the archive.
 
+### mail.mark()
+
+`({ account, emails, seen?, flagged? }): Promise<void>` · `mail:write`. Since `mail.store` 1.10.
+Sets flags on many emails of one account, given by ID. The device knows of all of them at once,
+so `mail.emails()` and `mail.mailboxes()` answer accordingly while the server is still being
+told. Resolves when that is done, or at once when offline. Rejects if the server refused any;
+those have their old flags again.
+
 ### mail.remove()
 
 `(ref: EmailRef): Promise<void>` · `mail:write`. Since `mail.store` 1.4. Removes an email
