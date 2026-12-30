@@ -34,7 +34,8 @@ test("a signed package shows its key, installs, and shows its icon in the rail",
 
 test("the same package again installs without asking", async () => {
   // The first installation's notice says the same; with it still up, this would not wait for its own.
-  await driver.wait(async () => !(await driver.findElements(By.css(".notice"))).length, 10_000);
+  // Asked in the page: a notice that goes while WebDriver looks for it is a stale element error.
+  await driver.wait(() => driver.executeScript("return !document.querySelector('.notice')"), 10_000);
   await pick("signed");
   // The page's header reads the same all along, so only the notice tells that the installation is done.
   await driver.wait(until.elementLocated(By.xpath('//*[contains(@class, "notice") and contains(., "Notes 1.0.0 installed")]')), 60_000);
