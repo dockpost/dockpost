@@ -56,11 +56,12 @@ export interface AccountProvider {
 /** The providers to pick from when discovery finds nothing. */
 export const accountProviders = () => invoke<AccountProvider[]>("account_providers");
 
-export const addAccount = (service: Service, username: string, password: string) =>
+export const addAccount = (service: Service, address: string, username: string, password: string) =>
   invoke<AccountView>("add_account", {
     provider: service.provider,
     server: service.server,
     smtp: service.smtp,
+    address: address.includes("@") ? address : username,
     username,
     password,
   });

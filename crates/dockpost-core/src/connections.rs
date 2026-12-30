@@ -155,6 +155,7 @@ pub(crate) async fn connect<T: Transport>(
         username,
         password,
         servers,
+        ..
     } = credentials
     else {
         let reason = "this server needs a password, not a sign-in in the browser";

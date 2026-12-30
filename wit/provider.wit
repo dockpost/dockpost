@@ -100,6 +100,9 @@ interface connections {
         write: func(parts: list<part>) -> result<_, error>;
     }
 
+    /// The account's mail address: what the user signed in with, whatever the servers call them.
+    address: func() -> string;
+
     /// Connects to the account's server for `service`, `imap` or `smtp`, and signs in. What the
     /// server can do is the provider's to ask.
     open: func(service: string) -> result<connection, error>;

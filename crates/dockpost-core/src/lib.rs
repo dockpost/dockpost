@@ -253,6 +253,7 @@ impl<T: Transport> Core<T> {
             username: username.trim().to_owned(),
             password,
             servers: Vec::new(),
+            address: String::new(),
         };
         self.sign_in(provider, server_url(server)?, credentials)
             .await
@@ -260,11 +261,13 @@ impl<T: Transport> Core<T> {
 
     /// Signs in with one username and password to servers that speak something else than HTTP:
     /// each a service, `imap` or `smtp`, and its URL, such as `imaps://imap.example.com`. The
-    /// first one names the account.
+    /// first one names the account. No such server tells the account's mail `address`, so the
+    /// user does.
     pub async fn add_account_with_servers(
         &self,
         provider: &str,
         servers: &[(&str, &str)],
+        address: &str,
         username: &str,
         password: Secret,
     ) -> Result<Account, Error> {
@@ -280,6 +283,7 @@ impl<T: Transport> Core<T> {
             username: username.trim().to_owned(),
             password,
             servers,
+            address: address.trim().to_owned(),
         };
         self.sign_in(provider, signed_at, credentials).await
     }

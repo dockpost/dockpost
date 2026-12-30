@@ -216,6 +216,8 @@ Since 1.9, for servers that speak IMAP and SMTP
 `connections.open(service)` connects to the account's own server for `imap` or `smtp`, encrypts the
 connection and signs in. What you get is ready for the first command, such as `CAPABILITY` or `EHLO`.
 
+- `address()` is the mail address the user signed in with, which IMAP cannot tell. Use it for the
+  account's `name` and as the sender when a message names none. The username may be another word.
 - You name a service, never a host. An account without a server for it fails with `not-permitted`.
 - `read(wait)` returns what has arrived, in whatever pieces it comes; `none` if nothing came within
   `wait` milliseconds, and an empty list once the server has closed the connection.

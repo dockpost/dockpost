@@ -82,7 +82,7 @@ impl account::Guest for Test {
             }
             return Ok(SignedIn {
                 remote_id: "jane".to_owned(),
-                name: "jane@example.com".to_owned(),
+                name: connections::address(),
                 server,
                 contracts: vec!["mail.store".to_owned()],
             });

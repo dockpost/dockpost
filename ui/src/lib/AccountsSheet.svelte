@@ -159,7 +159,7 @@
     const account =
       method === "browser"
         ? await addAccountOAuth(service, issuer, clientId, address)
-        : await addAccount(service, username, password);
+        : await addAccount(service, address, username, password);
     accounts = [...accounts.filter((a) => a.id !== account.id), account];
     if (mine === attempt) addDialog?.close();
     void showMailboxes(account.id);

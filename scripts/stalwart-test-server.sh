@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Starts a throwaway Stalwart on http://localhost:8080 with the account the integration tests use.
+# Starts a throwaway Stalwart on http://localhost:8080 with the account the integration tests
+# use. IMAP is on port 1143 and submission on 1587, both without TLS.
 set -euo pipefail
 
 SERVER=stalwartlabs/stalwart:v1.2.4@sha256:df7bab393cf4cf35c66358cec777d8329049b523ec0a3846f79741f9136b4518
@@ -24,7 +25,8 @@ wait_for_server() {
 }
 
 run_server() {
-  docker run -d --name "$NAME" -p 127.0.0.1:8080:8080 "$@" \
+  docker run -d --name "$NAME" -p 127.0.0.1:8080:8080 \
+    -p 127.0.0.1:1143:143 -p 127.0.0.1:1587:587 "$@" \
     -v "$NAME-etc:/etc/stalwart" -v "$NAME-data:/var/lib/stalwart" "$SERVER" >/dev/null
 }
 
@@ -39,6 +41,11 @@ cat > "$work/plan.ndjson" <<PLAN
 {"@type":"upsert","object":"Domain","matchOn":["name"],"value":{"dom-a":{"name":"example.com","certificateManagement":{"@type":"Manual"},"dkimManagement":{"@type":"Automatic"},"dnsManagement":{"@type":"Manual"},"subAddressing":{"@type":"Enabled"}}}}
 {"@type":"update","object":"SystemSettings","value":{"defaultHostname":"mail.example.com","defaultDomainId":"#dom-a"}}
 {"@type":"upsert","object":"Account","matchOn":["name"],"value":{"jane":{"@type":"User","name":"jane","domainId":"#dom-a","credentials":{"0":{"@type":"Password","secret":"$USER_PASSWORD"}}}}}
+{"@type":"upsert","object":"NetworkListener","matchOn":["name"],"value":{"imap":{"name":"imap-plain","protocol":"imap","bind":{"[::]:143":true},"useTls":false,"implicitTls":false}}}
+{"@type":"upsert","object":"NetworkListener","matchOn":["name"],"value":{"submission":{"name":"submission-plain","protocol":"smtp","bind":{"[::]:587":true},"useTls":false,"implicitTls":false}}}
+{"@type":"upsert","object":"NetworkListener","matchOn":["name"],"value":{"http":{"name":"http-plain","protocol":"http","bind":{"[::]:8080":true},"useTls":false,"implicitTls":false}}}
+{"@type":"update","object":"MtaStageAuth","value":{"saslMechanisms":{"else":"[plain, login]"}}}
+{"@type":"update","object":"Imap","value":{"allowPlainTextAuth":true,"rateLimit":null,"maxConcurrentConnections":null}}
 PLAN
 # The CLI image runs as an unprivileged user.
 chmod a+rx "$work" && chmod a+r "$work/plan.ndjson"
