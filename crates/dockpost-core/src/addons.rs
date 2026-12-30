@@ -14,11 +14,12 @@ use dockpost_model::{
     Task, TaskList, Timestamp,
 };
 use url::{Origin, Url};
-use wasmtime::component::{Component, HasSelf, InstancePre, Linker, ResourceTable};
+use wasmtime::component::{Component, HasSelf, InstancePre, Linker, Resource, ResourceTable};
 use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-use crate::http::{Body, HttpRequest, Method, Transport};
+use crate::connections::{Connection, base64_lines, connect};
+use crate::http::{Body, HttpError, HttpRequest, Method, SLOWEST_UPLOAD, Transport};
 use crate::{Credentials, Error, credentials, ensure_secure};
 
 /// Every mail interface a provider may export; the optional ones are loaded only if it does.
@@ -27,22 +28,27 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.8.0;
-                export dockpost:provider/mail-attachments@1.8.0;
-                export dockpost:provider/mail-files@1.8.0;
-                export dockpost:provider/mail-recipients@1.8.0;
-                export dockpost:provider/mail-headers@1.8.0;
-                export dockpost:provider/mail-bodies@1.8.0;
-                export dockpost:provider/mail-search@1.8.0;
-                export dockpost:provider/mail-embedded@1.8.0;
-                export dockpost:provider/mail-folders@1.8.0;
-                export dockpost:provider/mail-rules@1.8.0;
+                include dockpost:provider/mail-html-provider@1.9.0;
+                export dockpost:provider/mail-attachments@1.9.0;
+                export dockpost:provider/mail-files@1.9.0;
+                export dockpost:provider/mail-recipients@1.9.0;
+                export dockpost:provider/mail-headers@1.9.0;
+                export dockpost:provider/mail-bodies@1.9.0;
+                export dockpost:provider/mail-search@1.9.0;
+                export dockpost:provider/mail-embedded@1.9.0;
+                export dockpost:provider/mail-folders@1.9.0;
+                export dockpost:provider/mail-rules@1.9.0;
+                export dockpost:provider/mail-attachment-data@1.9.0;
+                export dockpost:provider/mail-watch@1.9.0;
             }
         ",
         path: "../../wit",
         world: "dockpost:host/mail",
         imports: { default: async },
         exports: { default: async },
+        with: {
+            "dockpost:provider/connections.connection": crate::connections::Connection,
+        },
     });
 }
 
@@ -55,6 +61,7 @@ mod account_bindings {
         exports: { default: async },
         with: {
             "dockpost:provider/http": super::bindings::dockpost::provider::http,
+            "dockpost:provider/connections": super::bindings::dockpost::provider::connections,
             "dockpost:provider/database": super::bindings::dockpost::provider::database,
         },
     });
@@ -69,6 +76,7 @@ mod calendar_bindings {
         exports: { default: async },
         with: {
             "dockpost:provider/http": super::bindings::dockpost::provider::http,
+            "dockpost:provider/connections": super::bindings::dockpost::provider::connections,
             "dockpost:provider/database": super::bindings::dockpost::provider::database,
             "dockpost:provider/types": super::bindings::dockpost::provider::types,
         },
@@ -84,6 +92,7 @@ mod tasks_bindings {
         exports: { default: async },
         with: {
             "dockpost:provider/http": super::bindings::dockpost::provider::http,
+            "dockpost:provider/connections": super::bindings::dockpost::provider::connections,
             "dockpost:provider/database": super::bindings::dockpost::provider::database,
             "dockpost:provider/types": super::bindings::dockpost::provider::types,
         },
@@ -91,7 +100,9 @@ mod tasks_bindings {
 }
 
 pub(crate) use account_bindings::exports::dockpost::provider::account;
+pub(crate) use bindings::dockpost::provider::connections;
 use bindings::dockpost::provider::{database, http};
+use bindings::exports::dockpost::provider::mail_attachment_data as data;
 use bindings::exports::dockpost::provider::mail_attachments as files;
 use bindings::exports::dockpost::provider::mail_bodies as bodies;
 use bindings::exports::dockpost::provider::mail_embedded as embedded;
@@ -103,6 +114,7 @@ use bindings::exports::dockpost::provider::mail_recipients as recipients;
 use bindings::exports::dockpost::provider::mail_rules as rules;
 use bindings::exports::dockpost::provider::mail_search as search;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
+use bindings::exports::dockpost::provider::mail_watch as watch;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
 pub(crate) use tasks_bindings::exports::dockpost::provider::tasks_store as tasks;
 
@@ -122,6 +134,8 @@ const MAX_RESPONSE: usize = 64 << 20;
 /// The most uploads one message takes, and the largest body of one.
 const MAX_UPLOADS: usize = 1000;
 const MAX_UPLOAD: u64 = 100 << 20;
+/// How long a provider may wait for news; the contract tells it to stop before.
+const MAX_WAIT: Duration = Duration::from_secs(29 * 60);
 
 pub(crate) fn engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -242,6 +256,8 @@ struct MailPre<T: Transport> {
     embedded: Option<embedded::GuestIndices>,
     folders: Option<folders::GuestIndices>,
     rules: Option<rules::GuestIndices>,
+    data: Option<data::GuestIndices>,
+    watch: Option<watch::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -315,6 +331,7 @@ impl<T: Transport> Provider<T> {
         let mut linker = Linker::new(engine());
         add_wasi_basics(&mut linker).map_err(addon)?;
         http::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
+        connections::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
         database::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
         let pre = linker.instantiate_pre(component).map_err(addon)?;
         let serves = |contract: &str| manifest.provides.iter().any(|c| c.as_str() == contract);
@@ -353,6 +370,9 @@ impl<T: Transport> Provider<T> {
                         // Since provider 1.8.
                         folders: folders::GuestIndices::new(&pre).ok(),
                         rules: rules::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.9.
+                        data: data::GuestIndices::new(&pre).ok(),
+                        watch: watch::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -408,6 +428,7 @@ impl<T: Transport> Provider<T> {
             credentials,
             refreshed: false,
             data: Arc::clone(&self.data),
+            sending: Vec::new(),
             limits: MemoryLimit(self.limits.memory),
             grant: Grant {
                 origin,
@@ -498,6 +519,18 @@ impl<T: Transport> Provider<T> {
             .map(|rules| rules.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let data = pre
+            .data
+            .as_ref()
+            .map(|data| data.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
+        let watch = pre
+            .watch
+            .as_ref()
+            .map(|watch| watch.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
@@ -511,6 +544,8 @@ impl<T: Transport> Provider<T> {
             embedded,
             folders,
             rules,
+            data,
+            watch,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -531,6 +566,8 @@ impl<T: Transport> Provider<T> {
             mail.embedded = None;
             mail.folders = None;
             mail.rules = None;
+            mail.data = None;
+            mail.watch = None;
         }
     }
 
@@ -866,6 +903,10 @@ pub(crate) struct Instance<T: Transport> {
     folders: Option<folders::Guest>,
     /// Only for providers whose server sorts mail by rules.
     rules: Option<rules::Guest>,
+    /// Only for providers whose attachments have no URL.
+    data: Option<data::Guest>,
+    /// Only for providers that wait for news themselves.
+    watch: Option<watch::Guest>,
     account: store::Account,
     limits: Limits,
 }
@@ -876,6 +917,7 @@ pub(crate) use recipients::Addressees;
 pub(crate) use rules::{Rule, Rules};
 pub(crate) use sending::File;
 pub(crate) use store::{Changes, EmailUpdate, MessageBody, Outgoing, States};
+pub(crate) use watch::News;
 
 impl<T: Transport> Instance<T> {
     pub(crate) async fn sync(&mut self, states: &States) -> Result<Changes, Error> {
@@ -970,6 +1012,15 @@ impl<T: Transport> Instance<T> {
         let Some(sending) = &self.sending else {
             return Err(Error::FilesUnsupported);
         };
+        let mut limits = self.limits;
+        // ponytail: held in memory, 50 MB at most; stream them from the cache if that hurts.
+        if self.store.data().credentials.has_servers() {
+            let all = files.iter().enumerate().map(|(i, f)| read(i, 0, f.size));
+            self.store.data_mut().sending = all.collect::<Result<_, _>>()?;
+            // The upload is part of the call: once to send, once into Sent, a third more as base64.
+            let bytes = files.iter().map(|f| f.size).sum::<u64>() * 8 / 3;
+            limits.time += Duration::from_secs(bytes / SLOWEST_UPLOAD);
+        }
         let mut answer = None;
         for _ in 0..MAX_UPLOADS {
             self.store.set_fuel(self.limits.fuel).map_err(addon)?;
@@ -981,7 +1032,7 @@ impl<T: Transport> Instance<T> {
                 files,
                 answer.as_ref(),
             );
-            let upload = match within(self.limits, call).await?? {
+            let upload = match within(limits, call).await?? {
                 sending::Step::Sent => return Ok(()),
                 sending::Step::Upload(upload) => upload,
             };
@@ -1020,6 +1071,51 @@ impl<T: Transport> Instance<T> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let call = files.call_attachments(&mut self.store, &self.account, email);
         Ok(within(self.limits, call).await??)
+    }
+
+    /// The bytes of an attachment without a URL, `limit` at most.
+    pub(crate) async fn attachment_data(
+        &mut self,
+        email: &str,
+        attachment: &str,
+        limit: usize,
+    ) -> Result<Vec<u8>, Error> {
+        let data = self.data.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = data.call_open(&mut self.store, &self.account, email, attachment);
+        let reader = within(self.limits, call).await??;
+        let readers = data.reader();
+        let mut bytes = Vec::new();
+        loop {
+            self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+            let call = readers.call_next(&mut self.store, reader);
+            let next = within(self.limits, call).await??;
+            if next.is_empty() {
+                break;
+            }
+            if bytes.len() + next.len() > limit {
+                return Err(Error::Http(HttpError(format!("larger than {limit} bytes"))));
+            }
+            bytes.extend(next);
+        }
+        let _ = reader.resource_drop_async(&mut self.store).await;
+        Ok(bytes)
+    }
+
+    /// Whether the provider waits for news itself.
+    pub(crate) fn watches(&self) -> bool {
+        self.watch.is_some()
+    }
+
+    pub(crate) async fn wait(&mut self) -> Result<News, Error> {
+        let watch = self.watch.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let limits = Limits {
+            time: MAX_WAIT,
+            ..self.limits
+        };
+        let call = watch.call_wait(&mut self.store, &self.account);
+        Ok(within(limits, call).await??)
     }
 
     /// The images inside the email; none if the provider cannot tell.
@@ -1267,8 +1363,75 @@ struct HostState<T> {
     credentials: Credentials,
     refreshed: bool,
     data: Arc<Mutex<AddonData>>,
+    /// The files of the message being sent, for `connections`.
+    sending: Vec<Vec<u8>>,
     limits: MemoryLimit,
     grant: Grant,
+}
+
+impl<T: Transport> connections::Host for HostState<T> {
+    async fn open(&mut self, service: String) -> Result<Resource<Connection>, connections::Error> {
+        let connection = connect(&*self.http, &service, &self.credentials).await?;
+        self.table
+            .push(connection)
+            .map_err(|e| connections::Error::Failed(e.to_string()))
+    }
+}
+
+impl<T: Transport> connections::HostConnection for HostState<T> {
+    async fn read(
+        &mut self,
+        connection: Resource<Connection>,
+        wait: u32,
+    ) -> Result<Option<Vec<u8>>, connections::Error> {
+        let connection = self.table.get_mut(&connection).map_err(closed)?;
+        connection
+            .read(Duration::from_millis(wait.into()))
+            .await
+            .map_err(connections::Error::Failed)
+    }
+
+    async fn write(
+        &mut self,
+        connection: Resource<Connection>,
+        parts: Vec<connections::Part>,
+    ) -> Result<(), connections::Error> {
+        let connection = self.table.get_mut(&connection).map_err(closed)?;
+        for part in parts {
+            let text;
+            let bytes = match &part {
+                connections::Part::Bytes(bytes) => bytes.as_slice(),
+                connections::Part::File(range) => {
+                    let file = usize::try_from(range.start)
+                        .ok()
+                        .zip(usize::try_from(range.end).ok())
+                        .and_then(|(start, end)| {
+                            self.sending.get(range.index as usize)?.get(start..end)
+                        })
+                        .ok_or_else(|| {
+                            let reason = "the provider names bytes no file has";
+                            connections::Error::NotPermitted(reason.to_owned())
+                        })?;
+                    text = base64_lines(file);
+                    text.as_bytes()
+                }
+            };
+            connection
+                .write(bytes)
+                .await
+                .map_err(connections::Error::Failed)?;
+        }
+        Ok(())
+    }
+
+    async fn drop(&mut self, connection: Resource<Connection>) -> wasmtime::Result<()> {
+        self.table.delete(connection)?;
+        Ok(())
+    }
+}
+
+fn closed(error: wasmtime::component::ResourceTableError) -> connections::Error {
+    connections::Error::Failed(error.to_string())
 }
 
 /// An add-on's database, opened on first use: in its file once the core knows where,

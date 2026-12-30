@@ -10,7 +10,7 @@ use dockpost_model::{Account, AccountId, Email, TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::addons::{Changes, Instance, MessageBody, States, calendar};
+use crate::addons::{Changes, Instance, MessageBody, News as Heard, States, calendar};
 use crate::http::{HttpRequest, Method, Transport};
 use crate::outbox::keep_queued;
 use crate::{Core, Error, render};
@@ -478,6 +478,9 @@ impl<T: Transport> Core<T> {
             .provider(&account.provider)?
             .start(self.http.clone(), &account)
             .await?;
+        if provider.watches() {
+            return self.wait_for_news(id, provider, on_synced, connected).await;
+        }
         let Some(url) = provider.push_url().await? else {
             tokio::time::sleep(POLL_INTERVAL).await;
             return Ok(());
@@ -522,6 +525,46 @@ impl<T: Transport> Core<T> {
                     };
                 }
             }
+        }
+    }
+}
+
+impl<T: Transport> Core<T> {
+    /// Syncs whenever the provider hears of news, and every five minutes besides: it may hear
+    /// of the inbox only.
+    async fn wait_for_news(
+        &self,
+        id: &AccountId,
+        mut provider: Instance<T>,
+        on_synced: &mut (dyn FnMut(Synced) + Send),
+        connected: &mut bool,
+    ) -> Result<(), Error> {
+        let mut poll = tokio::time::interval(POLL_INTERVAL);
+        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // The first tick comes at once, and the caller has just synced.
+        poll.tick().await;
+        loop {
+            let wait = provider.wait();
+            tokio::pin!(wait);
+            let news = loop {
+                tokio::select! {
+                    news = &mut wait => break news?,
+                    _ = poll.tick() => {
+                        self.sync_parts(id, on_synced).await?;
+                    }
+                }
+            };
+            match news {
+                Heard::Nothing => continue,
+                Heard::Unsupported => {
+                    poll.tick().await;
+                    return Ok(());
+                }
+                Heard::Listening => *connected = true,
+                Heard::Changed => {}
+            }
+            self.sync_parts(id, on_synced).await?;
+            poll.reset();
         }
     }
 }

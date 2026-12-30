@@ -458,7 +458,9 @@ impl<T: Transport> Core<T> {
         let Some(Image { file, .. }) = found else {
             return Ok(None);
         };
-        let bytes = self.download(&mut provider, file, MAX_IMAGE).await?;
+        let bytes = self
+            .download(&mut provider, &page.email, file, MAX_IMAGE)
+            .await?;
         Ok(Some((file.media_type.clone(), bytes)))
     }
 
@@ -568,7 +570,9 @@ impl<T: Transport> Core<T> {
         let mut files = Vec::new();
         let mut total = held;
         for attachment in attachments {
-            let content = self.download(provider, &attachment, MAX_ATTACHMENT).await?;
+            let content = self
+                .download(provider, email, &attachment, MAX_ATTACHMENT)
+                .await?;
             // The size it turned out to have.
             total += content.len() as u64;
             fits(total)?;
@@ -601,7 +605,9 @@ impl<T: Transport> Core<T> {
             .ok_or_else(|| {
                 Error::InvalidParams(format!("mail.saveAttachment: no attachment {attachment}"))
             })?;
-        let bytes = self.download(&mut provider, &found, MAX_ATTACHMENT).await?;
+        let bytes = self
+            .download(&mut provider, email, &found, MAX_ATTACHMENT)
+            .await?;
         std::fs::create_dir_all(&dir).map_err(|e| Error::Addon(e.to_string()))?;
         save_new(&dir, &file_name(found.name.as_deref()), &bytes)
             .map_err(|e| Error::Addon(format!("cannot save the attachment: {e}")))
@@ -610,9 +616,13 @@ impl<T: Transport> Core<T> {
     async fn download(
         &self,
         provider: &mut Instance<T>,
+        email: &str,
         found: &Attachment,
         limit: usize,
     ) -> Result<Vec<u8>, Error> {
+        if found.url.is_empty() {
+            return provider.attachment_data(email, &found.id, limit).await;
+        }
         let url = Url::parse(&found.url).map_err(|_| Error::InvalidServer(found.url.clone()))?;
         let mut attempts = 0;
         loop {

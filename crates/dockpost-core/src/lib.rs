@@ -8,6 +8,7 @@
 mod addons;
 mod api;
 mod calendar;
+mod connections;
 mod discovery;
 mod error_info;
 mod folders;
@@ -22,14 +23,16 @@ mod tasks;
 mod unsubscribe;
 
 use std::collections::VecDeque;
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use dockpost_cache::Cache;
 pub use dockpost_cache::Identity;
 use dockpost_model::{Account, AccountId, Contract, Mailbox};
-use url::{Host, Url};
+use url::{Host, Origin, Url};
 
+pub use connections::Socket;
 pub use discovery::{AccountProvider, Service};
 pub use error_info::ErrorInfo;
 pub use http::{
@@ -248,9 +251,36 @@ impl<T: Transport> Core<T> {
         let credentials = Credentials::Basic {
             username: username.trim().to_owned(),
             password,
+            servers: Vec::new(),
         };
         self.sign_in(provider, server_url(server)?, credentials)
             .await
+    }
+
+    /// Signs in with one username and password to servers that speak something else than HTTP:
+    /// each a service, `imap` or `smtp`, and its URL, such as `imaps://imap.example.com`. The
+    /// first one names the account.
+    pub async fn add_account_with_servers(
+        &self,
+        provider: &str,
+        servers: &[(&str, &str)],
+        username: &str,
+        password: Secret,
+    ) -> Result<Account, Error> {
+        let servers = servers
+            .iter()
+            .map(|(service, url)| Ok(((*service).to_owned(), connections::url(service, url)?)))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let (_, signed_at) = servers
+            .first()
+            .cloned()
+            .ok_or_else(|| Error::InvalidServer(String::new()))?;
+        let credentials = Credentials::Basic {
+            username: username.trim().to_owned(),
+            password,
+            servers,
+        };
+        self.sign_in(provider, signed_at, credentials).await
     }
 
     /// Signs in to `server`, which the add-on `provider` serves, with OAuth in the system
@@ -355,7 +385,8 @@ impl<T: Transport> Core<T> {
             .await?;
         let server =
             Url::parse(&signed.server).map_err(|_| Error::InvalidServer(signed.server.clone()))?;
-        if server.origin() != signed_at.origin() {
+        let origin = origin(&server);
+        if origin != self::origin(&signed_at) {
             return Err(Error::CrossOriginRedirect(signed.server));
         }
         if signed.contracts.is_empty() {
@@ -364,16 +395,11 @@ impl<T: Transport> Core<T> {
         let same = |a: &Account| {
             a.provider == provider.id
                 && a.remote_id == signed.remote_id
-                && Url::parse(&a.server).is_ok_and(|s| s.origin() == server.origin())
+                && Url::parse(&a.server).is_ok_and(|s| self::origin(&s) == origin)
         };
         let id = match self.accounts()?.into_iter().find(same) {
             Some(existing) => existing.id,
-            None => AccountId(format!(
-                "{}:{}:{}",
-                provider.id,
-                server.origin().ascii_serialization(),
-                signed.remote_id
-            )),
+            None => AccountId(format!("{}:{}:{}", provider.id, origin, signed.remote_id)),
         };
         let account = Account {
             id,
@@ -531,13 +557,35 @@ fn server_url(server: &str) -> Result<Url, Error> {
     Ok(url)
 }
 
-fn ensure_secure(url: &Url) -> Result<(), Error> {
-    let loopback = match url.host() {
-        Some(Host::Domain(domain)) => domain == "localhost",
+/// Scheme, host and port. The URL standard gives schemes such as `imaps` no origin.
+fn origin(url: &Url) -> String {
+    match url.origin() {
+        Origin::Tuple(..) => url.origin().ascii_serialization(),
+        Origin::Opaque(_) => {
+            let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+            format!(
+                "{}://{}{port}",
+                url.scheme(),
+                url.host_str().unwrap_or_default()
+            )
+        }
+    }
+}
+
+/// Whether the URL leads to this device. Outside the web's schemes an address is a domain too.
+fn on_loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(domain)) => {
+            domain == "localhost" || domain.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+        }
         Some(Host::Ipv4(ip)) => ip.is_loopback(),
         Some(Host::Ipv6(ip)) => ip.is_loopback(),
         None => false,
-    };
+    }
+}
+
+fn ensure_secure(url: &Url) -> Result<(), Error> {
+    let loopback = on_loopback(url);
     match url.scheme() {
         "https" => Ok(()),
         "http" if loopback => Ok(()),

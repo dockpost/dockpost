@@ -1,9 +1,13 @@
 //! HTTP on behalf of providers. The core adds credentials; providers never see them.
 
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
+use rustls_platform_verifier::BuilderVerifierExt as _;
 use url::Url;
+
+use crate::connections::Socket;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Method {
@@ -92,6 +96,20 @@ pub trait Transport: Send + Sync + 'static {
         }
     }
 
+    /// Connects to a server that speaks something else than HTTP, without encryption yet.
+    fn connect(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> impl Future<Output = Result<Socket, HttpError>> + Send;
+
+    /// Encrypts a connection with TLS, once the server has proven to be `host`.
+    fn secure(
+        &self,
+        socket: Socket,
+        host: &str,
+    ) -> impl Future<Output = Result<Socket, HttpError>> + Send;
+
     /// Opens a long-lived response, such as an EventSource stream, and hands each
     /// line to `on_line` as it arrives, after an empty one once the server has accepted.
     /// Returns the HTTP status once the stream ends.
@@ -108,10 +126,12 @@ pub struct ReqwestTransport {
     stream_client: reqwest::Client,
     /// No timeout of its own: each upload sets one that fits its size.
     upload_client: reqwest::Client,
+    /// For connections that are not HTTP; checks certificates as the HTTP clients do.
+    tls: tokio_rustls::TlsConnector,
 }
 
 /// The slowest upload worth waiting for, in bytes a second.
-const SLOWEST_UPLOAD: u64 = 16 << 10;
+pub(crate) const SLOWEST_UPLOAD: u64 = 16 << 10;
 
 impl ReqwestTransport {
     pub fn new() -> Result<Self, HttpError> {
@@ -134,15 +154,41 @@ impl ReqwestTransport {
             .user_agent(concat!("Dockpost/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(failure)?;
+        let tls = |e: rustls::Error| HttpError(e.to_string());
+        let crypto = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ClientConfig::builder_with_provider(crypto)
+            .with_safe_default_protocol_versions()
+            .map_err(tls)?
+            .with_platform_verifier()
+            .map_err(tls)?
+            .with_no_client_auth();
         Ok(Self {
             client,
             stream_client,
             upload_client,
+            tls: Arc::new(config).into(),
         })
     }
 }
 
 impl Transport for ReqwestTransport {
+    async fn connect(&self, host: &str, port: u16) -> Result<Socket, HttpError> {
+        let connect = tokio::net::TcpStream::connect((host.trim_matches(['[', ']']), port));
+        let failed = |e: std::io::Error| HttpError(format!("{host}: {e}"));
+        let stream = connect.await.map_err(failed)?;
+        stream.set_nodelay(true).map_err(failed)?;
+        Ok(Box::new(stream))
+    }
+
+    async fn secure(&self, socket: Socket, host: &str) -> Result<Socket, HttpError> {
+        let failed = |e: &dyn std::fmt::Display| HttpError(format!("{host}: {e}"));
+        let name = rustls::pki_types::ServerName::try_from(host.trim_matches(['[', ']']))
+            .map_err(|e| failed(&e))?
+            .to_owned();
+        let stream = self.tls.connect(name, socket);
+        Ok(Box::new(stream.await.map_err(|e| failed(&e))?))
+    }
+
     async fn fetch(&self, request: HttpRequest, limit: usize) -> Result<(u16, Vec<u8>), HttpError> {
         let error = failure;
         // The stream client: a large file may take longer than one request's timeout.

@@ -27,22 +27,28 @@
 //! A message with files uploads each to `<server>/upload`, as `<name>|<bytes>|<base64>`,
 //! then is sent. A file called `elsewhere` goes to another origin, `beyond` names bytes
 //! past its end, and `endless` is uploaded again and again.
+//!
+//! An account at an `imap` server signs in at that and the `smtp` one. Its attachments have no
+//! URL: they are what the server sends after `FETCH <id>` until it closes. A message with files
+//! goes out as `DATA `, the first file and a line's end. It waits for news after `IDLE`.
 
 wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.8.0;
-            export dockpost:provider/mail-html@1.8.0;
-            export dockpost:provider/mail-attachments@1.8.0;
-            export dockpost:provider/mail-files@1.8.0;
-            export dockpost:provider/mail-recipients@1.8.0;
-            export dockpost:provider/mail-headers@1.8.0;
-            export dockpost:provider/mail-bodies@1.8.0;
-            export dockpost:provider/mail-search@1.8.0;
-            export dockpost:provider/mail-embedded@1.8.0;
-            export dockpost:provider/mail-folders@1.8.0;
-            export dockpost:provider/mail-rules@1.8.0;
+            include dockpost:provider/mail-and-calendar-provider@1.9.0;
+            export dockpost:provider/mail-html@1.9.0;
+            export dockpost:provider/mail-attachments@1.9.0;
+            export dockpost:provider/mail-files@1.9.0;
+            export dockpost:provider/mail-recipients@1.9.0;
+            export dockpost:provider/mail-headers@1.9.0;
+            export dockpost:provider/mail-bodies@1.9.0;
+            export dockpost:provider/mail-search@1.9.0;
+            export dockpost:provider/mail-embedded@1.9.0;
+            export dockpost:provider/mail-folders@1.9.0;
+            export dockpost:provider/mail-rules@1.9.0;
+            export dockpost:provider/mail-attachment-data@1.9.0;
+            export dockpost:provider/mail-watch@1.9.0;
         }
     ",
     path: "../../wit",
@@ -50,19 +56,37 @@ wit_bindgen::generate!({
     generate_all,
 });
 
+use dockpost::provider::connections::{self, Connection};
 use dockpost::provider::{database, http};
 use exports::dockpost::provider::account::{self, SignedIn};
 use exports::dockpost::provider::calendar_store as calendar;
+use exports::dockpost::provider::mail_attachment_data as data;
 use exports::dockpost::provider::mail_attachments::Attachment;
 use exports::dockpost::provider::mail_files as sending;
 use exports::dockpost::provider::mail_rules::{Rule, Rules};
 use exports::dockpost::provider::mail_store::{self as store, Account, Changes, Error, States};
+use exports::dockpost::provider::mail_watch::{self as watch, News};
 
 struct Test;
 
 impl account::Guest for Test {
     /// The server's answer to a PROPFIND is the account's name; the core keeps credentials to itself.
     fn sign_in(server: String) -> Result<SignedIn, account::Error> {
+        if server.starts_with("imap") {
+            for service in ["imap", "smtp"] {
+                connections::open(service).map_err(|e| match e {
+                    connections::Error::Unauthorized => account::Error::Unauthorized,
+                    connections::Error::NotPermitted(e) => account::Error::NotPermitted(e),
+                    connections::Error::Failed(e) => account::Error::Unreachable(e),
+                })?;
+            }
+            return Ok(SignedIn {
+                remote_id: "jane".to_owned(),
+                name: "jane@example.com".to_owned(),
+                server,
+                contracts: vec!["mail.store".to_owned()],
+            });
+        }
         let mut request = http::Request {
             method: http::Method::Other("PROPFIND".to_owned()),
             url: server.clone(),
@@ -266,6 +290,7 @@ impl exports::dockpost::provider::mail_html::Guest for Test {
 impl exports::dockpost::provider::mail_attachments::Guest for Test {
     fn attachments(account: Account, email: String) -> Result<Vec<Attachment>, Error> {
         let url = match email.as_str() {
+            _ if account.server.starts_with("imap") => String::new(),
             "elsewhere" => "https://elsewhere.example/report.pdf".to_owned(),
             _ => format!("{}/files/{email}", account.server.trim_end_matches('/')),
         };
@@ -413,6 +438,24 @@ impl sending::Guest for Test {
         files: Vec<sending::File>,
         answer: Option<sending::Answer>,
     ) -> Result<sending::Step, Error> {
+        if account.server.starts_with("imap") {
+            let connection = connections::open("smtp").map_err(broken)?;
+            let file = connections::Range {
+                index: 0,
+                start: 0,
+                end: files[0].size + u64::from(files[0].name == "beyond"),
+            };
+            let parts = [
+                connections::Part::Bytes(b"DATA ".to_vec()),
+                connections::Part::File(file),
+                connections::Part::Bytes(b"\r\n".to_vec()),
+            ];
+            connection.write(&parts).map_err(broken)?;
+            return match connection.read(1000).map_err(broken)? {
+                Some(answer) if answer.starts_with(b"250") => Ok(sending::Step::Sent),
+                answer => Err(Error::Failed(format!("{answer:?}"))),
+            };
+        }
         let mut index = 0;
         if let Some(answer) = answer {
             if answer.status != 200 {
@@ -448,6 +491,60 @@ impl sending::Guest for Test {
             ],
             state: next.to_string(),
         }))
+    }
+}
+
+fn broken(error: connections::Error) -> Error {
+    match error {
+        connections::Error::Unauthorized => Error::Unauthorized,
+        connections::Error::NotPermitted(e) => Error::NotPermitted(e),
+        connections::Error::Failed(e) => Error::Unreachable(e),
+    }
+}
+
+struct Reader(Connection);
+
+impl data::GuestReader for Reader {
+    fn next(&self) -> Result<Vec<u8>, Error> {
+        let bytes = self.0.read(1000).map_err(broken)?;
+        bytes.ok_or_else(|| Error::Unreachable("the server went quiet".to_owned()))
+    }
+}
+
+impl data::Guest for Test {
+    type Reader = Reader;
+
+    fn open(_: Account, email: String, _: String) -> Result<data::Reader, Error> {
+        let connection = connections::open("imap").map_err(broken)?;
+        let ask = connections::Part::Bytes(format!("FETCH {email}\r\n").into_bytes());
+        connection.write(&[ask]).map_err(broken)?;
+        Ok(data::Reader::new(Reader(connection)))
+    }
+}
+
+thread_local! {
+    static WATCHING: std::cell::RefCell<Option<Connection>> = const { std::cell::RefCell::new(None) };
+}
+
+impl watch::Guest for Test {
+    fn wait(account: Account) -> Result<News, Error> {
+        if !account.server.starts_with("imap") {
+            return Ok(News::Unsupported);
+        }
+        WATCHING.with_borrow_mut(|watching| {
+            let Some(connection) = watching else {
+                let connection = connections::open("imap").map_err(broken)?;
+                let idle = connections::Part::Bytes(b"IDLE\r\n".to_vec());
+                connection.write(&[idle]).map_err(broken)?;
+                *watching = Some(connection);
+                return Ok(News::Listening);
+            };
+            match connection.read(100).map_err(broken)? {
+                None => Ok(News::Nothing),
+                Some(end) if end.is_empty() => Err(Error::Unreachable("closed".to_owned())),
+                Some(_) => Ok(News::Changed),
+            }
+        })
     }
 }
 

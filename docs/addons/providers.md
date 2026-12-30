@@ -36,8 +36,10 @@ matches the contracts the provider serves:
 | `mail-bodies-provider` | `account`, `mail-store`, `mail-bodies` | `mail.store` |
 | `mail-search-provider` | `account`, `mail-store`, `mail-search` | `mail.store` |
 | `mail-embedded-provider` | `account`, `mail-store`, `mail-embedded` | `mail.store` |
+| `mail-attachment-data-provider` | `account`, `mail-store`, `mail-attachment-data` | `mail.store` |
+| `mail-watch-provider` | `account`, `mail-store`, `mail-watch` | `mail.store` |
 
-Every world imports `http` and `database`, and exports `account`. The stores share
+Every world imports `http`, `connections` (since 1.9) and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
 
 A mail provider that can send HTML also exports `mail-html` (since 1.1); one that serves
@@ -49,24 +51,27 @@ exports `mail-recipients` (since 1.4), and one that hands out an email's headers
 lets it search on the server. Since 1.7, `mail-embedded` names the images a message shows in
 its text. Since 1.8, `mail-folders` creates, renames, moves and removes folders, and `mail-rules`
 has the server sort incoming mail
-([ADR 20](../decisions/0020-rules-run-on-the-server-and-foreign-ones-stay.md)). To add them to a world that serves more, write the world inline:
+([ADR 20](../decisions/0020-rules-run-on-the-server-and-foreign-ones-stay.md)). Since 1.9, `mail-attachment-data` reads attachments that have no URL, and
+`mail-watch` waits for new mail over the provider's own connection. To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.8.0;
-            export dockpost:provider/mail-html@1.8.0;
-            export dockpost:provider/mail-attachments@1.8.0;
-            export dockpost:provider/mail-files@1.8.0;
-            export dockpost:provider/mail-recipients@1.8.0;
-            export dockpost:provider/mail-headers@1.8.0;
-            export dockpost:provider/mail-bodies@1.8.0;
-            export dockpost:provider/mail-search@1.8.0;
-            export dockpost:provider/mail-embedded@1.8.0;
-            export dockpost:provider/mail-folders@1.8.0;
-            export dockpost:provider/mail-rules@1.8.0;
+            include dockpost:provider/groupware-provider@1.9.0;
+            export dockpost:provider/mail-html@1.9.0;
+            export dockpost:provider/mail-attachments@1.9.0;
+            export dockpost:provider/mail-files@1.9.0;
+            export dockpost:provider/mail-recipients@1.9.0;
+            export dockpost:provider/mail-headers@1.9.0;
+            export dockpost:provider/mail-bodies@1.9.0;
+            export dockpost:provider/mail-search@1.9.0;
+            export dockpost:provider/mail-embedded@1.9.0;
+            export dockpost:provider/mail-folders@1.9.0;
+            export dockpost:provider/mail-rules@1.9.0;
+            export dockpost:provider/mail-attachment-data@1.9.0;
+            export dockpost:provider/mail-watch@1.9.0;
         }
     ",
     path: "wit",
@@ -172,6 +177,25 @@ job, and a provider whose server has nothing to check, like Notebook, may skip i
   the `location` among the response's `headers`. Header names arrive in lowercase.
 - Responses are capped at 64 MiB.
 
+### `connections`
+
+Since 1.9, for servers that speak IMAP and SMTP
+([ADR 21](../decisions/0021-imap-providers-speak-over-connections-the-core-signs-in.md)).
+`connections.open(service)` connects to the account's own server for `imap` or `smtp`, encrypts the
+connection and signs in. What you get is ready for the first command, such as `CAPABILITY` or `EHLO`.
+
+- You name a service, never a host. An account without a server for it fails with `not-permitted`.
+- `read(wait)` returns what has arrived, in whatever pieces it comes; `none` if nothing came within
+  `wait` milliseconds, and an empty list once the server has closed the connection.
+- `write(parts)` sends bytes and, within `mail-files.submit`, ranges of the message's files as base64
+  in lines of 76 characters, so that the files never pass through the provider.
+- The connection closes when you drop it, or with the instance at the end of the operation.
+- What the server sends is untrusted input: check lengths before you allocate for them.
+
+A provider that needs `connections` puts `requires = ["dockpost.provider ^1.9"]` into its manifest.
+The dialog for adding an account does not ask for these servers yet
+([#227](https://github.com/dockpost/dockpost/issues/227)).
+
 ### `database`
 
 `database.execute(sql, params)` and `database.query(sql, params)` work on the add-on's
@@ -185,7 +209,8 @@ own SQLite database. The core keeps it encrypted, next to its cache.
 ### WASI basics
 
 Clocks, random numbers and standard output, which Rust's `std` needs on
-`wasm32-wasip2`. There are no files, sockets or environment variables.
+`wasm32-wasip2`. There are no files, sockets or environment variables: servers are
+reached through `http` and `connections` alone.
 
 ### Limits
 
@@ -193,7 +218,8 @@ Every call runs under limits. A call that goes past one is stopped and fails:
 
 - Fuel of about five billion WebAssembly instructions. Waiting on the network is free.
 - 256 MiB of memory.
-- Five minutes of wall-clock time, network included.
+- Five minutes of wall-clock time, network included. `mail-watch.wait` may take 29, and
+  `mail-files.submit` over `connections` gets more time for larger files.
 
 Don't keep state in memory between calls: the core may start a fresh instance for each
 operation. Keep it in the sync state the core hands back, or in the database.
@@ -242,9 +268,14 @@ month's start to 305 days after it; it moves when the month changes. Keep the wi
 days. A `color` of `none` lets the view pick one.
 
 The core syncs each account every five minutes, again after each write, and mail at once
-when its `push-url` announces a change. After a failure it retries with a backoff from 15 seconds to five
+when its `push-url` announces a change or `mail-watch` hears of one. After a failure it retries with a backoff from 15 seconds to five
 minutes. `mail-store` adds `push-url` and `is-change` for servers that announce changes over
 server-sent events.
+
+`mail-watch.wait` is for servers that announce changes over a connection, such as IMAP's `IDLE`. The
+core asks it instead of `push-url` and calls it again and again in one instance, the only case where
+an instance stays, so the connection can stay open in between. Return `listening` once the server has
+begun to tell, `changed` when something is new, and `nothing` after 25 minutes at most.
 
 The Notebook example returns everything every time, with `tasks-reset`. A provider for
 a real server keeps a state such as a JMAP `state` string or a delta link, and returns
@@ -273,6 +304,10 @@ already sanitized. `outgoing.text` is its plain-text alternative: send both, as
 names a `url` on the account's origin, such as a JMAP download URL, and the core
 downloads the file from there itself, with the account's credentials, when the user
 saves it. The `id` must stay the same for the same attachment between calls.
+
+Where there is no such URL, leave `url` empty and export `mail-attachment-data`. The core then
+opens a `reader` and calls `next` until it returns nothing. Hand the bytes on in pieces of some MiB
+at most, already decoded.
 
 `mail-files.submit` sends a message with files. It returns the next upload as a method, a
 URL and a body put together from text and byte ranges of the files, plain or as base64;

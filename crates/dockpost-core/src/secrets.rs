@@ -7,6 +7,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dockpost_model::AccountId;
 use keyring_core::Entry;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::Error;
 
@@ -39,6 +40,10 @@ pub enum Credentials {
     Basic {
         username: String,
         password: Secret,
+        /// Where they may go besides HTTP: a service such as `imap`, and its server's URL.
+        /// Kept with them, so nothing else can send them to another server.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        servers: Vec<(String, Url)>,
     },
     #[serde(rename = "oauth")]
     OAuth {
@@ -56,13 +61,20 @@ impl Credentials {
     pub(crate) fn authorization(&self) -> String {
         use base64::Engine as _;
         match self {
-            Self::Basic { username, password } => {
+            Self::Basic {
+                username, password, ..
+            } => {
                 let pair = format!("{username}:{}", password.expose());
                 let encoded = base64::engine::general_purpose::STANDARD.encode(pair);
                 format!("Basic {encoded}")
             }
             Self::OAuth { access_token, .. } => format!("Bearer {}", access_token.expose()),
         }
+    }
+
+    /// Whether they are for servers a provider reaches over `connections`.
+    pub(crate) fn has_servers(&self) -> bool {
+        matches!(self, Self::Basic { servers, .. } if !servers.is_empty())
     }
 
     /// True for OAuth credentials that expire within a minute and can be refreshed.
@@ -127,6 +139,7 @@ mod tests {
         let credentials = Credentials::Basic {
             username: "jane@example.com".to_owned(),
             password: Secret::new("hunter2"),
+            servers: Vec::new(),
         };
 
         let debug = format!("{credentials:?}");
@@ -139,6 +152,7 @@ mod tests {
         let credentials = Credentials::Basic {
             username: "jane".to_owned(),
             password: Secret::new("pw"),
+            servers: Vec::new(),
         };
 
         assert_eq!(credentials.authorization(), "Basic amFuZTpwdw==");
