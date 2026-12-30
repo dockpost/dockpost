@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 
 import { Key } from "selenium-webdriver";
 
-import { By, closeWindow, launch, notifications, until } from "./app.mjs";
+import { By, closeWindow, launch, notifications, panel, until } from "./app.mjs";
 
 const SERVER = "http://localhost:8080";
 const USER = "jane@example.com";
@@ -632,6 +632,15 @@ test("closed, the app runs on and tells of new mail, and a click opens the messa
   await deliver({ subject, text: "Just in", from: { name: "Robin News", email: "robin@example.com" } });
   await waitFor(() => told("Robin News"), 30_000);
   assert.equal(told("Robin News").body, subject.replace("<", "&lt;").replace(">", "&gt;"));
+
+  // The icon in the panel counts it, and a click on the icon brings the window back.
+  await waitFor(() => /^Dockpost \(\d+\)$/.test(panel().title));
+  assert.equal(panel().menuOnly, false);
+  if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/panel.json`, JSON.stringify(panel()));
+  panel("click");
+  await waitFor(visible);
+  closeWindow("Dockpost");
+  await waitFor(async () => !(await visible()));
 
   desktop.click(told("Robin News"));
   await waitFor(visible);

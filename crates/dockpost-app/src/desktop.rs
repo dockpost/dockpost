@@ -5,8 +5,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use dockpost_model::{AccountId, Email};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State};
 
 use crate::AppCore;
@@ -14,6 +12,7 @@ use crate::windows::{Listeners, MAIN};
 
 /// More new messages than this at once make one notification.
 const MAX_SINGLE: usize = 3;
+#[cfg(not(target_os = "linux"))]
 const TRAY: &str = "main";
 
 /// The user's choices and the words for them, which the shell sets when it starts.
@@ -59,6 +58,13 @@ impl Desktop {
         self.settings().as_ref().is_some_and(|s| s.background)
     }
 
+    /// The words for the icon's menu, open and quit, if there should be an icon.
+    #[cfg(target_os = "linux")]
+    pub fn menu(&self) -> Option<(String, String)> {
+        let settings = self.chosen().filter(|s| s.background)?;
+        Some((settings.open, settings.quit))
+    }
+
     pub fn forget(&self, window: &str) {
         self.opened.forget(window);
     }
@@ -66,16 +72,18 @@ impl Desktop {
 
 #[tauri::command]
 pub fn set_desktop(app: AppHandle, desktop: State<'_, Desktop>, settings: Settings) {
-    app.remove_tray_by_id(TRAY);
-    if settings.background {
-        // Without its library, which not every Linux has, creating the icon panics. Dockpost
-        // still runs on; starting it again brings the window back.
-        let icon = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tray(&app, &settings)));
-        if !matches!(icon, Ok(Ok(()))) {
-            eprintln!("there is no icon in the tray");
+    #[cfg(not(target_os = "linux"))]
+    {
+        app.remove_tray_by_id(TRAY);
+        if settings.background
+            && let Err(e) = tray(&app, &settings)
+        {
+            eprintln!("there is no icon in the tray: {e}");
         }
     }
     *desktop.settings() = Some(settings);
+    #[cfg(target_os = "linux")]
+    crate::panel::refresh(&app);
 }
 
 #[tauri::command]
@@ -93,7 +101,10 @@ pub fn quit(app: AppHandle) {
     });
 }
 
+#[cfg(not(target_os = "linux"))]
 fn tray(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{TrayIconBuilder, TrayIconEvent};
     let open = MenuItem::with_id(app, "open", &settings.open, true, None::<&str>)?;
     let close = MenuItem::with_id(app, "quit", &settings.quit, true, None::<&str>)?;
     let mut icon = TrayIconBuilder::with_id(TRAY)
@@ -129,6 +140,21 @@ pub fn show_main(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// Brings the window to the front with the panel's `token`, without which Wayland leaves a window
+/// that is open behind others where it is.
+#[cfg(target_os = "linux")]
+pub fn show_main_with(app: &AppHandle, token: Option<String>) {
+    use gtk::prelude::GtkWindowExt;
+    let shown = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let window = shown.get_webview_window(MAIN);
+        if let (Some(token), Some(Ok(window))) = (token, window.map(|w| w.gtk_window())) {
+            window.set_startup_id(&token);
+        }
+        show_main(&shown);
+    });
 }
 
 /// Hides the main window instead of closing it; the first time ever it says so.

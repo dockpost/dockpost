@@ -14,7 +14,11 @@ allow = [
     "Zlib",
 ]
 # SQLCipher's sources: SQLite's public-domain blessing and libtomcrypt's WTFPL, both permissive.
-exceptions = [{ crate = "sqlcipher-src", allow = ["blessing", "WTFPL"] }]
+# ksni is in the public domain.
+exceptions = [
+    { crate = "sqlcipher-src", allow = ["blessing", "WTFPL"] },
+    { crate = "ksni", allow = ["Unlicense"] },
+]
 
 [bans]
 multiple-versions = "warn"

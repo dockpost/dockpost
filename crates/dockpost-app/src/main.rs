@@ -3,6 +3,8 @@
 mod addons;
 mod desktop;
 mod messages;
+#[cfg(target_os = "linux")]
+mod panel;
 mod updates;
 mod windows;
 
@@ -682,11 +684,14 @@ fn window_returns(
     returns.listen(window.label(), channel);
 }
 
-/// The number on the app's icon; 0 removes it. Windows has no badge count.
+/// The number on the app's icon, and on the one in a Linux panel; 0 removes it. Windows has no
+/// badge count.
 #[tauri::command]
 fn set_badge(window: tauri::Window, count: i64) {
     #[cfg(not(target_os = "windows"))]
     let _ = window.set_badge_count((count > 0).then_some(count));
+    #[cfg(target_os = "linux")]
+    panel::set_unread(window.app_handle(), count);
     #[cfg(target_os = "windows")]
     let _ = (window, count);
 }
@@ -756,6 +761,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(windows::Drops::default());
     app.manage(GiveUp::default());
     app.manage(desktop::Desktop::default());
+    #[cfg(target_os = "linux")]
+    app.manage(panel::Panel::default());
     for account in &accounts {
         watch_account(app.handle(), account);
     }

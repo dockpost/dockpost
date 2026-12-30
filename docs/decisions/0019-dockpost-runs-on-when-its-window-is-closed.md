@@ -32,5 +32,7 @@ reports no clicks on desktops.
 
 - Dockpost and its webview stay in memory after the window is closed.
 - A message still held back for undoing goes out before Dockpost quits, as it did before.
-- On Linux the tray icon needs `libayatana-appindicator`. Without it Dockpost runs on without an
-  icon.
+- On Linux the icon comes from `ksni` instead of Tauri since 0.16, which needs no library of the
+  system, opens Dockpost on a left click and shows the unread count
+  ([#244](https://github.com/dockpost/dockpost/issues/244)). In a desktop without a place for such
+  icons, Dockpost runs on without one.
