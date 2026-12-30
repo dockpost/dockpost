@@ -297,6 +297,25 @@
           "changes": [
             "Changing the folder no longer shows an empty list for a moment."
           ]
+        },
+        {
+          "version": "0.11.2",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.11.2/dockpost.mail-classic-0.11.2.zip",
+          "sha256": "82058711562e43edff6a56e0e9147210192c5a57a2d48460c1de0ecf63498649",
+          "requires": [
+            "mail.store ^1.9"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "A click on a folder marks it at once, and a folder you opened before shows its messages without waiting.",
+            "Placeholders show while a folder loads for the first time."
+          ]
         }
       ]
     },

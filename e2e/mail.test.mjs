@@ -37,6 +37,12 @@ async function jmap(calls, capabilities = ["mail"]) {
       methodCalls: calls.map(([name, args], i) => [name, { accountId: account, ...args }, String(i)]),
     }),
   });
+  if (response.status === 429) {
+    // The app and other tests use up the same account's requests; the server says when there are more.
+    await new Promise((resolve) => setTimeout(resolve, (Number(response.headers.get("retry-after")) + 1) * 1000));
+    return jmap(calls, capabilities);
+  }
+  assert.ok(response.ok, `JMAP answered ${response.status}`);
   return (await response.json()).methodResponses.map(([, result]) => result);
 }
 
