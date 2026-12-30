@@ -283,6 +283,11 @@ async fn follows_other_clients(server: Server) {
     assert_eq!(there.len(), 1, "{there:?}");
     assert_eq!(there[0]["id"], id(0), "the moved email is the same one");
 
+    // Once every email taken in so far has changed, older ones still count as not yet told.
+    raw.call("SELECT INBOX").await;
+    raw.call("UID STORE 1:* +FLAGS (\\Flagged)").await;
+    client.sync().await;
+
     // Another folder of the same name counts its messages from one again.
     raw.call(&format!("DELETE \"{other}\"")).await;
     raw.call(&format!("CREATE \"{other}\"")).await;
@@ -298,8 +303,13 @@ async fn follows_other_clients(server: Server) {
     assert_eq!(there[0]["subject"], "Again");
 
     // Nothing happened, so nothing is told, and nothing is lost.
+    // Other tests may use the same inbox, so only this one's emails count.
     client.sync().await;
-    assert_eq!(all(&client, &inbox).await.len(), after.len());
+    let last = all(&client, &inbox).await;
+    for i in [1, 3] {
+        assert_eq!(named(&last, &subject(i)).len(), 1, "{last:?}");
+    }
+    assert!(named(&last, &subject(0)).is_empty() && named(&last, &subject(2)).is_empty());
 }
 
 /// A mailbox with more mail than fits into one round, newest first.
@@ -493,7 +503,7 @@ async fn never_sends_twice(server: Server) {
     assert_eq!(named(&all(&client, &inbox).await, &subject).len(), 1);
     assert_eq!(outbox.as_array().unwrap().len(), 1, "{outbox}");
     assert!(
-        outbox[0]["error"]
+        outbox[0]["error"]["message"]
             .as_str()
             .unwrap()
             .contains("may have arrived"),
