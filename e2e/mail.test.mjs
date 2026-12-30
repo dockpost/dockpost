@@ -77,6 +77,26 @@ const folder = (name) => By.xpath(`//nav//button[contains(@class, "folder")][.//
 const row = (subject) => By.xpath(`//section[@aria-label="Messages"]//li[contains(., "${subject}")]`);
 const toolbar = (label) => By.xpath(`//article//button[normalize-space(.)="${label}"]`);
 
+/** Notes from now on whether `text` shows, however briefly; `shown` tells. */
+const watchFor = (text) =>
+  driver.executeScript(
+    `const text = arguments[0], look = () => { window.shownBriefly ||= document.body.innerText.includes(text); };
+     window.shownBriefly = false;
+     window.watching?.disconnect();
+     window.watching = new MutationObserver(look);
+     window.watching.observe(document.body, { childList: true, subtree: true, characterData: true });`,
+    text,
+  );
+const shown = () => driver.executeScript("window.watching.disconnect(); return window.shownBriefly");
+
+/** Runs `act` on an element and tells whether `selector` is there before any answer could be. */
+const atOnce = (element, act, selector) =>
+  driver.executeAsyncScript(
+    `const [element, selector, done] = arguments; element.${act}(); queueMicrotask(() => done(document.querySelector(selector) !== null));`,
+    element,
+    selector,
+  );
+
 /** Opens the message with `subject` in the open folder. */
 async function openMessage(subject) {
   // The row of the folder before may still be there and go away before the click.
@@ -381,9 +401,11 @@ test("the top bar's search finds the message and opens it in the mail view", { s
   await driver.findElement(By.css('nav.rail button[aria-label="Tasks"]')).click();
   const search = await driver.findElement(By.css('header.top-bar input[role="combobox"]'));
   await search.click();
+  await watchFor("Nothing found");
   await search.sendKeys(SUBJECT);
   const hit = By.xpath(`//ul[@id="command-results"]//li[@role="option"][contains(., "${SUBJECT}")]`);
   await driver.wait(until.elementLocated(hit), 10_000, "no search result");
+  assert.equal(await shown(), false, "said that nothing was found while still searching");
   await driver.findElement(hit).click();
   await inView("Mail", async () => {
     await waitFor(async () => (await driver.findElement(By.css("article h1")).then((h) => h.getText()).catch(() => "")) === SUBJECT);
@@ -450,7 +472,8 @@ test("the account's tasks come over CalDAV: added, edited and completed on the s
     const list = By.xpath(`//aside//button[.//span[contains(., "${USER}")]]`);
     await waitFor(until.elementLocated(list), 30_000);
     await driver.findElement(list).click();
-    await driver.findElement(By.css("form.add input")).sendKeys(TASK, "\uE007");
+    await driver.findElement(By.css("form.add input")).sendKeys(TASK);
+    assert.ok(await atOnce(await driver.findElement(By.css("form.add")), "requestSubmit", 'li[id^="t-adding"]'), "the new task does not show at once");
     await onServer(TASK, false);
 
     const row = By.xpath(`//li[.//button[contains(@class, "title")][contains(., "${TASK}")]]`);
@@ -1387,8 +1410,11 @@ test("a rule sorts mail as it arrives, next to a script from elsewhere, and leav
     await set(await field("Subject contains"), word);
     await choose("Move to", "Archive");
     await driver.findElement(By.css('dialog[open] input[type="checkbox"]')).click();
+    await watchFor("No rules yet.");
     await press("Save");
     await waitFor(until.elementLocated(rule));
+    await waitFor(async () => (await driver.findElement(rule).findElement(By.xpath('.//button[normalize-space(.)="Delete"]'))).isEnabled());
+    assert.equal(await shown(), false, "said that there are no rules after saving one");
     await press("Close");
   });
 
@@ -1425,6 +1451,8 @@ test("Print shows the message with its subject, people and date in a window of i
   const main = await driver.getWindowHandle();
   await inView("Mail", async () => {
     await driver.findElement(folder("Inbox")).click();
+    const message = await driver.wait(until.elementLocated(row(subject)), 30_000);
+    assert.ok(await atOnce(await message.findElement(By.css("button")), "click", 'article [aria-label="Loading the message …"]'), "no placeholder for the text");
     await openMessage(subject);
     await waitFor(until.elementLocated(By.xpath('//article//*[contains(., "copy@example.com")]')));
     await more("Print …");
@@ -1439,4 +1467,23 @@ test("Print shows the message with its subject, people and date in a window of i
     await driver.close();
     await driver.switchTo().window(main);
   }
+});
+
+// The last test: nothing is left to use after it.
+test("a removed account is gone from the views and the badge at once", { skip }, async () => {
+  await deliver({ subject: `Unread ${Date.now()}`, text: "Still here?" });
+  const badge = By.css('nav.rail button[aria-label="Mail"] .badge');
+  await driver.wait(until.elementLocated(badge), 30_000, "no unread badge");
+  await inView("Mail", () => driver.findElement(folder("Inbox")).click());
+  await driver.findElement(By.css('nav.rail button[aria-label="Accounts"]')).click();
+  for (let i = 0; i < 2; i++) {
+    await driver.wait(until.elementLocated(By.xpath('//dialog[@open]//li//button[normalize-space(.)="Remove"]')), 5_000).click();
+  }
+  await driver.wait(async () => (await driver.findElements(badge)).length === 0, 5_000, "the badge still counts its mail");
+  await driver.wait(async () => (await driver.findElements(By.css("dialog ul.accounts li"))).length === 0, 5_000);
+  await driver.findElement(By.css('dialog[open] button[aria-label="Close"]')).click();
+  await inView("Mail", async () => {
+    assert.equal((await driver.findElements(folder("Inbox"))).length, 0);
+    assert.equal((await driver.findElements(By.css('section.list > ul > li, [role="alert"]'))).length, 0);
+  });
 });

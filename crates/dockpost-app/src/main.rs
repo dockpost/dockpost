@@ -46,13 +46,22 @@ impl Watchers {
     fn notify(&self, event: SyncEvent) {
         self.channels.send_all(&event);
     }
+
+    /// Has the views read again what they show of an account: one part, or all of it.
+    fn changed(&self, account: &AccountId, part: Option<Synced>) {
+        self.notify(SyncEvent {
+            account: account.0.clone(),
+            part,
+            error: None,
+        });
+    }
 }
 
 /// Tells the window that an account synced (`error` empty) or failed to.
 #[derive(Clone, Serialize)]
 struct SyncEvent {
     account: String,
-    /// What was synced; empty with an error, which concerns all of it.
+    /// What was synced; empty if it concerns all of the account, such as an error or its removal.
     part: Option<Synced>,
     error: Option<ErrorInfo>,
 }
@@ -67,6 +76,8 @@ fn watch_account(app: &AppHandle, account: &Account) {
     } else {
         app.state::<Watchers>().stop(&account.id);
     }
+    // What the user turned off goes from the views at once.
+    app.state::<Watchers>().changed(&account.id, None);
 }
 
 fn watch(app: &AppHandle, id: AccountId) {
@@ -283,7 +294,9 @@ async fn remove_account(
 ) -> Result<(), ErrorInfo> {
     let id = AccountId(id);
     watchers.stop(&id);
-    Ok(core.remove_account(&id).await?)
+    core.remove_account(&id).await?;
+    watchers.changed(&id, None);
+    Ok(())
 }
 
 /// The cached mailboxes; the account's watcher keeps them current.
@@ -345,7 +358,16 @@ async fn addon_call(
         "mail.createFolder" | "mail.updateFolder" | "mail.removeFolder"
     ) {
         // The server may have changed more than the cache was told, such as a moved folder's ID.
-        watch(&app, account);
+        watch(&app, account.clone());
+    }
+    // Other views may show the same: a task made here is due there.
+    let part = match method.as_str() {
+        "calendar.create" | "calendar.update" | "calendar.remove" => Some(Synced::Calendar),
+        "tasks.create" | "tasks.update" | "tasks.remove" => Some(Synced::Tasks),
+        _ => None,
+    };
+    if part.is_some() {
+        app.state::<Watchers>().changed(&account, part);
     }
     if method == "mail.print" {
         windows::print(&app, &title, result["url"].as_str().unwrap_or_default())?;

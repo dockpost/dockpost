@@ -12,6 +12,7 @@ use tokio::sync::Notify;
 
 use crate::addons::{Changes, Instance, MessageBody, States, calendar};
 use crate::http::{HttpRequest, Method, Transport};
+use crate::outbox::keep_queued;
 use crate::{Core, Error, render};
 
 /// Rounds of changes per sync while the provider reports more.
@@ -360,7 +361,7 @@ impl<T: Transport> Core<T> {
             .into_iter()
             .map(|m| m.into_model(id))
             .collect();
-        let emails = changes
+        let mut emails = changes
             .emails
             .into_iter()
             .map(|e| e.into_model(id))
@@ -383,6 +384,7 @@ impl<T: Transport> Core<T> {
             cache.remove_all_emails(id)?;
         }
         cache.remove_emails(id, &changes.removed_emails)?;
+        keep_queued(&cache, id, &mut emails)?;
         cache.upsert_emails(&emails)?;
         for (collection, state) in [
             (MAILBOX, changes.states.mailboxes),

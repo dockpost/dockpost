@@ -14,9 +14,9 @@ mkdirSync(next);
 
 // The version of each that development builds and tests run; registry/v2/index.json says where each package is and what it must hash to.
 const PINNED = {
-  "dockpost.mail-classic": "0.11.2",
-  "dockpost.calendar": "0.3.0",
-  "dockpost.tasks": "0.2.0",
+  "dockpost.mail-classic": "0.12.0",
+  "dockpost.calendar": "0.3.1",
+  "dockpost.tasks": "0.2.1",
   "dockpost.jmap": "0.10.0",
   "dockpost.graph": "0.9.0",
 };

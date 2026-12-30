@@ -316,6 +316,28 @@
             "A click on a folder marks it at once, and a folder you opened before shows its messages without waiting.",
             "Placeholders show while a folder loads for the first time."
           ]
+        },
+        {
+          "version": "0.12.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.12.0/dockpost.mail-classic-0.12.0.zip",
+          "sha256": "5ac9047787bcc88d284d26932e13a982ca69774f682f5fe90ee4fada31ea6ffa",
+          "requires": [
+            "mail.store ^1.9"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Moving, deleting and marking show at once, also for several messages.",
+            "Placeholders show while a message's text or the rules load.",
+            "Forwarding shows that the attachments are on their way.",
+            "A saved rule is in the list at once.",
+            "A removed account's folders and unread count are gone at once."
+          ]
         }
       ]
     },
@@ -391,6 +413,23 @@
             "An event's end follows its start.",
             "Editing an event that shows as free no longer marks it as busy."
           ]
+        },
+        {
+          "version": "0.3.1",
+          "url": "https://github.com/dockpost/dockcalendar/releases/download/v0.3.1/dockpost.calendar-0.3.1.zip",
+          "sha256": "c5dd8ecc5cf7db57153aaa8e49f75bbe5dbfc5e4e363d6a1b51dfe45da4d6be7",
+          "requires": [
+            "calendar.store ^1"
+          ],
+          "permissions": [
+            "calendar:read",
+            "calendar:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "The button shows that an event is being saved."
+          ]
         }
       ]
     },
@@ -446,6 +485,24 @@
           "verified": false,
           "changes": [
             "Buttons stay readable under the mouse."
+          ]
+        },
+        {
+          "version": "0.2.1",
+          "url": "https://github.com/dockpost/docktasks/releases/download/v0.2.1/dockpost.tasks-0.2.1.zip",
+          "sha256": "7dd544f9af105c883e01a1b238a30d41efb4e390527c79d7aa81391137abc1dd",
+          "requires": [
+            "tasks.store ^1"
+          ],
+          "permissions": [
+            "tasks:read",
+            "tasks:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "A new task shows at once.",
+            "The list no longer says that nothing is due before it is loaded."
           ]
         }
       ]

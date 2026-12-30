@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use dockpost_cache::{Cache, Draft, DraftFile, Holder, Queued};
-use dockpost_model::{Account, AccountId, Mailbox, Role, Timestamp};
+use dockpost_model::{Account, AccountId, Email, Mailbox, Role, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::addons::{EmailUpdate, File, Instance, Outgoing, store};
@@ -120,6 +120,30 @@ impl Error {
                 | Error::Addon(_)
         )
     }
+}
+
+/// Puts the changes still waiting in the outbox over what the server sent: its answer may be
+/// older than them, and the email would go back to where it was for a moment.
+pub(crate) fn keep_queued(
+    cache: &Cache,
+    id: &AccountId,
+    emails: &mut [Email],
+) -> Result<(), Error> {
+    for queued in cache.outbox(id)? {
+        if queued.failed || ![UPDATE, DELETE].contains(&queued.kind.as_str()) {
+            continue;
+        }
+        let change: Change = from_json(&queued.payload);
+        let Some(email) = emails.iter_mut().find(|e| e.remote_id == change.email) else {
+            continue;
+        };
+        if let Some(mailboxes) = change.mailboxes {
+            email.mailboxes = mailboxes;
+        }
+        email.flags.seen = change.seen.unwrap_or(email.flags.seen);
+        email.flags.flagged = change.flagged.unwrap_or(email.flags.flagged);
+    }
+    Ok(())
 }
 
 impl<T: Transport> Core<T> {
