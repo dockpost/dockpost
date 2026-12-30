@@ -1,14 +1,40 @@
 //! What the tests against real servers share.
+// Each of them uses only a part of it.
+#![allow(dead_code)]
 
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use dockpost_addon::Manifest;
+use dockpost_addon::{COMPONENT, Manifest, Package};
+use dockpost_cache::Cache;
 use dockpost_core::{Core, ReqwestTransport};
 use serde_json::{Value, json};
 
 /// For an add-on that may do all with mail.
-#[allow(dead_code)]
 pub const MAIL: &str = r#"["mail:read", "mail:write", "mail:send"]"#;
+
+/// With the IMAP provider built in `DOCKPOST_IMAP_DIST`, and a keychain in memory.
+pub fn imap_core() -> Core<ReqwestTransport> {
+    // One for all tests: they run at once.
+    static KEYCHAIN: std::sync::Once = std::sync::Once::new();
+    KEYCHAIN.call_once(|| {
+        keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
+    });
+    let dist = std::env::var("DOCKPOST_IMAP_DIST").expect("DOCKPOST_IMAP_DIST");
+    let dist = PathBuf::from(dist);
+    let read = |name: &str| std::fs::read(dist.join(name)).expect("a built provider");
+    let manifest = String::from_utf8(read("addon.toml")).unwrap();
+    let package = Package {
+        manifest: Manifest::parse(&manifest).unwrap(),
+        files: BTreeMap::from([(COMPONENT.to_owned(), read(COMPONENT))]),
+        signed: false,
+    };
+    let http = ReqwestTransport::new().unwrap();
+    let core = Core::new(Cache::open_in_memory().unwrap(), http);
+    core.install_provider(&package).unwrap();
+    core
+}
 
 pub struct Client {
     pub core: Core<ReqwestTransport>,

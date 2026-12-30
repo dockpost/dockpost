@@ -5,15 +5,11 @@
 
 mod common;
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use common::{Client, MAIL};
-use dockpost_addon::{COMPONENT, Manifest, Package};
-use dockpost_cache::Cache;
-use dockpost_core::{Core, ReqwestTransport, Secret, Synced};
+use dockpost_core::{Secret, Synced};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -52,24 +48,7 @@ fn stamp() -> u128 {
 }
 
 async fn connect(server: Server, test: &str) -> (Client, Raw) {
-    // One for all tests: they run at once.
-    static KEYCHAIN: std::sync::Once = std::sync::Once::new();
-    KEYCHAIN.call_once(|| {
-        keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
-    });
-    let dist = std::env::var("DOCKPOST_IMAP_DIST").expect("DOCKPOST_IMAP_DIST");
-    let dist = PathBuf::from(dist);
-    let read = |name: &str| std::fs::read(dist.join(name)).expect("a built provider");
-    let manifest = String::from_utf8(read("addon.toml")).unwrap();
-    let package = Package {
-        manifest: Manifest::parse(&manifest).unwrap(),
-        files: BTreeMap::from([(COMPONENT.to_owned(), read(COMPONENT))]),
-        signed: false,
-    };
-    let http = ReqwestTransport::new().unwrap();
-    let core = Core::new(Cache::open_in_memory().unwrap(), http);
-    core.install_provider(&package).unwrap();
-
+    let core = common::imap_core();
     let user = server.user(test);
     let smtp = match server {
         Server::Stalwart => 1587,
