@@ -238,6 +238,9 @@ changes, as it does the design tokens, and views format dates and numbers
 with it. The shell keeps the choice in its own storage. Views get it in the
 `connect` message and in `language` events, and the SDK's `translate()`
 looks strings up with English as the fallback, including plural forms.
+In the shell and in Dockpost's own add-ons a language is one file in `locales/`, named
+by its tag; add-ons also list it in the manifest. Their tests check that each file has
+every string, its placeholders and the language's plural forms.
 Every error the core sends carries a stable `code` (such as `unreachable` or
 `not-permitted`), the `values` its message names, and the English `message`.
 The SDK rejects with a `DockpostError` holding all three, and `errorText()`

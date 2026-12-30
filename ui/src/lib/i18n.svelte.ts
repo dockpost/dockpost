@@ -1,10 +1,6 @@
 import { resolveLanguage, translate } from "@dockpost/sdk/i18n";
 
-import de from "./locales/de.json";
-import en from "./locales/en.json";
-
-/** The languages the shell itself comes in. */
-export const CATALOGS = { en, de };
+import { CATALOGS } from "./catalogs";
 
 const KEY = "dockpost.language";
 

@@ -66,3 +66,14 @@ test("a click outside Settings closes it", async () => {
   await driver.actions().move({ x: 5, y: 5, origin: "viewport" }).click().perform();
   await driver.wait(async () => !(await driver.findElements(By.css('dialog[aria-labelledby="settings-title"][open]'))).length, 5_000, "Settings stays open");
 });
+
+test("a language chosen in the settings shows at once, and the system's comes back", async () => {
+  await driver.findElement(By.css('header.top-bar button[aria-label="Settings"]')).click();
+  await open('dialog[aria-labelledby="settings-title"]');
+  const heading = async () => (await driver.findElement(By.id("settings-title"))).getText();
+  const choose = async (tag) => (await driver.findElement(By.css(`dialog[aria-labelledby="settings-title"] option[value="${tag}"]`))).click();
+  await choose("fr");
+  await driver.wait(async () => (await heading()) === "Paramètres", 5_000, "Settings stays in English");
+  await choose("");
+  await driver.wait(async () => (await heading()) === "Settings", 5_000, "Settings stays in French");
+});

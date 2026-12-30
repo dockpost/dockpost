@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { CATALOGS, chooseLanguage, language, languageName, systemLanguage, t } from "./i18n.svelte";
+  import { CATALOGS } from "./catalogs";
+  import { chooseLanguage, language, languageName, systemLanguage, t } from "./i18n.svelte";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "./theme";
 
   /** Language and theme, as the settings and the first-run setup ask for them. */
