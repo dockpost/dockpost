@@ -24,7 +24,6 @@ This document is a draft. Until 1.0, every contract described here may change.
 
 - Microsoft 365 work/school accounts (tenant admin consent) and Exchange
   on-premises.
-- Generic IMAP/SMTP providers. The provider model allows adding them later.
 - Mobile apps.
 - Feature parity with Thunderbird or Outlook.
 
@@ -388,6 +387,8 @@ v1 ships two providers: JMAP for Stalwart and Microsoft Graph for personal
 Outlook accounts. Both are JSON over HTTPS, so neither needs IMAP or SMTP.
 Tasks on a JMAP server come over CalDAV on the same origin
 ([ADR 8](decisions/0008-tasks-on-jmap-servers-come-over-caldav-in-the-jmap-provider.md)).
+A provider for IMAP and SMTP is planned
+([ADR 21](decisions/0021-imap-providers-speak-over-connections-the-core-signs-in.md)).
 
 | | JMAP (Stalwart) | Microsoft Graph (Outlook.com) |
 | --- | --- | --- |
