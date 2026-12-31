@@ -78,8 +78,12 @@ test("an account at servers named by hand is added, after a wrong server and a w
   await next();
   const refused = await driver.wait(until.elementLocated(By.css('dialog[open] form [role="alert"]')), 30_000);
   assert.match(await refused.getText(), /app password/);
+  await (await input('[name="sender"]')).sendKeys("Jane Doe");
   await (await input('[type="password"]')).sendKeys(PASSWORD);
   await next();
   const account = await driver.wait(until.elementLocated(By.css("dialog[open] ul.accounts li")), 30_000);
   assert.match(await account.getText(), /jane@nowhere\.invalid/);
+  await account.findElement(By.css("details.identity summary")).click();
+  const name = await driver.wait(until.elementLocated(By.css('details.identity input[autocomplete="name"]')), 5_000);
+  assert.equal(await name.getAttribute("value"), "Jane Doe", "the name asked for while signing in");
 });

@@ -7,7 +7,7 @@ use std::sync::{Arc, PoisonError};
 
 use base64::Engine as _;
 use dockpost_addon::{Manifest, Permission};
-use dockpost_cache::{DraftFile, Holder};
+use dockpost_cache::{Cache, DraftFile, Holder};
 use dockpost_model::{AccountId, Address, Email, Mailbox};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,10 +19,13 @@ use crate::folders::RuleView;
 use crate::http::{HttpRequest, Method, Transport};
 use crate::outbox::{Message, fits, size};
 use crate::render::{self, Rendered};
+use crate::snooze::snoozed_folder;
 use crate::{Core, Error, oauth};
 
 /// The most emails one `mail.emails` call returns.
 const MAX_PAGE: u64 = 500;
+/// How many people `mail.people` suggests.
+const MAX_PEOPLE: u64 = 8;
 /// How many rendered messages stay servable; older URLs stop working.
 const MAX_RENDERED: usize = 32;
 /// What one add-on may keep in its storage.
@@ -87,12 +90,14 @@ impl<T: Transport> Core<T> {
             "mail.mailboxes" => {
                 let params: AccountParams = parse(method, params)?;
                 let id = self.account(&AccountId(params.account))?.id;
-                to_json(
-                    self.cache()
-                        .mailboxes(&id)?
-                        .into_iter()
-                        .map(MailboxView::from),
-                )
+                let folders = self.cache().mailboxes(&id)?;
+                let snoozed = snoozed_folder(&folders).map(str::to_owned);
+                to_json(folders.into_iter().map(|folder| {
+                    let role = (snoozed.as_ref() == Some(&folder.remote_id)).then_some("snoozed");
+                    let mut view = MailboxView::from(folder);
+                    view.role = view.role.or(role.map(str::to_owned));
+                    view
+                }))
             }
             "mail.createFolder" => {
                 let params: CreateFolderParams = parse(method, params)?;
@@ -141,7 +146,7 @@ impl<T: Transport> Core<T> {
                 };
                 let id = AccountId(params.account);
                 let message = self
-                    .message(&id, &params.email, params.load_remote, Some(&head))
+                    .message(&id, &params.email, params.load_remote, false, Some(&head))
                     .await?;
                 let (token, _) = message
                     .ok_or_else(|| Error::InvalidParams(format!("{method}: no such email")))?;
@@ -160,7 +165,8 @@ impl<T: Transport> Core<T> {
                 } else {
                     cache.emails_in_mailbox(&id, mailbox, offset, limit)?
                 };
-                to_json(emails.into_iter().map(EmailView::from))
+                let views = emails.into_iter().map(|e| EmailView::of(e, &cache));
+                to_json(views.collect::<Result<Vec<_>, _>>()?.into_iter())
             }
             "mail.sync" => {
                 // The app restarts the accounts' watchers, which sync at once and report as usual.
@@ -182,6 +188,7 @@ impl<T: Transport> Core<T> {
                         &AccountId(params.account),
                         &params.email,
                         params.load_remote,
+                        params.dark,
                         None,
                     )
                     .await?;
@@ -286,13 +293,36 @@ impl<T: Transport> Core<T> {
                 let params: MarkParams = parse(method, params)?;
                 self.queue_marks(
                     &AccountId(params.account),
-                    &params.emails,
+                    params.emails,
                     params.seen,
                     params.flagged,
                 )
                 .await?;
                 Ok(Value::Null)
             }
+            "mail.move" => {
+                let params: MoveParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                self.queue_moves(&id, params.emails, params.from.as_deref(), &params.to)
+                    .await?;
+                Ok(Value::Null)
+            }
+            "mail.snooze" => {
+                let params: SnoozeParams = parse(method, params)?;
+                let until = (params.until.parse())
+                    .map_err(|e| Error::InvalidParams(format!("{method}: until: {e}")))?;
+                self.snooze(&AccountId(params.account), &params.emails, until)
+                    .await?;
+                Ok(Value::Null)
+            }
+            "mail.unsnooze" => {
+                let params: UnsnoozeParams = parse(method, params)?;
+                self.unsnooze(&AccountId(params.account), &params.emails)
+                    .await?;
+                Ok(Value::Null)
+            }
+            // The app looks for the others in the background.
+            "mail.newsletters" => self.newsletters(),
             "mail.drafts" => {
                 let params: AccountParams = parse(method, params)?;
                 let id = AccountId(params.account);
@@ -315,7 +345,21 @@ impl<T: Transport> Core<T> {
                     .filter(|a| a.uses("mail.store"))
                     .map(|a| a.id)
                     .collect();
-                let people = self.cache().people(&words, &accounts, 8)?;
+                let mut people = Vec::new();
+                // Contacts tell more than the mail an add-on may see anyway.
+                if manifest.permissions.contains(&Permission::ContactsRead) {
+                    let books = self.contact_accounts()?.into_iter().map(|a| a.id);
+                    let books: Vec<AccountId> = books.collect();
+                    people = self
+                        .cache()
+                        .people_in_contacts(&words, &books, MAX_PEOPLE)?;
+                }
+                for found in self.cache().people(&words, &accounts, MAX_PEOPLE)? {
+                    if !people.iter().any(|(_, a)| a.eq_ignore_ascii_case(&found.1)) {
+                        people.push(found);
+                    }
+                }
+                people.truncate(MAX_PEOPLE as usize);
                 Ok(people
                     .into_iter()
                     .map(|(name, email)| serde_json::json!({ "name": name, "email": email }))
@@ -440,15 +484,21 @@ impl<T: Transport> Core<T> {
                 self.calendar_call(method, params).await
             }
             tasks if tasks.starts_with("tasks.") => self.tasks_call(method, params).await,
+            contacts if contacts.starts_with("contacts.") => {
+                self.contacts_call(method, params).await
+            }
             _ => Err(Error::UnknownMethod(method.to_owned())),
         }
     }
 
     /// An email as views get it, such as for their `show` event.
     pub fn email_view(&self, id: &AccountId, email: &str) -> Result<Option<Value>, Error> {
-        let email = self.cache().email(id, email)?;
-        let view = |e| serde_json::to_value(EmailView::from(e)).expect("views always serialize");
-        Ok(email.map(view))
+        let cache = self.cache();
+        let view = |e| {
+            let view = EmailView::of(e, &cache)?;
+            Ok(serde_json::to_value(view).expect("views always serialize"))
+        };
+        cache.email(id, email)?.map(view).transpose()
     }
 
     /// The rendered message a `mail.message` URL names, for the app to serve.
@@ -492,6 +542,7 @@ impl<T: Transport> Core<T> {
         id: &AccountId,
         email: &str,
         load_remote: bool,
+        dark: bool,
         head: Option<&render::Head<'_>>,
     ) -> Result<Option<(String, Rendered)>, Error> {
         let remote_allowed = load_remote
@@ -504,7 +555,7 @@ impl<T: Transport> Core<T> {
         };
         let token = oauth::random_token()?;
         let (html, text) = (body.html.as_deref(), body.text.as_deref());
-        let rendered = render::message(&token, head, html, text, remote_allowed);
+        let rendered = render::message(&token, head, html, text, remote_allowed, dark);
         let mut pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
         if pages.len() == MAX_RENDERED {
             pages.pop_front();
@@ -842,6 +893,7 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.attachments"
         | "mail.saveAttachment"
         | "mail.openAttachment"
+        | "mail.newsletters"
         | "mail.drafts"
         | "mail.outbox"
         | "mail.rules"
@@ -849,6 +901,9 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.sync" => Some(Permission::MailRead),
         "mail.update"
         | "mail.mark"
+        | "mail.move"
+        | "mail.snooze"
+        | "mail.unsnooze"
         | "mail.remove"
         | "mail.allowRemoteContent"
         | "mail.editDraft"
@@ -870,6 +925,10 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         }
         "tasks.lists" | "tasks.tasks" => Some(Permission::TasksRead),
         "tasks.create" | "tasks.update" | "tasks.remove" => Some(Permission::TasksWrite),
+        "contacts.books" | "contacts.contacts" => Some(Permission::ContactsRead),
+        "contacts.create" | "contacts.update" | "contacts.remove" => {
+            Some(Permission::ContactsWrite)
+        }
         "storage.get" | "storage.set" => None,
         _ => return Err(Error::UnknownMethod(method.to_owned())),
     })
@@ -929,6 +988,9 @@ struct MessageParams {
     /// Loads remote images in this one rendering, without trusting the sender.
     #[serde(default)]
     load_remote: bool,
+    /// On a dark page, unless it has colours of its own.
+    #[serde(default)]
+    dark: bool,
 }
 
 #[derive(Deserialize)]
@@ -1113,6 +1175,32 @@ struct MarkParams {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct MoveParams {
+    account: String,
+    emails: Vec<String>,
+    /// The folder they are shown in; their other ones stay.
+    from: Option<String>,
+    to: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SnoozeParams {
+    account: String,
+    emails: Vec<String>,
+    /// RFC 3339.
+    until: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnsnoozeParams {
+    account: String,
+    emails: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct EmailsParams {
     account: String,
     mailbox: String,
@@ -1215,11 +1303,15 @@ pub(crate) struct EmailView {
     preview: String,
     size: u64,
     has_attachment: bool,
+    /// RFC 3339.
+    snoozed_until: Option<String>,
 }
 
-impl From<Email> for EmailView {
-    fn from(e: Email) -> Self {
-        Self {
+impl EmailView {
+    pub(crate) fn of(e: Email, cache: &Cache) -> Result<Self, Error> {
+        let until = cache.snoozed_until(&e.account, &e.remote_id)?;
+        Ok(Self {
+            snoozed_until: until.map(|at| at.to_string()),
             id: e.remote_id,
             thread: e.thread,
             mailboxes: e.mailboxes,
@@ -1236,7 +1328,7 @@ impl From<Email> for EmailView {
             preview: e.preview,
             size: e.size,
             has_attachment: e.has_attachment,
-        }
+        })
     }
 }
 

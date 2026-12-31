@@ -3,7 +3,7 @@
 //! a retry after a lost answer never sends a message twice, because the provider
 //! sends idempotently by `Message-ID`.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ use crate::addons::{EmailUpdate, File, Instance, Outgoing, store};
 use crate::http::Transport;
 use crate::{Core, Error, ErrorInfo, oauth, render};
 
-const UPDATE: &str = "update";
+pub(crate) const UPDATE: &str = "update";
 const SEND: &str = "send";
 const REMOVE: &str = "remove";
 /// Like `REMOVE`, for an email the user saw: a refusal brings it back.
@@ -147,6 +147,48 @@ pub(crate) fn keep_queued(
     Ok(())
 }
 
+/// Shows changed emails in the cache and queues what the server has to be told.
+pub(crate) fn enqueue_changes(
+    cache: &mut Cache,
+    id: &AccountId,
+    changes: &[(String, EmailUpdate)],
+    kind: &str,
+) -> Result<(), Error> {
+    let (mut shown, mut counts, mut payloads) = (Vec::new(), Vec::new(), Vec::new());
+    // Each once, or it would count twice.
+    for (email, update) in changes
+        .iter()
+        .map(|(e, u)| (e, u))
+        .collect::<BTreeMap<_, _>>()
+    {
+        let mut before = None;
+        if let Some(mut cached) = cache.email(id, email)? {
+            let was = Before {
+                mailboxes: cached.mailboxes.clone(),
+                seen: cached.flags.seen,
+                flagged: cached.flags.flagged,
+            };
+            if let Some(mailboxes) = &update.mailboxes {
+                cached.mailboxes = mailboxes.clone();
+            }
+            cached.flags.seen = update.seen.unwrap_or(cached.flags.seen);
+            cached.flags.flagged = update.flagged.unwrap_or(cached.flags.flagged);
+            let from = (was.mailboxes.as_slice(), was.seen);
+            counts.extend(count_changes(from, (&cached.mailboxes, cached.flags.seen)));
+            shown.push(cached);
+            before = Some(was);
+        }
+        payloads.push(to_json(&Change {
+            email: email.clone(),
+            mailboxes: update.mailboxes.clone(),
+            seen: update.seen,
+            flagged: update.flagged,
+            before,
+        }));
+    }
+    Ok(cache.change_emails(id, &shown, &counts, kind, &payloads)?)
+}
+
 impl<T: Transport> Core<T> {
     /// Queues a change to an email and shows it in the cache at once. The returned
     /// error is the server's refusal, if it answered right away.
@@ -156,7 +198,7 @@ impl<T: Transport> Core<T> {
         email: &str,
         update: EmailUpdate,
     ) -> Result<(), Error> {
-        self.queue_change(id, &[email.to_owned()], &update, UPDATE)
+        self.queue_changes(id, &[(email.to_owned(), update)], UPDATE)
             .await
     }
 
@@ -164,16 +206,55 @@ impl<T: Transport> Core<T> {
     pub(crate) async fn queue_marks(
         &self,
         id: &AccountId,
-        emails: &[String],
+        emails: Vec<String>,
         seen: Option<bool>,
         flagged: Option<bool>,
     ) -> Result<(), Error> {
-        let update = EmailUpdate {
-            mailboxes: None,
-            seen,
-            flagged,
+        let marked = |email| {
+            let update = EmailUpdate {
+                mailboxes: None,
+                seen,
+                flagged,
+            };
+            (email, update)
         };
-        self.queue_change(id, emails, &update, UPDATE).await
+        let changes: Vec<_> = emails.into_iter().map(marked).collect();
+        self.queue_changes(id, &changes, UPDATE).await
+    }
+
+    /// Moves many emails at once. Those in `from` leave only that mailbox, unless they go into
+    /// the trash or junk; any other email leaves all it is in.
+    pub(crate) async fn queue_moves(
+        &self,
+        id: &AccountId,
+        emails: Vec<String>,
+        from: Option<&str>,
+        to: &str,
+    ) -> Result<(), Error> {
+        let folders = self.cache().mailboxes(id)?;
+        let target = folders.iter().find(|f| f.remote_id == to);
+        let target =
+            target.ok_or_else(|| Error::InvalidParams("there is no such folder".to_owned()))?;
+        let alone = matches!(target.role, Some(Role::Trash | Role::Junk));
+        let mut changes = Vec::new();
+        for email in emails {
+            let mut mailboxes = Vec::new();
+            if let (false, Some(from), Some(cached)) =
+                (alone, from, self.cache().email(id, &email)?)
+                && cached.mailboxes.iter().any(|m| m == from)
+            {
+                mailboxes = cached.mailboxes;
+                mailboxes.retain(|m| m != from && m != to);
+            }
+            mailboxes.push(to.to_owned());
+            let update = EmailUpdate {
+                mailboxes: Some(mailboxes),
+                seen: None,
+                flagged: None,
+            };
+            changes.push((email, update));
+        }
+        self.queue_changes(id, &changes, UPDATE).await
     }
 
     /// Queues the removal of an email for good. Until the server has done it, the cache
@@ -184,49 +265,17 @@ impl<T: Transport> Core<T> {
             seen: None,
             flagged: None,
         };
-        self.queue_change(id, &[email.to_owned()], &nowhere, DELETE)
+        self.queue_changes(id, &[(email.to_owned(), nowhere)], DELETE)
             .await
     }
 
-    async fn queue_change(
+    async fn queue_changes(
         &self,
         id: &AccountId,
-        emails: &[String],
-        update: &EmailUpdate,
+        changes: &[(String, EmailUpdate)],
         kind: &str,
     ) -> Result<(), Error> {
-        {
-            let mut cache = self.cache();
-            let (mut shown, mut counts, mut changes) = (Vec::new(), Vec::new(), Vec::new());
-            // Each once, or it would count twice.
-            for email in emails.iter().collect::<BTreeSet<_>>() {
-                let mut before = None;
-                if let Some(mut cached) = cache.email(id, email)? {
-                    let was = Before {
-                        mailboxes: cached.mailboxes.clone(),
-                        seen: cached.flags.seen,
-                        flagged: cached.flags.flagged,
-                    };
-                    if let Some(mailboxes) = &update.mailboxes {
-                        cached.mailboxes = mailboxes.clone();
-                    }
-                    cached.flags.seen = update.seen.unwrap_or(cached.flags.seen);
-                    cached.flags.flagged = update.flagged.unwrap_or(cached.flags.flagged);
-                    let from = (was.mailboxes.as_slice(), was.seen);
-                    counts.extend(count_changes(from, (&cached.mailboxes, cached.flags.seen)));
-                    shown.push(cached);
-                    before = Some(was);
-                }
-                changes.push(to_json(&Change {
-                    email: email.clone(),
-                    mailboxes: update.mailboxes.clone(),
-                    seen: update.seen,
-                    flagged: update.flagged,
-                    before,
-                }));
-            }
-            cache.change_emails(id, &shown, &counts, kind, &changes)?;
-        }
+        enqueue_changes(&mut self.cache(), id, changes, kind)?;
         self.flush_now(id).await
     }
 
@@ -632,7 +681,7 @@ impl<T: Transport> Core<T> {
 
     /// Flushes now; being offline is no error, as everything stays queued. Returns the
     /// first refusal from the server.
-    async fn flush_now(&self, id: &AccountId) -> Result<(), Error> {
+    pub(crate) async fn flush_now(&self, id: &AccountId) -> Result<(), Error> {
         match self.flush(id).await {
             Ok(refusals) => refusals.into_iter().next().map_or(Ok(()), Err),
             Err(error) if error.is_temporary() => Ok(()),

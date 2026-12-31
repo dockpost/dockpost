@@ -71,6 +71,7 @@ pub(crate) fn message(
     html: Option<&str>,
     text: Option<&str>,
     remote_allowed: bool,
+    dark: bool,
 ) -> Rendered {
     let blocked = Arc::new(AtomicBool::new(false));
     let content = match (html, text) {
@@ -81,9 +82,15 @@ pub(crate) fn message(
         ),
         (None, None) => String::new(),
     };
+    // A message with colours of its own counts on a white page.
+    let dark = if dark && !sets_colors(&content) {
+        DARK_STYLE
+    } else {
+        ""
+    };
     Rendered {
         html: format!(
-            "<!doctype html><html><head><meta charset=\"utf-8\"><style>{BASE_STYLE}</style>\
+            "<!doctype html><html><head><meta charset=\"utf-8\"><style>{BASE_STYLE}{dark}</style>\
              </head><body>{}{content}</body></html>",
             head.map(Head::html).unwrap_or_default()
         ),
@@ -95,6 +102,22 @@ pub(crate) fn message(
 const BASE_STYLE: &str = "body{margin:16px;font:14px/1.5 system-ui,sans-serif;\
                           color:#1b1b1a;background:#fff;overflow-wrap:anywhere}\
                           img{max-width:100%;height:auto}";
+
+/// The dark theme's colours, as in the shell's `tokens.css`.
+const DARK_STYLE: &str = ":root{color-scheme:dark}body{color:#ecebe7;background:#1e1e1c}\
+                          a{color:#8ab4f8}";
+
+/// Whether HTML sets a colour or a background, in a style or as an attribute.
+fn sets_colors(html: &str) -> bool {
+    let html = html.to_ascii_lowercase();
+    ["color", "background"].iter().any(|name| {
+        html.match_indices(name).any(|(at, _)| {
+            let rest = html[at + name.len()..]
+                .trim_start_matches(|c: char| c == '-' || c.is_ascii_alphabetic());
+            rest.trim_start().starts_with([':', '='])
+        })
+    })
+}
 
 /// The content IDs of the images inside the message that its HTML shows.
 pub(crate) fn embedded(html: &str) -> HashSet<String> {
@@ -272,7 +295,7 @@ mod tests {
     }
 
     fn page(html: &str) -> Rendered {
-        message("t0ken", None, Some(html), None, false)
+        message("t0ken", None, Some(html), None, false, false)
     }
 
     /// A small corpus of hostile messages: each must render without running code,
@@ -395,6 +418,7 @@ mod tests {
             Some("<img src=\"https://cdn.example/logo.png\">"),
             None,
             true,
+            false,
         );
 
         assert!(!rendered.remote_blocked);
@@ -454,10 +478,35 @@ mod tests {
 
     #[test]
     fn shows_plain_text_as_text() {
-        let html = message("t0ken", None, None, Some("1 < 2 & <b>not bold</b>"), false).html;
+        let html = message(
+            "t0ken",
+            None,
+            None,
+            Some("1 < 2 & <b>not bold</b>"),
+            false,
+            false,
+        )
+        .html;
 
         assert!(html.contains("&lt;b&gt;"), "{html}");
         assert!(!html.contains("<b>"), "{html}");
+    }
+
+    #[test]
+    fn a_dark_page_is_only_for_messages_without_colors() {
+        let dark = |html| {
+            let page = message("t0ken", None, Some(html), None, false, true).html;
+            page.contains(DARK_STYLE)
+        };
+        assert!(dark("<p>Which color? The background matters.</p>"));
+        for own in [
+            "<p style=\"COLOR : black\">x</p>",
+            "<font color=red>x</font>",
+            "<table bgcolor=\"#fff\"><tr><td>x</td></tr></table>",
+            "<style>p{background-color:#fff}</style><p>x</p>",
+        ] {
+            assert!(!dark(own), "{own}");
+        }
     }
 
     #[test]

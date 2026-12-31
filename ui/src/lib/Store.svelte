@@ -61,11 +61,6 @@
     (index) => (shell.registry = index),
     (e) => (registryError = errorMessage(e)),
   );
-  // The first add-on's page fills the space until one is chosen.
-  $effect(() => {
-    if (!item && items.length) selected = items[0]!.id;
-  });
-
   async function refresh() {
     addons = await listAddons().catch(() => []);
   }
@@ -280,7 +275,7 @@
               {#if item.update || (!installed && release)}{@render getButton(item, "primary")}{/if}
               {#if installed}
                 <button class="ghost remove" class:danger={removing === item.id} disabled={busy !== null} onclick={() => uninstall(item)}>
-                  {t(removing === item.id ? "addons.confirmRemove" : "addons.remove")}
+                  {removing === item.id ? t("addons.confirmRemove", { title: item.name }) : t("addons.remove")}
                 </button>
               {/if}
             </div>
@@ -364,6 +359,8 @@
           </ul>
           <p class="muted">{item.id} · {key ? t("addons.signed", { key }) : t("addons.unsignedShort")}</p>
         {/if}
+      {:else if items.length}
+        <p class="muted">{t("store.pick")}</p>
       {/if}
     </div>
   </section>

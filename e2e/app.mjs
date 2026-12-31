@@ -112,6 +112,9 @@ export async function notifications() {
 /** Closes the window with this title the way its close button does. */
 export const closeWindow = (title) => execFileSync("python3", [DESKTOP, "close", title]);
 
+/** Presses Escape in a window outside its page, which is all WebDriver reaches. */
+export const pressEscape = (title) => execFileSync("python3", [DESKTOP, "escape", title]);
+
 /** The app's icon in a Linux panel: its title, size and pixels; with "click", a left click on it. */
 export const panel = (...action) => {
   const answer = execFileSync("python3", [DESKTOP, "panel", ...action], { encoding: "utf8" });

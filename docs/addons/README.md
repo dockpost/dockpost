@@ -3,10 +3,10 @@
 Everything Dockpost shows or connects to is an add-on. There are two kinds:
 
 - A **view** is a web page that the shell shows in a sandboxed iframe, with an icon in
-  the rail. It reaches mail, calendars, tasks and its own settings only through
+  the rail. It reaches mail, calendars, tasks, contacts and its own settings only through
   [`@dockpost/sdk`](sdk.md). Dockpost's own Mail, Calendar and Tasks are views.
 - A **provider** is a WebAssembly component that the core runs. It signs accounts in
-  and serves their mail, calendars or tasks from a server. JMAP and Outlook.com are
+  and serves their mail, calendars, tasks or contacts from a server. JMAP and Outlook.com are
   providers. See [Writing a provider](providers.md).
 
 Both are written against contracts that stay compatible within a major version; see
@@ -75,8 +75,8 @@ Unknown fields are refused, so are unknown permissions. The fields:
 | `id` | Reverse DNS, such as `org.example.notes`: at least two dot-separated labels of lowercase letters, digits and `-`. IDs starting with `dockpost.` belong to Dockpost's own add-ons, signed with the project's key. |
 | `version` | Semantic versioning. The registry offers the highest listed version whose `requires` the installed Dockpost serves. |
 | `key` | The author's Ed25519 public key in minisign format. A package whose signature does not verify against it is refused. See [Packaging and signing](#packaging-and-signing). |
-| `provides` | The contracts it fills. A name ending in `.view` makes it a view with a rail entry; the part before `.view` is yours to choose; `mail.view` is the view Dockpost opens at start. A provider names the stores it serves: `mail.store`, `calendar.store`, `tasks.store`. |
-| `requires` | The contracts it needs, with a semver range, such as `"calendar.store ^1"`: `mail.store`, `calendar.store` or `tasks.store`. Dockpost refuses an add-on whose range it does not serve. See [Versioning](versioning.md). |
+| `provides` | The contracts it fills. A name ending in `.view` makes it a view with a rail entry; the part before `.view` is yours to choose; `mail.view` is the view Dockpost opens at start. A provider names the stores it serves: `mail.store`, `calendar.store`, `tasks.store`, `contacts.store`. |
+| `requires` | The contracts it needs, with a semver range, such as `"calendar.store ^1"`: `mail.store`, `calendar.store`, `tasks.store` or `contacts.store`. Dockpost refuses an add-on whose range it does not serve. See [Versioning](versioning.md). |
 | `permissions` | What its SDK calls may do. See [Permissions](#permissions). |
 | `network` | Providers only: plain hostnames it may reach without the account's credentials, such as `api.example.com`. No scheme, port or wildcard. |
 | `languages` | The languages its strings come in. A view needs `en`. |
@@ -92,13 +92,15 @@ installing, and again when an update asks for more.
 
 | Permission | Allows |
 |---|---|
-| `mail:read` | `mail.accounts`, `mailboxes`, `people`, `emails`, `message`, `content`, `recipients`, `attachments`, `saveAttachment`, `openAttachment`, `canUnsubscribe`, `drafts`, `outbox`, `sync` |
-| `mail:write` | `mail.update`, `remove`, `allowRemoteContent`, `editDraft`, `saveDraft`, `discardDraft`, `attach`, `detach`, `editSend` |
+| `mail:read` | `mail.accounts`, `mailboxes`, `people`, `emails`, `message`, `content`, `recipients`, `attachments`, `saveAttachment`, `openAttachment`, `canUnsubscribe`, `newsletters`, `drafts`, `outbox`, `sync` |
+| `mail:write` | `mail.update`, `mark`, `move`, `snooze`, `unsnooze`, `remove`, `allowRemoteContent`, `editDraft`, `saveDraft`, `discardDraft`, `attach`, `detach`, `editSend` |
 | `mail:send` | `mail.send`, `retrySend`, `unsubscribe` |
 | `calendar:read` | `calendar.calendars`, `events` |
 | `calendar:write` | `calendar.create`, `update`, `remove` |
 | `tasks:read` | `tasks.lists`, `tasks` |
 | `tasks:write` | `tasks.create`, `update`, `remove` |
+| `contacts:read` | `contacts.books`, `contacts`, and contacts in `mail.people` |
+| `contacts:write` | `contacts.create`, `update`, `remove` |
 
 Storage, commands and actions need no permission. Ask only for what the add-on uses.
 
@@ -180,8 +182,8 @@ styled with these tokens, for Svelte views.
 
 ### Keeping current
 
-The core syncs in the background. `mail.synced`, `calendar.synced` and `tasks.synced`
-say when an account has new data: load again then. Each event's `error` is set when that
+The core syncs in the background. `mail.synced`, `calendar.synced`, `tasks.synced`
+and `contacts.synced` say when an account has new data: load again then. Each event's `error` is set when that
 sync failed. The first sync of a large account takes minutes: `mail.progress` says when more
 of its mail is there, and `firstSync` in `mail.accounts()` that it still runs.
 
@@ -234,8 +236,9 @@ dockpost.on("action", ({ id, data }) => {
 });
 ```
 
-`email` is the only kind of data so far. Its fields are in `EmailData`; `emailNote()`
-turns one into a short note.
+There are two kinds of data: `email`, with the fields of `EmailData` (`emailNote()` turns
+one into a short note), and since Dockpost 0.18 `address`, someone to write to with the
+fields of `Address`.
 
 ## Packaging and signing
 

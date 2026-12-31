@@ -71,7 +71,7 @@ test("an add-on the registry does not list has a page too, with its key", async 
 test("removing the add-on takes it out of the rail", async () => {
   const remove = By.css(".store .actions .remove");
   await driver.findElement(remove).click();
-  await byText(driver, "Remove with its data?");
+  await byText(driver, "Remove Notes with its data?");
   await driver.findElement(remove).click();
   await driver.wait(async () => (await notesInRail()).length === 0, 10_000);
 });

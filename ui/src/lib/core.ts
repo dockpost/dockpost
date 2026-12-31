@@ -14,6 +14,8 @@ export interface AccountView {
   server: string;
   /** The contracts it offers, such as `mail.store`, and whether the user uses each. */
   contracts: { name: string; enabled: boolean }[];
+  /** The contracts it could offer once the user signs in again. */
+  signInFor: string[];
 }
 
 export interface MailboxView {
@@ -31,6 +33,9 @@ export interface Service {
   server: string;
   /** The server for sending, where `server` speaks IMAP and only receives. */
   smtp: string | null;
+  /** The servers for calendars and contacts beside it; `server` is one of them if there is no mail. */
+  caldav: string | null;
+  carddav: string | null;
   /** The username the server wants, where it is known. */
   username: string | null;
   signIn: ("browser" | "password")[];
@@ -41,8 +46,9 @@ export interface Service {
 /** The servers the installed providers find for an email address or a server address. */
 export const discoverAccount = (address: string) => invoke<Service[]>("discover_account", { address });
 
-/** The same for servers the user names; without `smtp`, a likely one is looked for. */
-export const discoverServers = (server: string, smtp: string) => invoke<Service[]>("discover_servers", { server, smtp });
+/** The same for servers the user names; without `smtp` or `dav`, likely ones are looked for. */
+export const discoverServers = (server: string, smtp: string, dav: string) =>
+  invoke<Service[]>("discover_servers", { server, smtp, dav });
 
 /** An installed provider that accounts can be set up with. */
 export interface AccountProvider {
@@ -61,6 +67,8 @@ export const addAccount = (service: Service, address: string, username: string, 
     provider: service.provider,
     server: service.server,
     smtp: service.smtp,
+    caldav: service.caldav,
+    carddav: service.carddav,
     address: address.includes("@") ? address : username,
     username,
     password,
@@ -98,11 +106,12 @@ export const listMailboxes = (id: string) => invoke<MailboxView[]>("list_mailbox
 
 /**
  * A part of one account's background sync finished, or some of its mail with more coming
- * (`progress`). With an `error`, `part` is null: the sync stopped.
+ * (`progress`), or more is known about who sends newsletters. An `error` without a `part` means
+ * that the sync stopped.
  */
 export interface SyncEvent {
   account: string;
-  part: "progress" | "mail" | "calendar" | "tasks" | null;
+  part: "progress" | "mail" | "calendar" | "tasks" | "contacts" | "newsletters" | null;
   error: ErrorInfo | null;
 }
 
@@ -319,7 +328,7 @@ export async function onOpened(listener: (data: Opened) => void): Promise<void> 
 /** Ends Dockpost, also while it would run on without a window. */
 export const quit = () => invoke<void>("quit");
 
-/** The emails, events and tasks on this device that contain every word of `query`. `more` asks for more emails than the first few. */
+/** The emails, folders, events, tasks and contacts on this device that contain every word of `query`. `more` asks for more emails than the first few. */
 export const search = (query: string, more: boolean) => invoke<SearchResults>("search", { query, more });
 
 /** The emails an account's server finds, whether or not they are on this device. */

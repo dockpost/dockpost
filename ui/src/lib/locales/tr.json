@@ -91,7 +91,7 @@
   "addons.title": "Eklentiler",
   "addons.fromFile": "Dosyadan yükle…",
   "addons.remove": "Kaldır",
-  "addons.confirmRemove": "Verileriyle birlikte kaldırılsın mı?",
+  "addons.confirmRemove": "{title} verileriyle birlikte kaldırılsın mı?",
   "addons.removed": "{title} kaldırıldı",
   "addons.installed": "{title} {version} yüklendi",
   "addons.consent": "Yükle: {title}",
@@ -218,5 +218,15 @@
   "notice.several": "{count} yeni ileti",
   "notice.noSubject": "(konu yok)",
   "notice.noTitle": "(başlık yok)",
-  "notice.running": "Dockpost çalışmayı sürdürür ve yeni postaları size bildirir. Bunu ayarlardan kapatabilirsiniz."
+  "notice.running": "Dockpost çalışmayı sürdürür ve yeni postaları size bildirir. Bunu ayarlardan kapatabilirsiniz.",
+  "permission.contacts:read": "Kişilerinizi okuma",
+  "permission.contacts:write": "Kişilerinizi değiştirme",
+  "search.folders": "Klasörler",
+  "accounts.dav": "Farklıysa takvim ve kişi sunucusu",
+  "accounts.davFound": "Takvimler ve kişiler: {host}",
+  "accounts.davRefused": "{name} bağlandı, ancak {host} takvimler ve kişiler için oturum açmayı reddetti. Bazı sağlayıcılarda önce ayarlardan açılmaları gerekir. Ardından hesabı bir kez daha ekleyin.",
+  "accounts.signInFor": "Yeniden oturum açınca bu hesap şunları da sunar: {what}",
+  "accounts.signInAgain": "Yeniden oturum aç",
+  "store.pick": "Ne yaptığını görmek için bir eklenti seçin.",
+  "search.contacts": "Kişiler"
 }

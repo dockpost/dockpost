@@ -68,12 +68,9 @@ struct SyncEvent {
     error: Option<ErrorInfo>,
 }
 
-/// Syncs the account in the background while the user uses its mail, calendars or tasks.
+/// Syncs the account in the background while the user uses any of what it offers.
 fn watch_account(app: &AppHandle, account: &Account) {
-    if ["mail.store", "calendar.store", "tasks.store"]
-        .iter()
-        .any(|c| account.uses(c))
-    {
+    if account.contracts.iter().any(|c| c.enabled) {
         watch(app, account.id.clone());
     } else {
         app.state::<Watchers>().stop(&account.id);
@@ -97,7 +94,11 @@ fn watch(app: &AppHandle, id: AccountId) {
                 error: result.err().map(ErrorInfo::from),
             });
         };
-        handle.state::<AppCore>().watch(&account, &mut notify).await;
+        let core = handle.state::<AppCore>();
+        if let Ok(true) = core.look_for_more(&account).await {
+            watchers.changed(&account, None);
+        }
+        core.watch(&account, &mut notify).await;
     });
     if let Some(old) = app.state::<Watchers>().tasks().insert(id, task) {
         old.abort();
@@ -111,12 +112,15 @@ struct CoreInfo {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AccountView {
     id: String,
     name: String,
     server: String,
     /// The contracts it offers, such as `mail.store`, and whether each is used.
     contracts: Vec<ContractView>,
+    /// The contracts it could offer after signing in again.
+    sign_in_for: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -125,9 +129,10 @@ struct ContractView {
     enabled: bool,
 }
 
-impl From<Account> for AccountView {
-    fn from(account: Account) -> Self {
+impl AccountView {
+    fn of(core: &AppCore, account: Account) -> Self {
         Self {
+            sign_in_for: core.needs_sign_in_for(&account),
             id: account.id.0,
             name: account.name,
             server: account.server,
@@ -172,8 +177,8 @@ fn core_info() -> CoreInfo {
 
 #[tauri::command]
 fn list_accounts(core: State<'_, AppCore>) -> Result<Vec<AccountView>, ErrorInfo> {
-    let accounts = core.accounts()?;
-    Ok(accounts.into_iter().map(AccountView::from).collect())
+    let accounts = core.accounts()?.into_iter();
+    Ok(accounts.map(|a| AccountView::of(&core, a)).collect())
 }
 
 /// The installed providers accounts can be set up with.
@@ -191,14 +196,15 @@ async fn discover_account(
     Ok(core.discover(&address).await?)
 }
 
-/// The same for the servers the user names; `smtp` may be empty.
+/// The same for the servers the user names; `smtp` and `dav` may be empty.
 #[tauri::command]
 async fn discover_servers(
     core: State<'_, AppCore>,
     server: String,
     smtp: String,
+    dav: String,
 ) -> Result<Vec<Service>, ErrorInfo> {
-    Ok(core.discover_servers(&server, &smtp).await?)
+    Ok(core.discover_servers(&server, &smtp, &dav).await?)
 }
 
 #[tauri::command]
@@ -209,24 +215,32 @@ async fn add_account(
     provider: String,
     server: String,
     smtp: Option<String>,
+    caldav: Option<String>,
+    carddav: Option<String>,
     address: String,
     username: String,
     password: String,
 ) -> Result<AccountView, ErrorInfo> {
     let password = Secret::new(password);
-    let account = match &smtp {
-        Some(smtp) => {
-            let servers = [("imap", server.as_str()), ("smtp", smtp.as_str())];
-            core.add_account_with_servers(&provider, &servers, &address, &username, password)
-                .await?
-        }
-        None => {
-            core.add_account(&provider, &server, &username, password)
-                .await?
-        }
+    // Without a server for sending, `server` is the one for calendars and contacts.
+    let mail = smtp
+        .as_deref()
+        .map(|smtp| [("imap", &*server), ("smtp", smtp)]);
+    let dav = [
+        ("caldav", caldav.as_deref()),
+        ("carddav", carddav.as_deref()),
+    ];
+    let dav = dav.into_iter().filter_map(|(name, url)| Some((name, url?)));
+    let servers: Vec<_> = mail.into_iter().flatten().chain(dav).collect();
+    let account = if servers.is_empty() {
+        core.add_account(&provider, &server, &username, password)
+            .await?
+    } else {
+        core.add_account_with_servers(&provider, &servers, &address, &username, password)
+            .await?
     };
     watch_account(&app, &account);
-    Ok(account.into())
+    Ok(AccountView::of(&core, account))
 }
 
 /// Wakes a browser sign-in the user gave up.
@@ -267,7 +281,7 @@ async fn add_account_oauth(
         }
     };
     watch_account(&app, &account);
-    Ok(account.into())
+    Ok(AccountView::of(&core, account))
 }
 
 /// The name and signature on an account's messages.
@@ -388,10 +402,15 @@ async fn addon_call(
     let part = match method.as_str() {
         "calendar.create" | "calendar.update" | "calendar.remove" => Some(Synced::Calendar),
         "tasks.create" | "tasks.update" | "tasks.remove" => Some(Synced::Tasks),
+        "contacts.create" | "contacts.update" | "contacts.remove" => Some(Synced::Contacts),
         _ => None,
     };
     if part.is_some() {
         app.state::<Watchers>().changed(&account, part);
+    }
+    if method == "mail.newsletters" && result["complete"] == false {
+        look_for_newsletters(app);
+        return Ok(result);
     }
     if method == "mail.print" {
         windows::print(&app, &title, result["url"].as_str().unwrap_or_default())?;
@@ -421,6 +440,24 @@ async fn addon_call(
         return Ok(serde_json::json!({ "name": name }));
     }
     Ok(result)
+}
+
+/// Completes the list of newsletters in the background; the views hear of every step.
+fn look_for_newsletters(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let watchers = app.state::<Watchers>();
+        let mut on_found = |account: &AccountId, result: Result<(), &dockpost_core::Error>| {
+            watchers.notify(SyncEvent {
+                account: account.0.clone(),
+                part: Some(Synced::Newsletters),
+                error: result.err().map(ErrorInfo::from),
+            });
+        };
+        let core = app.state::<AppCore>();
+        if let Err(e) = core.look_for_newsletters(&mut on_found).await {
+            eprintln!("cannot look for newsletters: {e}");
+        }
+    });
 }
 
 /// Lets the user choose files in the system's dialog; none if they cancel.
@@ -767,6 +804,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         watch_account(app.handle(), account);
     }
     tauri::async_runtime::spawn(desktop::remind(app.handle().clone()));
+    tauri::async_runtime::spawn(desktop::wake(app.handle().clone()));
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mut since = i64::MIN;

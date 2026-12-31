@@ -113,11 +113,15 @@
     theme.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     scheme.addEventListener("change", sendTokens);
-    const synced = ["mail", "calendar", "tasks"].filter((kind) => view.permissions.includes(`${kind}:read`));
+    const synced = ["mail", "calendar", "tasks", "contacts"].filter((kind) => view.permissions.includes(`${kind}:read`));
     const unsubscribe = synced.length
       ? onSyncEvents(({ account, part, error }) => {
           if (part === "progress") {
             if (synced.includes("mail")) send({ kind: "event", name: "mail.progress", data: { account } });
+            return;
+          }
+          if (part === "newsletters") {
+            if (synced.includes("mail")) send({ kind: "event", name: "mail.newsletters", data: { account, error } });
             return;
           }
           for (const kind of synced) {

@@ -10,15 +10,18 @@ mod api;
 mod autoconfig;
 mod calendar;
 mod connections;
+mod contacts;
 mod discovery;
 mod error_info;
 mod folders;
 mod http;
+mod newsletters;
 mod oauth;
 mod outbox;
 pub mod render;
 mod search;
 mod secrets;
+mod snooze;
 mod sync;
 mod tasks;
 mod unsubscribe;
@@ -45,6 +48,8 @@ pub use secrets::{Credentials, Secret, cache_key};
 pub use sync::{SyncReport, Synced};
 
 const MAX_REDIRECTS: usize = 5;
+/// The provider's version when it was last asked what an account offers.
+const ASKED_VERSION: &str = "AskedVersion";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -142,6 +147,8 @@ pub struct Core<T: Transport> {
     flushing: tokio::sync::Mutex<()>,
     /// Wakes [`Core::next_due`] when a message is held back.
     held: tokio::sync::Notify,
+    /// Held while the servers are asked about newsletters.
+    asking: tokio::sync::Mutex<()>,
 }
 
 impl<T: Transport> Core<T> {
@@ -157,6 +164,7 @@ impl<T: Transport> Core<T> {
             pages: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
             held: tokio::sync::Notify::default(),
+            asking: tokio::sync::Mutex::default(),
         }
     }
 
@@ -271,9 +279,9 @@ impl<T: Transport> Core<T> {
             .await
     }
 
-    /// Signs in with one username and password to servers that speak something else than HTTP:
-    /// each a service, `imap` or `smtp`, and its URL, such as `imaps://imap.example.com`. The
-    /// first one names the account. No such server tells the account's mail `address`, so the
+    /// Signs in with one username and password to several servers: each a service, `imap`,
+    /// `smtp`, `caldav` or `carddav`, and its URL, such as `imaps://imap.example.com`. The
+    /// first one names the account. None of them tells the account's mail `address`, so the
     /// user does.
     pub async fn add_account_with_servers(
         &self,
@@ -285,7 +293,13 @@ impl<T: Transport> Core<T> {
     ) -> Result<Account, Error> {
         let servers = servers
             .iter()
-            .map(|(service, url)| Ok(((*service).to_owned(), connections::url(service, url)?)))
+            .map(|(service, url)| {
+                let url = match *service {
+                    "caldav" | "carddav" => server_url(url)?,
+                    _ => connections::url(service, url)?,
+                };
+                Ok(((*service).to_owned(), url))
+            })
             .collect::<Result<Vec<_>, Error>>()?;
         let (_, signed_at) = servers
             .first()
@@ -439,7 +453,83 @@ impl<T: Transport> Core<T> {
             let _ = secrets::delete(&account.id);
             return Err(error.into());
         }
+        let version = &provider.version;
+        self.cache()
+            .set_sync_state(&account.id, ASKED_VERSION, version)?;
         Ok(account)
+    }
+
+    /// Once after an update of the account's provider: asks it again what the account offers,
+    /// with DAV servers it could not use before. Whether there is something new.
+    pub async fn look_for_more(&self, id: &AccountId) -> Result<bool, Error> {
+        let mut account = self.account(id)?;
+        let provider = self.provider(&account.provider)?;
+        let asked = self.cache().sync_state(id, ASKED_VERSION)?;
+        if asked.as_ref() == Some(&provider.version) {
+            return Ok(false);
+        }
+        let found = self.ask_again(&mut account, &provider).await;
+        if !found.as_ref().is_err_and(Error::is_temporary) {
+            self.cache()
+                .set_sync_state(id, ASKED_VERSION, &provider.version)?;
+        }
+        found
+    }
+
+    async fn ask_again(
+        &self,
+        account: &mut Account,
+        provider: &addons::Provider<T>,
+    ) -> Result<bool, Error> {
+        // Its token is for what the user agreed to: only a new sign-in can bring more.
+        if provider.account.as_ref().is_some_and(|a| a.oauth.is_some()) {
+            return Ok(false);
+        }
+        let url = Url::parse(&account.server)
+            .map_err(|_| Error::InvalidServer(account.server.clone()))?;
+        let mut credentials = credentials(&*self.http, &account.id, false).await?;
+        let mut more = false;
+        if let Credentials::Basic {
+            servers, address, ..
+        } = &mut credentials
+            && provider.speaks_mail()
+            && !servers.iter().any(|(s, _)| s.ends_with("dav"))
+            && let Some((_, domain)) = address.rsplit_once('@')
+        {
+            let found = Box::pin(self.dav_for(domain, url.host_str())).await;
+            servers.extend(found.services().inspect(|_| more = true));
+        }
+        let signed = provider
+            .sign_in(self.http.clone(), &url, credentials.clone())
+            .await?;
+        let known = |name: &String| account.contracts.iter().any(|c| c.name == *name);
+        let new: Vec<_> = signed.contracts.into_iter().filter(|n| !known(n)).collect();
+        if new.is_empty() {
+            return Ok(false);
+        }
+        if more {
+            secrets::store(&account.id, &credentials)?;
+        }
+        let enabled = |name| Contract {
+            name,
+            enabled: true,
+        };
+        account.contracts.extend(new.into_iter().map(enabled));
+        self.cache().upsert_account(account)?;
+        Ok(true)
+    }
+
+    /// What the account's provider can serve once the user signs in again: its identity
+    /// provider asks for more than it did when they signed in.
+    pub fn needs_sign_in_for(&self, account: &Account) -> Vec<String> {
+        let Ok(provider) = self.provider(&account.provider) else {
+            return Vec::new();
+        };
+        if provider.account.as_ref().is_none_or(|a| a.oauth.is_none()) {
+            return Vec::new();
+        }
+        let missing = |name: &&String| account.contracts.iter().all(|c| c.name != **name);
+        provider.provides.iter().filter(missing).cloned().collect()
     }
 
     /// Switches one of the contracts an account offers on or off.

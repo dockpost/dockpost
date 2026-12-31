@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
 use crate::addons::{Changes, Instance, MessageBody, News as Heard, States, calendar};
+use crate::contacts::CONTACTS;
 use crate::http::{HttpRequest, Method, Transport};
 use crate::outbox::keep_queued;
 use crate::{Core, Error, render};
@@ -32,6 +33,9 @@ const BODIES_KEPT_DAYS: i64 = 90;
 const MAX_BODIES: u64 = 2000;
 const BODIES_AT_ONCE: usize = 20;
 const POLL_INTERVAL: Duration = Duration::from_secs(300);
+/// Mail comes sooner: every minute, where the server does not tell of it.
+const MAIL_POLL_INTERVAL: Duration = Duration::from_secs(60);
+const MAIL_POLLS: u64 = POLL_INTERVAL.as_secs() / MAIL_POLL_INTERVAL.as_secs();
 const RETRY_MIN: Duration = Duration::from_secs(15);
 const RETRY_MAX: Duration = Duration::from_secs(300);
 
@@ -39,6 +43,7 @@ const MAILBOX: &str = "Mailbox";
 const EMAIL: &str = "Email";
 const CALENDAR_EVENT: &str = "CalendarEvent";
 const TASK: &str = "Task";
+const CONTACT: &str = "Contact";
 /// What the user was told of, as [`News`].
 const NEWS: &str = "news";
 const MAX_NEWS: u64 = 500;
@@ -64,6 +69,7 @@ pub struct SyncReport {
     pub emails: usize,
     pub events: usize,
     pub tasks: usize,
+    pub contacts: usize,
 }
 
 /// What a sync has got done, for those who show it.
@@ -75,6 +81,9 @@ pub enum Synced {
     Mail,
     Calendar,
     Tasks,
+    Contacts,
+    /// More is known about who sends newsletters.
+    Newsletters,
 }
 
 /// The occurrences calendars sync (ADR 5): from 60 days before the current month starts
@@ -93,13 +102,13 @@ pub(crate) fn calendar_window(now: Timestamp) -> calendar::Span {
 }
 
 impl<T: Transport> Core<T> {
-    /// Brings the cached mail, calendars and tasks of an account up to date, as far as it
+    /// Brings the cached mail, calendars, tasks and contacts of an account up to date, as far as it
     /// uses them.
     pub async fn sync_account(&self, id: &AccountId) -> Result<SyncReport, Error> {
         self.sync_parts(id, &mut |_| {}).await
     }
 
-    /// Syncs mail, then calendars, then tasks; `on_synced` hears of each as it is done.
+    /// Syncs mail, then calendars, tasks and contacts; `on_synced` hears of each as it is done.
     async fn sync_parts(
         &self,
         id: &AccountId,
@@ -110,9 +119,10 @@ impl<T: Transport> Core<T> {
         let provider = self.provider(&account.provider)?;
         let calendars = account.uses("calendar.store") && provider.serves_calendars();
         let tasks = account.uses("tasks.store") && provider.serves_tasks();
+        let contacts = account.uses(CONTACTS) && provider.serves_contacts();
         let mut report = SyncReport::default();
         let mut more = false;
-        if account.uses("mail.store") || !(calendars || tasks) {
+        if account.uses("mail.store") || !(calendars || tasks || contacts) {
             more = self
                 .sync_mail(&account, 0..FIRST_MAIL_ROUNDS, on_synced, &mut report)
                 .await?;
@@ -125,6 +135,10 @@ impl<T: Transport> Core<T> {
         if tasks {
             report.tasks = self.sync_tasks(&account).await?;
             on_synced(Synced::Tasks);
+        }
+        if contacts {
+            report.contacts = self.sync_contacts(&account).await?;
+            on_synced(Synced::Contacts);
         }
         if more {
             let rounds = FIRST_MAIL_ROUNDS..MAX_MAIL_ROUNDS;
@@ -168,6 +182,39 @@ impl<T: Transport> Core<T> {
                 None => cache.remove_sync_state(id, TASK)?,
             }
             changed += tasks.len() + changes.removed_tasks.len();
+            if !changes.more {
+                break;
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Brings the cached address books and contacts up to date.
+    pub(crate) async fn sync_contacts(&self, account: &Account) -> Result<usize, Error> {
+        let id = &account.id;
+        let mut provider = self
+            .provider(&account.provider)?
+            .start_contacts(self.http.clone(), account)
+            .await?;
+        let mut changed = 0;
+        for _ in 0..MAX_ROUNDS {
+            let state = self.cache().sync_state(id, CONTACT)?;
+            let changes = provider.sync(state.as_deref()).await?;
+            let books = changes.books.into_iter().map(|b| b.into_model(id));
+            let contacts = changes.contacts.into_iter().map(|c| c.into_model(id));
+            let contacts: Vec<_> = contacts.collect();
+            let mut cache = self.cache();
+            cache.replace_address_books(id, &books.collect::<Vec<_>>())?;
+            if changes.contacts_reset {
+                cache.remove_all_contacts(id)?;
+            }
+            cache.remove_contacts(id, &changes.removed_contacts)?;
+            cache.upsert_contacts(&contacts)?;
+            match &changes.state {
+                Some(state) => cache.set_sync_state(id, CONTACT, state)?,
+                None => cache.remove_sync_state(id, CONTACT)?,
+            }
+            changed += contacts.len() + changes.removed_contacts.len();
             if !changes.more {
                 break;
             }
@@ -286,6 +333,7 @@ impl<T: Transport> Core<T> {
             self.apply(account, changes, report)?;
             if !more {
                 self.cache().remove_sync_state(id, FIRST_SYNC)?;
+                self.wake_answered(id).await?;
                 return Ok(false);
             }
             if round < FIRST_MAIL_ROUNDS || round % PROGRESS_EVERY == 0 {
@@ -483,7 +531,18 @@ impl<T: Transport> Core<T> {
             return self.wait_for_news(id, provider, on_synced, connected).await;
         }
         let Some(url) = provider.push_url().await? else {
-            tokio::time::sleep(POLL_INTERVAL).await;
+            drop(provider);
+            for _ in 1..MAIL_POLLS {
+                tokio::time::sleep(MAIL_POLL_INTERVAL).await;
+                let mut report = SyncReport::default();
+                self.sync_mail(&account, 0..MAX_MAIL_ROUNDS, on_synced, &mut report)
+                    .await?;
+                if report != SyncReport::default() {
+                    on_synced(Synced::Mail);
+                }
+            }
+            // The caller syncs everything next.
+            tokio::time::sleep(MAIL_POLL_INTERVAL).await;
             return Ok(());
         };
         let request = HttpRequest {

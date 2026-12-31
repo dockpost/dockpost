@@ -1,12 +1,14 @@
-import type { CalendarEvent, Email, Events, Task } from "@dockpost/sdk";
+import type { CalendarEvent, Contact, Email, Events, Task } from "@dockpost/sdk";
 
 /** What the core's search found, in the shapes the SDK gives views. */
 export interface SearchResults {
   emails: { account: string; email: Email }[];
   /** There are more emails than these. */
   moreEmails: boolean;
+  mailboxes: { account: string; accountName: string; mailbox: string; name: string }[];
   events: CalendarEvent[];
   tasks: Task[];
+  contacts: Contact[];
 }
 
 /** `results` with the emails a server found on top, after those it has: no row the user sees moves up or down. */
@@ -19,7 +21,7 @@ export function withServer(results: SearchResults, server: Pick<SearchResults, "
   };
 }
 
-export type Group = "mail" | "calendar" | "tasks";
+export type Group = "folders" | "mail" | "calendar" | "tasks" | "contacts";
 
 /** One search result in the top bar, and what picking it shows in which view. */
 export interface Hit {
@@ -55,7 +57,18 @@ export function hits(
   const mail = viewFor("mail.view");
   const calendar = viewFor("calendar.view");
   const tasks = viewFor("tasks.view");
+  const contacts = viewFor("contacts.view");
   return [
+    ...(mail
+      ? results.mailboxes.map(({ account, accountName, mailbox, name }) => ({
+          id: `mailbox-${account}-${mailbox}`,
+          group: "folders" as const,
+          title: name,
+          detail: accountName,
+          view: mail,
+          show: { kind: "mailbox" as const, account, mailbox },
+        }))
+      : []),
     ...(mail
       ? results.emails.map(({ account, email }) => ({
           id: `email-${account}-${email.id}`,
@@ -84,6 +97,16 @@ export function hits(
           detail: task.due ? date(task.due, language, false) : "",
           view: tasks,
           show: { kind: "task" as const, task },
+        }))
+      : []),
+    ...(contacts
+      ? results.contacts.map((contact) => ({
+          id: `contact-${contact.account}-${contact.id}`,
+          group: "contacts" as const,
+          title: contact.name || untitled,
+          detail: contact.emails[0]?.value ?? contact.company,
+          view: contacts,
+          show: { kind: "contact" as const, contact },
         }))
       : []),
   ];

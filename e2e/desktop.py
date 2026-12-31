@@ -1,5 +1,5 @@
-"""Stands in for the desktop: `notifications` shows them, `close <title>` closes a window, `panel`
-prints the title of the app's icon and `panel click` clicks it."""
+"""Stands in for the desktop: `notifications` shows them, `close <title>` closes a window,
+`escape <title>` presses that key in it, `panel` prints the title of the app's icon and `panel click` clicks it."""
 
 import ctypes
 import json
@@ -58,8 +58,9 @@ def notifications():
     loop.run()
 
 
-def close(title):
-    """Asks a window to close, as its close button does: WebDriver destroys it instead."""
+def close(title, key=None):
+    """Asks a window to close, as its close button does: WebDriver destroys it instead. With `key`,
+    presses that instead: WebDriver gives keys to the page, past the window."""
     x = ctypes.CDLL("libX11.so.6")
     window, pointer = ctypes.c_ulong, ctypes.c_void_p
     x.XOpenDisplay.restype = pointer
@@ -69,6 +70,8 @@ def close(title):
     x.XQueryTree.argtypes = [pointer, window, *[pointer] * 4]
     x.XGetWMProtocols.argtypes = [pointer, window, pointer, pointer]
     x.XSendEvent.argtypes = [pointer, window, ctypes.c_int, ctypes.c_long, pointer]
+    x.XSetInputFocus.argtypes = [pointer, window, ctypes.c_int, ctypes.c_ulong]
+    x.XSync.argtypes = [pointer, ctypes.c_int]
     x.XCloseDisplay.argtypes = [pointer]
 
     class Message(ctypes.Structure):
@@ -87,7 +90,15 @@ def close(title):
         x.XFetchName(display, child, ctypes.byref(name))
         # Toolkits keep hidden windows with the app's name, which take no such message.
         takes = x.XGetWMProtocols(display, child, ctypes.byref(protocols), ctypes.byref(number))
-        if name.value == title.encode() and takes:
+        if name.value == title.encode() and takes and key:
+            x.XSetInputFocus(display, child, 2, 0)
+            x.XSync(display, 0)
+            xdo = ctypes.CDLL("libxdo.so.3")
+            xdo.xdo_new.argtypes, xdo.xdo_new.restype = [ctypes.c_char_p], pointer
+            xdo.xdo_send_keysequence_window.argtypes = [pointer, window, ctypes.c_char_p, ctypes.c_uint]
+            # Window 0 is whichever has the focus, and the only way to send what counts as a real key.
+            closed += xdo.xdo_send_keysequence_window(xdo.xdo_new(None), 0, key, 0) == 0
+        elif name.value == title.encode() and takes:
             kind, delete = (x.XInternAtom(display, a, 0) for a in (b"WM_PROTOCOLS", b"WM_DELETE_WINDOW"))
             message = Message(type=33, window=child, message_type=kind, format=32)
             message.data[0] = delete
@@ -118,4 +129,4 @@ def panel(action=None):
 
 
 if __name__ == "__main__":
-    {"notifications": notifications, "close": close, "panel": panel}[sys.argv[1]](*sys.argv[2:])
+    {"notifications": notifications, "close": close, "escape": lambda title: close(title, b"Escape"), "panel": panel}[sys.argv[1]](*sys.argv[2:])

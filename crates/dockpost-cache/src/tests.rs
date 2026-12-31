@@ -784,6 +784,26 @@ fn finds_emails_by_every_word_in_subject_preview_or_addresses() {
     assert!(ids(&["noon"], &[AccountId("other".to_owned())]).is_empty());
     let found = cache.search_emails(&["invoice"], &mine, 10).unwrap();
     assert_eq!(found[0].mailboxes, ["inbox"]);
+
+    let titled = |id: &str, subject: &str, day: u32| {
+        let mut email = email(id, &format!("2026-11-{day:02}T10:00:00Z"), &["inbox"]);
+        email.subject = subject.to_owned();
+        email
+    };
+    cache
+        .upsert_emails(&[
+            titled("exact", "Travel plans", 1),
+            titled("phrase", "Re: travel plans", 2),
+            titled("words", "Plans to travel", 3),
+        ])
+        .unwrap();
+    let found = cache.search_emails(&["travel", "plans"], &mine, 10);
+    let found: Vec<_> = found.unwrap().into_iter().map(|e| e.remote_id).collect();
+    assert_eq!(
+        found,
+        ["exact", "phrase", "words"],
+        "the subject itself first"
+    );
 }
 
 #[test]
@@ -956,4 +976,114 @@ fn an_all_day_event_reminds_at_midnight_wherever_the_user_is() {
 
     cache.upsert_events(&[event("fair", "c", day)]).unwrap();
     assert!(cache.reminders(&account_id(), "fair").unwrap().is_empty());
+}
+
+#[test]
+fn finds_contacts_and_suggests_them_by_name_company_and_address() {
+    let mut cache = cache_with_account();
+    let book = |id: &str| AddressBook {
+        account: account_id(),
+        remote_id: id.to_owned(),
+        name: id.to_owned(),
+        is_default: false,
+        read_only: false,
+    };
+    let contact = |id: &str, book: &str, name: &str, emails: &[&str]| Contact {
+        account: account_id(),
+        remote_id: id.to_owned(),
+        book: book.to_owned(),
+        person: dockpost_model::Person {
+            name: name.to_owned(),
+            company: "Example GmbH".to_owned(),
+            emails: (emails.iter())
+                .map(|value| dockpost_model::Entry {
+                    id: "hidden".to_owned(),
+                    value: (*value).to_owned(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        },
+        more: false,
+    };
+    let mine = [account_id()];
+    cache
+        .replace_address_books(&account_id(), &[book("own"), book("team")])
+        .unwrap();
+    cache
+        .upsert_contacts(&[
+            contact(
+                "1",
+                "own",
+                "Zoë Über",
+                &["zoe@example.com", "zoe@home.example"],
+            ),
+            contact("2", "team", "ada Bloggs", &["ada@example.com"]),
+            contact("3", "own", "Nobody", &[]),
+        ])
+        .unwrap();
+    let ids = |words: &[&str]| -> Vec<String> {
+        let found = cache.search_contacts(words, &mine, 10).unwrap();
+        found.into_iter().map(|c| c.remote_id).collect()
+    };
+
+    assert_eq!(ids(&["über"]), ["1"]);
+    assert_eq!(ids(&["example"]), ["2", "3", "1"], "by name, any case");
+    assert!(ids(&["hidden"]).is_empty(), "no IDs");
+    let people = |words: &[&str]| cache.people_in_contacts(words, &mine, 10).unwrap();
+    assert_eq!(people(&["zoë"]).len(), 2, "both addresses");
+    assert_eq!(people(&["gmbh", "ada"])[0].1, "ada@example.com");
+
+    cache
+        .replace_address_books(&account_id(), &[book("own")])
+        .unwrap();
+    let left = cache.contacts(&account_id()).unwrap();
+    assert_eq!(left.len(), 2, "a book takes its contacts with it");
+}
+
+#[test]
+fn frequent_senders_are_those_the_user_never_wrote_to() {
+    let mut cache = cache_with_account();
+    let from = |id: &str, day: u32, address: &str| {
+        let mut e = email(id, &format!("2026-12-{day:02}T10:00:00Z"), &["inbox"]);
+        e.from[0].email = address.to_owned();
+        e
+    };
+    let mut answer = from("sent", 9, "jane@example.com");
+    answer.to = vec![Address {
+        name: None,
+        email: "friend@example.com".to_owned(),
+    }];
+    cache
+        .upsert_emails(&[
+            from("n1", 1, "News@example.com"),
+            from("n2", 5, "news@example.com"),
+            from("o1", 2, "once@example.com"),
+            from("f1", 3, "friend@example.com"),
+            from("f2", 4, "friend@example.com"),
+            answer,
+        ])
+        .unwrap();
+    let senders = |cache: &Cache| {
+        let since = "2026-01-01T00:00:00Z".parse().unwrap();
+        cache.frequent_senders(&account_id(), since).unwrap()
+    };
+
+    let found = senders(&cache);
+    assert_eq!(found.len(), 1);
+    let news = &found[0];
+    assert_eq!((news.address.as_str(), news.count), ("news@example.com", 2));
+    assert_eq!((news.email.as_str(), news.offers), ("n2", None));
+
+    cache.put_newsletter(&account_id(), news, true).unwrap();
+    assert!(senders(&cache)[0].current);
+    cache
+        .upsert_emails(&[from("n3", 6, "news@example.com")])
+        .unwrap();
+    let news = &senders(&cache)[0];
+    assert_eq!(
+        (news.offers, news.current),
+        (Some(true), false),
+        "asked again"
+    );
 }

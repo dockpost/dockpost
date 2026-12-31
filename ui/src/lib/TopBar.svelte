@@ -45,6 +45,7 @@
 
   const results: Entry[] = $derived([
     ...filterCommands(shell.commands, query).map((c) => ({ ...c, id: `command-${c.id}`, group: "commands" as const })),
+    ...entriesOf("folders"),
     ...entriesOf("mail"),
     ...(!truncated || !found.some((hit) => hit.group === "mail")
       ? []
@@ -53,6 +54,7 @@
         : [{ id: "search-more", group: "mail" as const, title: t("search.more"), stays: true, run: () => void (more = true) }]),
     ...entriesOf("calendar"),
     ...entriesOf("tasks"),
+    ...entriesOf("contacts"),
   ]);
   const activeId = $derived(results[selected]?.id);
 

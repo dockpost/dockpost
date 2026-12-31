@@ -92,7 +92,7 @@
   "addons.title": "Componenti aggiuntivi",
   "addons.fromFile": "Installa da file…",
   "addons.remove": "Rimuovi",
-  "addons.confirmRemove": "Rimuovere insieme ai suoi dati?",
+  "addons.confirmRemove": "Rimuovere {title} insieme ai suoi dati?",
   "addons.removed": "{title} rimosso",
   "addons.installed": "{title} {version} installato",
   "addons.consent": "Installa {title}",
@@ -220,5 +220,15 @@
   "notice.several": "{count} nuovi messaggi",
   "notice.noSubject": "(nessun oggetto)",
   "notice.noTitle": "(senza titolo)",
-  "notice.running": "Dockpost resta in esecuzione e ti avvisa della nuova posta. Puoi disattivarlo nelle impostazioni."
+  "notice.running": "Dockpost resta in esecuzione e ti avvisa della nuova posta. Puoi disattivarlo nelle impostazioni.",
+  "permission.contacts:read": "Leggere i tuoi contatti",
+  "permission.contacts:write": "Modificare i tuoi contatti",
+  "search.folders": "Cartelle",
+  "accounts.dav": "Server per calendari e contatti, se diverso",
+  "accounts.davFound": "Calendari e contatti: {host}",
+  "accounts.davRefused": "{name} è collegato, ma {host} ha rifiutato l'accesso per calendari e contatti. Alcuni provider chiedono di attivarli prima nelle impostazioni. Poi aggiungi di nuovo l'account.",
+  "accounts.signInFor": "Dopo un nuovo accesso, questo account può offrire anche: {what}",
+  "accounts.signInAgain": "Accedi di nuovo",
+  "store.pick": "Scegli un componente aggiuntivo per vedere cosa fa.",
+  "search.contacts": "Contatti"
 }

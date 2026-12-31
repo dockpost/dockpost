@@ -92,7 +92,7 @@
   "addons.title": "Complementos",
   "addons.fromFile": "Instalar desde archivo…",
   "addons.remove": "Quitar",
-  "addons.confirmRemove": "¿Quitarlo junto con sus datos?",
+  "addons.confirmRemove": "¿Quitar {title} junto con sus datos?",
   "addons.removed": "{title}: complemento quitado",
   "addons.installed": "{title} {version}: complemento instalado",
   "addons.consent": "Instalar {title}",
@@ -220,5 +220,15 @@
   "notice.several": "{count} mensajes nuevos",
   "notice.noSubject": "(sin asunto)",
   "notice.noTitle": "(sin título)",
-  "notice.running": "Dockpost sigue en ejecución y te avisa del correo nuevo. Puedes desactivarlo en los ajustes."
+  "notice.running": "Dockpost sigue en ejecución y te avisa del correo nuevo. Puedes desactivarlo en los ajustes.",
+  "permission.contacts:read": "Leer tus contactos",
+  "permission.contacts:write": "Modificar tus contactos",
+  "search.folders": "Carpetas",
+  "accounts.dav": "Servidor de calendarios y contactos, si es otro",
+  "accounts.davFound": "Calendarios y contactos: {host}",
+  "accounts.davRefused": "{name} está conectada, pero {host} rechazó el inicio de sesión para calendarios y contactos. Algunos proveedores piden activarlos antes en sus ajustes. Después, añade la cuenta otra vez.",
+  "accounts.signInFor": "Si vuelves a iniciar sesión, esta cuenta también ofrece: {what}",
+  "accounts.signInAgain": "Volver a iniciar sesión",
+  "store.pick": "Elige un complemento para ver qué hace.",
+  "search.contacts": "Contactos"
 }

@@ -1,6 +1,6 @@
 //! The IMAP provider against real servers. Build it in `dockpost/dockimap` with `scripts/dist.sh`,
-//! start the servers with `scripts/stalwart-test-server.sh` and `scripts/dovecot-test-server.sh`,
-//! then run `DOCKPOST_IMAP_DIST=<its dist folder> cargo test -p dockpost-core --test imap -- --ignored \
+//! start the servers with `scripts/stalwart-test-server.sh`, `scripts/dovecot-test-server.sh` and
+//! `scripts/radicale-test-server.sh`, then run `DOCKPOST_IMAP_DIST=<its dist folder> cargo test -p dockpost-core --test imap -- --ignored \
 //! --test-threads 3`: Stalwart takes five connections for sending at once.
 
 mod common;
@@ -541,3 +541,118 @@ macro_rules! servers {
 }
 
 servers!(stalwart: Server::Stalwart, dovecot: Server::Dovecot, old: Server::Old);
+
+/// Servers for calendars, tasks and contacts, as their URL and user.
+const DAV: [(&str, &str); 2] = [
+    ("http://localhost:8080", "jane@example.com"),
+    ("http://localhost:5232", "jane"),
+];
+
+/// An account without mail.
+async fn dav((url, user): (&str, &str), permissions: &str) -> Client {
+    let core = common::imap_core();
+    let servers = [("caldav", url), ("carddav", url)];
+    let password = Secret::new(PASSWORD);
+    let account = core
+        .add_account_with_servers("dockpost.imap", &servers, user, user, password)
+        .await
+        .expect("sign-in");
+    let contracts: Vec<_> = account.contracts.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        contracts,
+        ["calendar.store", "tasks.store", "contacts.store"]
+    );
+    Client::new(core, account.id.0, user, permissions)
+}
+
+#[tokio::test]
+#[ignore = "needs DAV servers"]
+async fn dav_keeps_a_calendar() {
+    for server in DAV {
+        common::keeps_a_calendar(dav(server, common::CALENDAR).await).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DAV servers"]
+async fn dav_keeps_tasks() {
+    for server in DAV {
+        common::keeps_tasks(dav(server, r#"["tasks:read", "tasks:write"]"#).await).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DAV servers"]
+async fn dav_keeps_contacts() {
+    for server in DAV {
+        common::keeps_contacts(dav(server, r#"["contacts:read", "contacts:write"]"#).await).await;
+    }
+}
+
+/// What another program writes shows, and stays when Dockpost changes something else.
+#[tokio::test]
+#[ignore = "needs DAV servers"]
+async fn dav_follows_other_clients() {
+    let http = reqwest::Client::new();
+    let client = dav(DAV[1], r#"["contacts:read", "contacts:write"]"#).await;
+    client.sync().await;
+    let uid = stamp();
+    let url = format!("{}/jane/people/{uid}.vcf", DAV[1].0);
+    let card = format!(
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:{uid}\r\nFN:Sam {uid}\r\nN:{uid};Sam;;;\r\nNICKNAME:Sammy\r\nPHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgo=\r\nEND:VCARD\r\n"
+    );
+    let send = async |method, body: String| {
+        let request = http
+            .request(method, &url)
+            .basic_auth("jane", Some(PASSWORD));
+        let reply = request
+            .header("content-type", "text/vcard")
+            .body(body)
+            .send();
+        reply.await.unwrap().error_for_status().unwrap()
+    };
+    let find = async || {
+        client.sync().await;
+        let contacts = client.across("contacts.contacts", json!({})).await;
+        let mut contacts = contacts.as_array().unwrap().iter();
+        contacts.find(|c| c["surname"] == uid.to_string()).cloned()
+    };
+
+    send(reqwest::Method::PUT, card).await;
+    let found = find().await.expect("the other program's contact");
+    assert_eq!(found["more"], true);
+    let update = json!({ "id": found["id"], "contact": { "notes": "Met in May" } });
+    client.call("contacts.update", update).await;
+    let text = send(reqwest::Method::GET, String::new())
+        .await
+        .text()
+        .await
+        .unwrap();
+    for kept in ["NICKNAME:Sammy", "iVBORw0KGgo=", "NOTE:Met in May"] {
+        assert!(text.contains(kept), "{kept} is missing in {text}");
+    }
+    send(reqwest::Method::DELETE, String::new()).await;
+    assert!(find().await.is_none());
+}
+
+/// Mail stays usable when the servers beside it refuse the password.
+#[tokio::test]
+#[ignore = "needs mail servers"]
+async fn mail_works_without_dav() {
+    for (url, expected) in [("http://localhost:8080", 4), ("http://localhost:5232", 1)] {
+        let core = common::imap_core();
+        let servers = [
+            ("imap", "imap://localhost:1143"),
+            ("smtp", "smtp://localhost:1587"),
+            ("caldav", url),
+            ("carddav", url),
+        ];
+        let user = "jane@example.com";
+        let password = Secret::new(PASSWORD);
+        let account = core
+            .add_account_with_servers("dockpost.imap", &servers, user, user, password)
+            .await
+            .expect("sign-in");
+        assert_eq!(account.contracts.len(), expected, "{:?}", account.contracts);
+    }
+}

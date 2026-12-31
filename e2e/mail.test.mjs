@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 
 import { Key } from "selenium-webdriver";
 
-import { By, closeWindow, launch, notifications, panel, until } from "./app.mjs";
+import { By, closeWindow, launch, notifications, panel, pressEscape, until } from "./app.mjs";
 
 const SERVER = "http://localhost:8080";
 const USER = "jane@example.com";
@@ -1710,10 +1710,19 @@ test("Print shows the message with its subject, people and date in a window of i
     const page = await driver.wait(until.elementLocated(By.css("body")), 10_000);
     await driver.wait(async () => (await page.getText()).includes("Hang me up"), 10_000, "no message");
     assert.match(await page.getText(), new RegExp(`^${subject}\\s*From: Sam Sender <sam@example.org>\\s*To: ${USER}\\s*Cc: copy@example.com\\s*Date: .+\\s*Hang me up`));
+    pressEscape(subject);
+    await driver.wait(async () => (await driver.getAllWindowHandles()).length === 1, 5_000, "Escape leaves the print window open");
   } finally {
-    await driver.close();
+    if ((await driver.getAllWindowHandles()).length > 1) await driver.close();
     await driver.switchTo().window(main);
   }
+});
+
+test("the search finds a folder by its name", { skip }, async () => {
+  await driver.actions().keyDown(Key.CONTROL).sendKeys("k").keyUp(Key.CONTROL).perform();
+  await driver.wait(until.elementLocated(By.css('header.top-bar input[role="combobox"]')), 5_000).sendKeys("draft");
+  await driver.wait(until.elementLocated(By.xpath(`//ul[@id="command-results"]//li[@role="option"][.//*[normalize-space(.)="Drafts"]][.//*[normalize-space(.)="${USER}"]]`)), 5_000, "no folder found");
+  await driver.actions().sendKeys(Key.ESCAPE).perform();
 });
 
 // The last test: nothing is left to use after it.

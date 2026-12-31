@@ -10,8 +10,8 @@ use std::time::Duration;
 use dockpost_addon::Manifest;
 use dockpost_cache::AddonDatabase;
 use dockpost_model::{
-    Account, AccountId, Address, Calendar, Date, Email, Event, EventTime, Flags, Mailbox, Role,
-    Task, TaskList, Timestamp,
+    Account, AccountId, Address, AddressBook, Calendar, Contact, Date, Email, Entry, Event,
+    EventTime, Flags, Label, Mailbox, Person, Postal, Role, Task, TaskList, Timestamp,
 };
 use url::{Origin, Url};
 use wasmtime::component::{Component, HasSelf, InstancePre, Linker, Resource, ResourceTable};
@@ -19,6 +19,7 @@ use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::connections::{Connection, base64_lines, connect};
+use crate::contacts::is_birthday;
 use crate::http::{Body, HttpError, HttpRequest, Method, SLOWEST_UPLOAD, Transport};
 use crate::{Credentials, Error, credentials, ensure_secure};
 
@@ -28,18 +29,19 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.10.0;
-                export dockpost:provider/mail-attachments@1.10.0;
-                export dockpost:provider/mail-files@1.10.0;
-                export dockpost:provider/mail-recipients@1.10.0;
-                export dockpost:provider/mail-headers@1.10.0;
-                export dockpost:provider/mail-bodies@1.10.0;
-                export dockpost:provider/mail-search@1.10.0;
-                export dockpost:provider/mail-embedded@1.10.0;
-                export dockpost:provider/mail-folders@1.10.0;
-                export dockpost:provider/mail-rules@1.10.0;
-                export dockpost:provider/mail-attachment-data@1.10.0;
-                export dockpost:provider/mail-watch@1.10.0;
+                include dockpost:provider/mail-html-provider@1.11.0;
+                export dockpost:provider/mail-attachments@1.11.0;
+                export dockpost:provider/mail-files@1.11.0;
+                export dockpost:provider/mail-recipients@1.11.0;
+                export dockpost:provider/mail-headers@1.11.0;
+                export dockpost:provider/mail-headers-many@1.11.0;
+                export dockpost:provider/mail-bodies@1.11.0;
+                export dockpost:provider/mail-search@1.11.0;
+                export dockpost:provider/mail-embedded@1.11.0;
+                export dockpost:provider/mail-folders@1.11.0;
+                export dockpost:provider/mail-rules@1.11.0;
+                export dockpost:provider/mail-attachment-data@1.11.0;
+                export dockpost:provider/mail-watch@1.11.0;
             }
         ",
         path: "../../wit",
@@ -63,6 +65,7 @@ mod account_bindings {
             "dockpost:provider/http": super::bindings::dockpost::provider::http,
             "dockpost:provider/connections": super::bindings::dockpost::provider::connections,
             "dockpost:provider/database": super::bindings::dockpost::provider::database,
+            "dockpost:provider/servers": super::bindings::dockpost::provider::servers,
         },
     });
 }
@@ -78,6 +81,7 @@ mod calendar_bindings {
             "dockpost:provider/http": super::bindings::dockpost::provider::http,
             "dockpost:provider/connections": super::bindings::dockpost::provider::connections,
             "dockpost:provider/database": super::bindings::dockpost::provider::database,
+            "dockpost:provider/servers": super::bindings::dockpost::provider::servers,
             "dockpost:provider/types": super::bindings::dockpost::provider::types,
         },
     });
@@ -94,6 +98,24 @@ mod tasks_bindings {
             "dockpost:provider/http": super::bindings::dockpost::provider::http,
             "dockpost:provider/connections": super::bindings::dockpost::provider::connections,
             "dockpost:provider/database": super::bindings::dockpost::provider::database,
+            "dockpost:provider/servers": super::bindings::dockpost::provider::servers,
+            "dockpost:provider/types": super::bindings::dockpost::provider::types,
+        },
+    });
+}
+
+/// Contacts providers, built on the same imports.
+mod contacts_bindings {
+    wasmtime::component::bindgen!({
+        world: "contacts-provider",
+        path: "../../wit",
+        imports: { default: async },
+        exports: { default: async },
+        with: {
+            "dockpost:provider/http": super::bindings::dockpost::provider::http,
+            "dockpost:provider/connections": super::bindings::dockpost::provider::connections,
+            "dockpost:provider/database": super::bindings::dockpost::provider::database,
+            "dockpost:provider/servers": super::bindings::dockpost::provider::servers,
             "dockpost:provider/types": super::bindings::dockpost::provider::types,
         },
     });
@@ -101,7 +123,7 @@ mod tasks_bindings {
 
 pub(crate) use account_bindings::exports::dockpost::provider::account;
 pub(crate) use bindings::dockpost::provider::connections;
-use bindings::dockpost::provider::{database, http};
+use bindings::dockpost::provider::{database, http, servers};
 use bindings::exports::dockpost::provider::mail_attachment_data as data;
 use bindings::exports::dockpost::provider::mail_attachments as files;
 use bindings::exports::dockpost::provider::mail_bodies as bodies;
@@ -109,6 +131,7 @@ use bindings::exports::dockpost::provider::mail_embedded as embedded;
 use bindings::exports::dockpost::provider::mail_files as sending;
 use bindings::exports::dockpost::provider::mail_folders as folders;
 use bindings::exports::dockpost::provider::mail_headers as headers;
+use bindings::exports::dockpost::provider::mail_headers_many as many_headers;
 use bindings::exports::dockpost::provider::mail_html as html;
 use bindings::exports::dockpost::provider::mail_recipients as recipients;
 use bindings::exports::dockpost::provider::mail_rules as rules;
@@ -117,6 +140,7 @@ pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 use bindings::exports::dockpost::provider::mail_watch as watch;
 use calendar_bindings::exports::dockpost::provider::calendar_reminders as reminders;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
+pub(crate) use contacts_bindings::exports::dockpost::provider::contacts_store as contacts;
 pub(crate) use tasks_bindings::exports::dockpost::provider::tasks_store as tasks;
 
 // Dockpost's own providers for development builds and tests, as `npm run build` fetched them
@@ -252,6 +276,7 @@ struct MailPre<T: Transport> {
     sending: Option<sending::GuestIndices>,
     recipients: Option<recipients::GuestIndices>,
     headers: Option<headers::GuestIndices>,
+    many_headers: Option<many_headers::GuestIndices>,
     bodies: Option<bodies::GuestIndices>,
     search: Option<search::GuestIndices>,
     embedded: Option<embedded::GuestIndices>,
@@ -281,9 +306,14 @@ pub(crate) struct Provider<T: Transport> {
     calendar: Option<CalendarPre<T>>,
     /// Only for providers of `tasks.store`.
     tasks: Option<tasks_bindings::TasksProviderPre<HostState<T>>>,
+    /// Only for providers of `contacts.store`.
+    contacts: Option<contacts_bindings::ContactsProviderPre<HostState<T>>>,
     data: Arc<Mutex<AddonData>>,
     hosts: Vec<String>,
     limits: Limits,
+    pub(crate) version: String,
+    /// The contracts it can serve.
+    pub(crate) provides: Vec<String>,
 }
 
 impl<T: Transport> Provider<T> {
@@ -342,6 +372,7 @@ impl<T: Transport> Provider<T> {
         http::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
         connections::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
         database::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
+        servers::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(addon)?;
         let pre = linker.instantiate_pre(component).map_err(addon)?;
         let serves = |contract: &str| manifest.provides.iter().any(|c| c.as_str() == contract);
         let serves_mail = serves("mail.store");
@@ -361,6 +392,10 @@ impl<T: Transport> Provider<T> {
                 .map_err(addon)?,
             tasks: serves("tasks.store")
                 .then(|| tasks_bindings::TasksProviderPre::new(pre.clone()))
+                .transpose()
+                .map_err(addon)?,
+            contacts: serves("contacts.store")
+                .then(|| contacts_bindings::ContactsProviderPre::new(pre.clone()))
                 .transpose()
                 .map_err(addon)?,
             mail: serves_mail
@@ -388,6 +423,8 @@ impl<T: Transport> Provider<T> {
                         // Since provider 1.9.
                         data: data::GuestIndices::new(&pre).ok(),
                         watch: watch::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.11.
+                        many_headers: many_headers::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -395,6 +432,10 @@ impl<T: Transport> Provider<T> {
                 .map_err(addon)?,
             data: Arc::default(),
             limits,
+            version: manifest.version.to_string(),
+            provides: (manifest.provides.iter())
+                .map(|c| c.as_str().to_owned())
+                .collect(),
             hosts: manifest
                 .network
                 .iter()
@@ -435,6 +476,22 @@ impl<T: Transport> Provider<T> {
         credentials: Credentials,
         origin: Origin,
     ) -> Result<Store<HostState<T>>, Error> {
+        let mut origins = vec![origin];
+        let mut domains = Vec::new();
+        for (service, url) in credentials.servers() {
+            if !matches!(service.as_str(), "caldav" | "carddav") {
+                continue;
+            }
+            origins.push(url.origin());
+            let listed = self.account.iter().flat_map(|a| &a.servers).filter(|s| {
+                let url = |listed: &Option<String>| {
+                    let listed = listed.as_deref().and_then(|l| Url::parse(l).ok());
+                    listed.is_some_and(|l| l.origin() == url.origin())
+                };
+                url(&s.caldav) || url(&s.carddav)
+            });
+            domains.extend(listed.filter_map(|s| Some(s.dav_domain.as_ref()?.as_str().to_owned())));
+        }
         let state = HostState {
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
@@ -446,7 +503,8 @@ impl<T: Transport> Provider<T> {
             sending: Vec::new(),
             limits: MemoryLimit(self.limits.memory),
             grant: Grant {
-                origin,
+                origins,
+                domains,
                 hosts: self.hosts.clone(),
             },
         };
@@ -504,6 +562,12 @@ impl<T: Transport> Provider<T> {
             .map(|headers| headers.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let many_headers = pre
+            .many_headers
+            .as_ref()
+            .map(|headers| headers.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         let bodies = pre
             .bodies
             .as_ref()
@@ -554,6 +618,7 @@ impl<T: Transport> Provider<T> {
             sending,
             recipients,
             headers,
+            many_headers,
             bodies,
             search,
             embedded,
@@ -576,6 +641,7 @@ impl<T: Transport> Provider<T> {
             mail.sending = None;
             mail.recipients = None;
             mail.headers = None;
+            mail.many_headers = None;
             mail.bodies = None;
             mail.search = None;
             mail.embedded = None;
@@ -587,6 +653,15 @@ impl<T: Transport> Provider<T> {
         if let Some(calendar) = &mut self.calendar {
             calendar.reminders = None;
         }
+    }
+
+    /// Whether its accounts are at IMAP and SMTP servers.
+    pub(crate) fn speaks_mail(&self) -> bool {
+        let entry = self.account.as_ref();
+        entry.is_some_and(|e| {
+            e.discovery
+                .contains(&dockpost_addon::Discovery::MailServers)
+        })
     }
 
     /// Whether messages with files can go out through it.
@@ -681,6 +756,34 @@ impl<T: Transport> Provider<T> {
             bindings,
             limits: self.limits,
             account: tasks::Account {
+                remote_id: account.remote_id.clone(),
+                server: account.server.clone(),
+            },
+        })
+    }
+
+    /// Whether the provider serves contacts, whatever its accounts offer.
+    pub(crate) fn serves_contacts(&self) -> bool {
+        self.contacts.is_some()
+    }
+
+    /// A fresh contacts instance serving `account`.
+    pub(crate) async fn start_contacts(
+        &self,
+        http: Arc<T>,
+        account: &Account,
+    ) -> Result<ContactsInstance<T>, Error> {
+        let pre = self
+            .contacts
+            .as_ref()
+            .ok_or_else(|| Error::Addon(format!("{} serves no contacts", self.id)))?;
+        let mut store = self.account_store(http, account).await?;
+        let bindings = within(self.limits, pre.instantiate_async(&mut store)).await?;
+        Ok(ContactsInstance {
+            store,
+            bindings,
+            limits: self.limits,
+            account: contacts::Account {
                 remote_id: account.remote_id.clone(),
                 server: account.server.clone(),
             },
@@ -826,6 +929,162 @@ impl<T: Transport> TasksInstance<T> {
     }
 }
 
+/// One running contacts provider instance for one account.
+pub(crate) struct ContactsInstance<T: Transport> {
+    store: Store<HostState<T>>,
+    bindings: contacts_bindings::ContactsProvider,
+    account: contacts::Account,
+    limits: Limits,
+}
+
+impl<T: Transport> ContactsInstance<T> {
+    pub(crate) async fn sync(&mut self, state: Option<&str>) -> Result<contacts::Changes, Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.dockpost_provider_contacts_store();
+        let call = store.call_sync(&mut self.store, &self.account, state);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn create(&mut self, book: &str, person: Person) -> Result<String, Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.dockpost_provider_contacts_store();
+        let person = person.into();
+        let call = store.call_create(&mut self.store, &self.account, book, &person);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn update(
+        &mut self,
+        contact: &str,
+        person: Person,
+        changed: contacts::Fields,
+    ) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.dockpost_provider_contacts_store();
+        let person = person.into();
+        let call = store.call_update(&mut self.store, &self.account, contact, &person, changed);
+        Ok(within(self.limits, call).await??)
+    }
+
+    pub(crate) async fn remove(&mut self, contact: &str) -> Result<(), Error> {
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let store = self.bindings.dockpost_provider_contacts_store();
+        let call = store.call_remove(&mut self.store, &self.account, contact);
+        Ok(within(self.limits, call).await??)
+    }
+}
+
+impl contacts::AddressBook {
+    pub(crate) fn into_model(self, account: &AccountId) -> AddressBook {
+        AddressBook {
+            account: account.clone(),
+            remote_id: self.id,
+            name: self.name,
+            is_default: self.is_default,
+            read_only: self.read_only,
+        }
+    }
+}
+
+impl contacts::Contact {
+    pub(crate) fn into_model(self, account: &AccountId) -> Contact {
+        let entries = |list: Vec<contacts::Entry>| {
+            let entry = |e: contacts::Entry| Entry {
+                id: e.id,
+                label: e.label.into(),
+                value: e.value,
+            };
+            list.into_iter().map(entry).collect()
+        };
+        let person = self.person;
+        let addresses = person.addresses.into_iter().map(|a| Postal {
+            id: a.id,
+            label: a.label.into(),
+            street: a.street,
+            postcode: a.postcode,
+            town: a.town,
+            region: a.region,
+            country: a.country,
+        });
+        // What is no day cannot be shown, but it is there.
+        let odd = !person.birthday.is_empty() && !is_birthday(&person.birthday);
+        Contact {
+            account: account.clone(),
+            remote_id: self.id,
+            book: self.book,
+            person: Person {
+                name: person.name,
+                given: person.given,
+                surname: person.surname,
+                company: person.company,
+                job_title: person.job_title,
+                emails: entries(person.emails),
+                phones: entries(person.phones),
+                addresses: addresses.collect(),
+                birthday: if odd { String::new() } else { person.birthday },
+                notes: person.notes,
+            },
+            more: self.more || odd,
+        }
+    }
+}
+
+impl From<Person> for contacts::Person {
+    fn from(person: Person) -> Self {
+        let entries = |list: Vec<Entry>| {
+            let entry = |e: Entry| contacts::Entry {
+                id: e.id,
+                label: e.label.into(),
+                value: e.value,
+            };
+            list.into_iter().map(entry).collect()
+        };
+        let addresses = person.addresses.into_iter().map(|a| contacts::Postal {
+            id: a.id,
+            label: a.label.into(),
+            street: a.street,
+            postcode: a.postcode,
+            town: a.town,
+            region: a.region,
+            country: a.country,
+        });
+        Self {
+            name: person.name,
+            given: person.given,
+            surname: person.surname,
+            company: person.company,
+            job_title: person.job_title,
+            emails: entries(person.emails),
+            phones: entries(person.phones),
+            addresses: addresses.collect(),
+            birthday: person.birthday,
+            notes: person.notes,
+        }
+    }
+}
+
+impl From<contacts::Label> for Label {
+    fn from(label: contacts::Label) -> Self {
+        match label {
+            contacts::Label::Home => Self::Home,
+            contacts::Label::Work => Self::Work,
+            contacts::Label::Mobile => Self::Mobile,
+            contacts::Label::Other => Self::Other,
+        }
+    }
+}
+
+impl From<Label> for contacts::Label {
+    fn from(label: Label) -> Self {
+        match label {
+            Label::Home => Self::Home,
+            Label::Work => Self::Work,
+            Label::Mobile => Self::Mobile,
+            Label::Other => Self::Other,
+        }
+    }
+}
+
 impl tasks::TaskList {
     pub(crate) fn into_model(self, account: &AccountId) -> TaskList {
         TaskList {
@@ -957,6 +1216,8 @@ pub(crate) struct Instance<T: Transport> {
     recipients: Option<recipients::Guest>,
     /// Only for providers that hand out headers.
     headers: Option<headers::Guest>,
+    /// Only for providers that hand out the headers of many emails at once.
+    many_headers: Option<many_headers::Guest>,
     /// Only for providers that hand out many bodies at once.
     bodies: Option<bodies::Guest>,
     /// Only for providers whose server can search.
@@ -1078,7 +1339,7 @@ impl<T: Transport> Instance<T> {
         };
         let mut limits = self.limits;
         // ponytail: held in memory, 50 MB at most; stream them from the cache if that hurts.
-        if self.store.data().credentials.has_servers() {
+        if !self.store.data().credentials.servers().is_empty() {
             let all = files.iter().enumerate().map(|(i, f)| read(i, 0, f.size));
             self.store.data_mut().sending = all.collect::<Result<_, _>>()?;
             // The upload is part of the call: once to send, once into Sent, a third more as base64.
@@ -1275,6 +1536,30 @@ impl<T: Transport> Instance<T> {
         Ok(within(self.limits, call).await??)
     }
 
+    /// The headers of these names, by email ID; emails the server no longer has are missing.
+    pub(crate) async fn headers_of_many(
+        &mut self,
+        emails: &[String],
+        names: &[&str],
+    ) -> Result<Vec<(String, Vec<(String, String)>)>, Error> {
+        if let Some(headers) = &self.many_headers {
+            self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            let call = headers.call_headers(&mut self.store, &self.account, emails, &names);
+            return Ok(within(self.limits, call).await??);
+        }
+        // ponytail: one after the other; providers from before 1.11 are the only ones to need it.
+        let mut all = Vec::new();
+        for email in emails {
+            match self.headers(email, names).await {
+                Ok(headers) => all.push((email.clone(), headers)),
+                Err(error) if error.is_temporary() => return Err(error),
+                Err(_) => {}
+            }
+        }
+        Ok(all)
+    }
+
     /// The bodies of these emails by ID; none if the provider hands them out one by one.
     pub(crate) async fn bodies(
         &mut self,
@@ -1387,8 +1672,11 @@ impl From<store::Error> for Error {
 
 /// Where an add-on's requests may go.
 struct Grant {
-    /// The account's own origin: requests there carry its credentials.
-    origin: Origin,
+    /// The account's own origin and those of its DAV servers: requests there carry its
+    /// credentials.
+    origins: Vec<Origin>,
+    /// Hosts below these domains get them as well (ADR 24).
+    domains: Vec<String>,
     /// The manifest's hosts: requests there carry no credentials.
     hosts: Vec<String>,
 }
@@ -1399,6 +1687,12 @@ enum Access {
     Public,
 }
 
+/// Whether `host` is a host below `domain`.
+fn below(host: &str, domain: &str) -> bool {
+    let rest = host.strip_suffix(domain);
+    rest.is_some_and(|rest| rest.len() > 1 && rest.ends_with('.'))
+}
+
 impl Grant {
     fn check(&self, url: &Url) -> Result<Access, String> {
         let refused = || {
@@ -1407,10 +1701,15 @@ impl Grant {
             format!("the provider may not reach {origin}")
         };
         ensure_secure(url).map_err(|_| refused())?;
-        if url.origin() == self.origin {
+        if self.origins.contains(&url.origin()) {
             return Ok(Access::Account);
         }
         match url.host_str() {
+            Some(host)
+                if url.scheme() == "https" && self.domains.iter().any(|d| below(host, d)) =>
+            {
+                Ok(Access::Account)
+            }
             Some(host) if url.scheme() == "https" && self.hosts.iter().any(|h| h == host) => {
                 Ok(Access::Public)
             }
@@ -1446,6 +1745,15 @@ impl<T: Transport> connections::Host for HostState<T> {
         self.table
             .push(connection)
             .map_err(|e| connections::Error::Failed(e.to_string()))
+    }
+}
+
+impl<T: Transport> servers::Host for HostState<T> {
+    async fn url(&mut self, service: String) -> Option<String> {
+        let dav = |name: &str| matches!(name, "caldav" | "carddav");
+        let servers = self.credentials.servers().iter();
+        let mut found = servers.filter(|(name, _)| dav(name) && *name == service);
+        found.next().map(|(_, url)| url.to_string())
     }
 }
 
@@ -1754,9 +2062,12 @@ mod tests {
 
     fn grant(hosts: &[&str]) -> Grant {
         Grant {
-            origin: Url::parse("https://mail.example.com/jmap/session")
-                .unwrap()
-                .origin(),
+            origins: vec![
+                Url::parse("https://mail.example.com/jmap/session")
+                    .unwrap()
+                    .origin(),
+            ],
+            domains: vec!["cloud.example".to_owned()],
             hosts: hosts.iter().map(|h| (*h).to_owned()).collect(),
         }
     }
@@ -1777,6 +2088,10 @@ mod tests {
             check(&grant, "https://api.example.org/v1"),
             Ok(Access::Public)
         );
+        assert_eq!(
+            check(&grant, "https://p42-dav.cloud.example/42/"),
+            Ok(Access::Account)
+        );
     }
 
     #[test]
@@ -1790,6 +2105,9 @@ mod tests {
             "http://api.example.org/v1",
             "https://sub.api.example.org/v1",
             "file:///etc/passwd",
+            "http://dav.cloud.example/",
+            "https://evilcloud.example/",
+            "https://cloud.example.org/",
         ] {
             assert!(check(&grant, url).is_err(), "{url} was allowed");
         }
@@ -1798,8 +2116,9 @@ mod tests {
     #[test]
     fn a_provider_without_mail_store_signs_in_but_serves_no_mail() {
         let component = Component::new(engine(), JMAP_COMPONENT).unwrap();
-        let manifest =
-            JMAP_MANIFEST.replace(r#"["mail.store", "calendar.store", "tasks.store"]"#, "[]");
+        let provides = |line: &&str| !line.starts_with("provides");
+        let manifest: Vec<_> = JMAP_MANIFEST.lines().filter(provides).collect();
+        let manifest = manifest.join("\n");
 
         let provider =
             Provider::<crate::ReqwestTransport>::load(&manifest, &component, Limits::PROVIDER)

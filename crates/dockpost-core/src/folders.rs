@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::addons::Rule;
 use crate::http::Transport;
+use crate::snooze::snoozed_folder;
 use crate::{Core, Error};
 
 const MAX_NAME: usize = 200;
@@ -98,7 +99,7 @@ impl<T: Transport> Core<T> {
         let folders = self.folders(id)?;
         let found = folders.iter().find(|f| f.remote_id == folder).cloned();
         let found = found.ok_or_else(|| invalid("there is no such folder"))?;
-        if found.role.is_some() {
+        if found.role.is_some() || snoozed_folder(&folders) == Some(folder) {
             return Err(invalid("this folder belongs to the mailbox"));
         }
         Ok((folders, found))

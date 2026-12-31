@@ -59,7 +59,8 @@ export interface Mailbox {
   id: string;
   name: string;
   parent: string | null;
-  role: "inbox" | "archive" | "drafts" | "sent" | "junk" | "trash" | null;
+  /** `snoozed` holds what waits until its time (since `mail.store` 1.11). */
+  role: "inbox" | "archive" | "drafts" | "sent" | "junk" | "trash" | "snoozed" | null;
   sortOrder: number;
   total: number;
   unread: number;
@@ -83,6 +84,23 @@ export interface Email {
   preview: string;
   size: number;
   hasAttachment: boolean;
+  /**
+   * RFC 3339. Until when it waits in the snoozed folder; once it is back in the inbox, when it
+   * came back, by which lists sort it. Since `mail.store` 1.11.
+   */
+  snoozedUntil?: string | null;
+}
+
+/** A sender whose messages can be unsubscribed from. Since `mail.store` 1.11. */
+export interface Newsletter {
+  account: string;
+  address: string;
+  name: string | null;
+  /** How many of its messages from the last year are on this device. */
+  count: number;
+  /** When the newest came (RFC 3339), and which it is, such as for `mail.unsubscribe()`. */
+  last: string;
+  email: string;
 }
 
 export interface EmailPage {
@@ -321,6 +339,57 @@ export interface TaskDetails {
   timeZone?: string;
 }
 
+export interface AddressBook {
+  account: string;
+  id: string;
+  name: string;
+  /** Where new contacts go unless the user picks another book. */
+  isDefault: boolean;
+  readOnly: boolean;
+}
+
+/** An address or a number. Only a phone number can be `mobile`. */
+export interface ContactEntry {
+  /** Tells entries apart on the server; keep it when changing one, leave it out for a new one. */
+  id?: string;
+  label: "home" | "work" | "mobile" | "other";
+  value: string;
+}
+
+export interface PostalAddress {
+  id?: string;
+  label: "home" | "work" | "other";
+  street: string;
+  postcode: string;
+  town: string;
+  region: string;
+  country: string;
+}
+
+/** What can be said about a contact. A new one needs a name, a company or an email address. */
+export interface ContactDetails {
+  /** The full name; made from `given` and `surname` when only those are given. */
+  name?: string;
+  given?: string;
+  surname?: string;
+  company?: string;
+  jobTitle?: string;
+  emails?: ContactEntry[];
+  phones?: ContactEntry[];
+  addresses?: PostalAddress[];
+  /** `1980-02-29`, or `--02-29` without the year. Empty if unknown. */
+  birthday?: string;
+  notes?: string;
+}
+
+export interface Contact extends Required<ContactDetails> {
+  account: string;
+  id: string;
+  book: string;
+  /** The server knows more, such as a photo, which Dockpost does not show and leaves alone. */
+  more: boolean;
+}
+
 /** Whether a change applies to one occurrence or to its whole series. */
 export type Scope = "occurrence" | "series";
 
@@ -345,6 +414,8 @@ export interface EmailData {
 /** What each kind of action takes. */
 export interface ActionData {
   email: EmailData;
+  /** Someone to write to. Since 1.14. */
+  address: Address;
 }
 
 /** An action another view offers, titled in the user's language. */
@@ -369,6 +440,13 @@ export interface Events {
   "calendar.synced": { account: string; error: ErrorInfo | null };
   /** An account's tasks finished a sync; `error` is null when it succeeded. */
   "tasks.synced": { account: string; error: ErrorInfo | null };
+  /** An account's contacts finished a sync; `error` is null when it succeeded. */
+  "contacts.synced": { account: string; error: ErrorInfo | null };
+  /**
+   * More of an account's newsletters are known after a `mail.newsletters()` that was not
+   * complete, or its server could not be asked. Since `mail.store` 1.11.
+   */
+  "mail.newsletters": { account: string; error: ErrorInfo | null };
   /** The user ran one of this view's commands from the palette. */
   command: { id: string };
   /** The user chose another language; already resolved against the add-on's languages. */
@@ -377,9 +455,15 @@ export interface Events {
   action: { id: string; data: unknown };
   /**
    * The user picked a search result this view shows: a view providing `mail.view` gets
-   * emails, `calendar.view` events, `tasks.view` tasks. The view is shown already.
+   * emails and since 1.14 folders, `calendar.view` events, `tasks.view` tasks and since 1.14
+   * `contacts.view` contacts. The view is shown already.
    */
-  show: { kind: "email"; account: string; email: Email } | { kind: "event"; event: CalendarEvent } | { kind: "task"; task: Task };
+  show:
+    | { kind: "email"; account: string; email: Email }
+    | { kind: "mailbox"; account: string; mailbox: string }
+    | { kind: "event"; event: CalendarEvent }
+    | { kind: "task"; task: Task }
+    | { kind: "contact"; contact: Contact };
   /** A window of this view's own closed through `shell.closeWindow`, handing back `data`. Since 1.2. */
   windowClosed: { data: unknown };
   /**
@@ -400,6 +484,7 @@ export interface Dockpost {
     /**
      * People from the mail on this device whose name or address contains every word of `query`,
      * at most eight, those written to most often first. Since `mail.store` 1.6. Needs `mail:read`.
+     * With `contacts:read` too, matching contacts come first (since `mail.store` 1.11).
      */
     people(query: string): Promise<Address[]>;
     /**
@@ -409,9 +494,10 @@ export interface Dockpost {
     emails(page: EmailPage): Promise<Email[]>;
     /**
      * The message body, sanitized; null if the server no longer has it. `loadRemote` loads its
-     * remote images this once, trusting nobody (since `mail.store` 1.1). Needs `mail:read`.
+     * remote images this once, trusting nobody (since `mail.store` 1.1). `dark` puts it on a
+     * dark page unless it has colours of its own (since `mail.store` 1.11). Needs `mail:read`.
      */
-    message(ref: EmailRef, options?: { loadRemote?: boolean }): Promise<RenderedMessage | null>;
+    message(ref: EmailRef, options?: { loadRemote?: boolean; dark?: boolean }): Promise<RenderedMessage | null>;
     /**
      * What the message says, sanitized, such as to quote it in an answer; null if the server no
      * longer has it. Since `mail.store` 1.4. Needs `mail:read`.
@@ -452,6 +538,27 @@ export interface Dockpost {
      * away; the promise resolves once the server does. Since `mail.store` 1.10. Needs `mail:write`.
      */
     mark(marks: { account: string; emails: string[]; seen?: boolean; flagged?: boolean }): Promise<void>;
+    /**
+     * Moves many emails of one account at once into the mailbox `to`: out of `from`, or into the
+     * trash or junk out of every mailbox. Answers as `mark` does. Since `mail.store` 1.11. Needs
+     * `mail:write`.
+     */
+    move(params: { account: string; emails: string[]; from?: string; to: string }): Promise<void>;
+    /**
+     * Has emails wait in the folder with the role `snoozed`, created on first use, until `until`
+     * (RFC 3339) or until someone answers; then they are back where they were, unread. Dockpost
+     * has to run at that time, or they come back at its next start. For one that waits already it
+     * sets a new time. Since `mail.store` 1.11. Needs `mail:write`.
+     */
+    snooze(params: { account: string; emails: string[]; until: string }): Promise<void>;
+    /** Brings snoozed emails back now. Since `mail.store` 1.11. Needs `mail:write`. */
+    unsnooze(params: { account: string; emails: string[] }): Promise<void>;
+    /**
+     * Who sends the user mail that can be unsubscribed from, over all accounts. Unless
+     * `complete`, Dockpost asks the servers about more senders, and `mail.newsletters` events
+     * say when to call again. Since `mail.store` 1.11. Needs `mail:read`.
+     */
+    newsletters(): Promise<{ newsletters: Newsletter[]; complete: boolean }>;
     /**
      * Removes an email for good, on the server and in the cache: nothing brings it back. To
      * delete it as people expect, move it to the trash. Since `mail.store` 1.4. Needs `mail:write`.
@@ -568,6 +675,18 @@ export interface Dockpost {
     /** Needs `tasks:write`, as do update and remove. */
     create(params: { account: string; task: TaskDetails }): Promise<{ id: string }>;
     update(params: { account: string; id: string; task: TaskDetails }): Promise<void>;
+    remove(params: { account: string; id: string }): Promise<void>;
+  };
+  /** Address books and contacts of every account that uses them. Since 1.14. */
+  contacts: {
+    /** Needs `contacts:read`. */
+    books(): Promise<AddressBook[]>;
+    /** All contacts, by name. Needs `contacts:read`. */
+    contacts(): Promise<Contact[]>;
+    /** Needs `contacts:write`, as do update and remove. */
+    create(params: { account: string; book: string; contact: ContactDetails }): Promise<{ id: string }>;
+    /** Changes the fields that `contact` names and no other. */
+    update(params: { account: string; id: string; contact: ContactDetails }): Promise<void>;
     remove(params: { account: string; id: string }): Promise<void>;
   };
   /** Settings of this add-on's own, kept by the core; no other add-on sees them. */
@@ -752,7 +871,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       mailboxes: (account) => call("mail.mailboxes", { account }),
       people: (query) => call("mail.people", { query }),
       emails: (page) => call("mail.emails", page),
-      message: (ref, options) => call("mail.message", options?.loadRemote ? { ...ref, loadRemote: true } : ref),
+      message: (ref, options) => call("mail.message", { ...ref, ...options }),
       content: (ref) => call("mail.content", ref),
       recipients: (ref) => call("mail.recipients", ref),
       attachments: (ref) => call("mail.attachments", ref),
@@ -762,6 +881,10 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),
       mark: (marks) => call("mail.mark", { ...marks }),
+      move: (params) => call("mail.move", params),
+      snooze: (params) => call("mail.snooze", params),
+      unsnooze: (params) => call("mail.unsnooze", params),
+      newsletters: () => call("mail.newsletters"),
       remove: (ref) => call("mail.remove", ref),
       drafts: (account) => call("mail.drafts", { account }),
       saveDraft: (params) => call("mail.saveDraft", params),
@@ -803,6 +926,13 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       create: (params) => call("tasks.create", params),
       update: (params) => call("tasks.update", params),
       remove: (params) => call("tasks.remove", params),
+    },
+    contacts: {
+      books: () => call("contacts.books"),
+      contacts: () => call("contacts.contacts"),
+      create: (params) => call("contacts.create", params),
+      update: (params) => call("contacts.update", params),
+      remove: (params) => call("contacts.remove", params),
     },
     storage: {
       get: (key) => call("storage.get", { key }),

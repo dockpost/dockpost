@@ -8,7 +8,7 @@ use crate::http::{Body, HttpRequest, Method, Transport};
 use crate::{Core, Error};
 use dockpost_model::AccountId;
 
-const HEADERS: [&str; 2] = ["List-Unsubscribe", "List-Unsubscribe-Post"];
+pub(crate) const HEADERS: [&str; 2] = ["List-Unsubscribe", "List-Unsubscribe-Post"];
 const ONE_CLICK: &str = "List-Unsubscribe=One-Click";
 
 /// How a message offers to leave its list, the easiest first.
@@ -22,7 +22,22 @@ enum Way {
     Mail(Url),
 }
 
+/// Whether a message with these headers offers to leave its list.
+pub(crate) fn offers(headers: &[(String, String)]) -> bool {
+    Way::of(headers).is_some()
+}
+
 impl Way {
+    fn of(headers: &[(String, String)]) -> Option<Self> {
+        let value = |name: &str| {
+            headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.as_str())
+        };
+        value(HEADERS[0]).and_then(|list| Self::read(list, value(HEADERS[1])))
+    }
+
     /// Reads the raw headers; `None` if they offer nothing usable.
     fn read(list: &str, post: Option<&str>) -> Option<Self> {
         let urls: Vec<Url> = list
@@ -88,14 +103,7 @@ fn message(url: &Url) -> Value {
 impl<T: Transport> Core<T> {
     async fn way_out(&self, id: &AccountId, email: &str) -> Result<Option<Way>, Error> {
         let mut provider = self.start(id).await?;
-        let headers = provider.headers(email, &HEADERS).await?;
-        let value = |name: &str| {
-            headers
-                .iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case(name))
-                .map(|(_, value)| value.as_str())
-        };
-        Ok(value(HEADERS[0]).and_then(|list| Way::read(list, value(HEADERS[1]))))
+        Ok(Way::of(&provider.headers(email, &HEADERS).await?))
     }
 
     /// Whether and how the user can leave the list `email` came from.
