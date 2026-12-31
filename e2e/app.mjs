@@ -58,7 +58,8 @@ export async function launch({ setup = false } = {}) {
       .usingServer(`http://127.0.0.1:${port}/`)
       .withCapabilities({ browserName: "wry", "tauri:options": { application: app } })
       .build();
-    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("the app did not start")), 20_000));
+    let timer;
+    const timeout = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("the app did not start")), 60_000)));
     try {
       session = await Promise.race([attempt, timeout]);
     } catch (error) {
@@ -67,8 +68,22 @@ export async function launch({ setup = false } = {}) {
         throw error;
       }
       await new Promise((resolve) => setTimeout(resolve, 300));
+    } finally {
+      // Left running, it would keep the test file from ending.
+      clearTimeout(timer);
     }
   }
+  // A view may draw an element anew while a condition reads it: that is "not yet", not a failure.
+  const wait = session.wait.bind(session);
+  const steady = (condition) => async (driver) => {
+    try {
+      return await condition(driver);
+    } catch (e) {
+      if (e.name === "StaleElementReferenceError") return false;
+      throw e;
+    }
+  };
+  session.wait = (condition, ...rest) => wait(typeof condition === "function" ? steady(condition) : condition, ...rest);
   try {
     await session.wait(until.elementLocated(By.css("nav.rail")), 20_000);
     if (!setup) {

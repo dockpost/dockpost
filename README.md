@@ -64,6 +64,8 @@ signed yet ([#35](https://github.com/dockpost/dockpost/issues/35)), so each syst
 | `examples/today` | A sample outside add-on, built from the packed SDK packages only: today's events and the tasks due |
 | `examples/notebook` | A sample provider add-on: task lists kept in its own database, no server needed |
 | [`dockpost/docktasks`](https://github.com/dockpost/docktasks) | The default tasks view, `dockpost.tasks`, in a repository of its own, pinned the same way |
+| [`dockpost/dockcontacts`](https://github.com/dockpost/dockcontacts) | The contacts view, `dockpost.contacts`, in a repository of its own, pinned the same way |
+| [`dockpost/docknewsletters`](https://github.com/dockpost/docknewsletters) | The newsletter overview, `dockpost.newsletters`, in a repository of its own, pinned the same way |
 
 
 ## Writing add-ons

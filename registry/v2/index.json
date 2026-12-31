@@ -402,6 +402,48 @@
             "Puts the inbox and the other standard folders first",
             "Answers from the list go to the address the sender asks for"
           ]
+        },
+        {
+          "version": "0.16.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.16.0/dockpost.mail-classic-0.16.0.zip",
+          "sha256": "1cd9b5c388010bc5ff77ebc7dd1dea1cdca046c08cd8e3735a114c2d2d4994ba",
+          "requires": [
+            "mail.store ^1.11"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send",
+            "contacts:read"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Snooze messages until later (B); they wait in a folder of their own",
+            "Messages without colours of their own are dark in dark mode",
+            "A rule can sort what is in the inbox already",
+            "Undo brings back many messages at once",
+            "Suggests addresses from your contacts, for which it asks for a new permission"
+          ]
+        },
+        {
+          "version": "0.16.1",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.16.1/dockpost.mail-classic-0.16.1.zip",
+          "sha256": "0e61c6ddb46336a252e257216c859884c268c44e73548fa0b7ba1464d10dac9d",
+          "requires": [
+            "mail.store ^1.11"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send",
+            "contacts:read"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "A message just read or deleted no longer comes back for a moment"
+          ]
         }
       ]
     },
@@ -533,6 +575,25 @@
             "Dates and times can be typed, such as \"1015\"",
             "Reminders for events, with Dockpost 0.17"
           ]
+        },
+        {
+          "version": "0.6.0",
+          "url": "https://github.com/dockpost/dockcalendar/releases/download/v0.6.0/dockpost.calendar-0.6.0.zip",
+          "sha256": "9308e96c704f9e9eb4f5410de9fe6a9b43387781aa314ee15335bc900362cf99",
+          "requires": [
+            "calendar.store ^1"
+          ],
+          "permissions": [
+            "calendar:read",
+            "calendar:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "An event made from a message takes the date and time the message names",
+            "Repeats can be changed in an existing event",
+            "Shows everything in a small window"
+          ]
         }
       ]
     },
@@ -626,13 +687,113 @@
             "Says why the server refused a change",
             "Comes in twelve more languages"
           ]
+        },
+        {
+          "version": "0.4.0",
+          "url": "https://github.com/dockpost/docktasks/releases/download/v0.4.0/dockpost.tasks-0.4.0.zip",
+          "sha256": "1833130a581c049145cac1d336462cab98f2c3a8ef082b4331e173e1246edf7b",
+          "requires": [
+            "tasks.store ^1"
+          ],
+          "permissions": [
+            "tasks:read",
+            "tasks:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Undo after completing a task"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dockpost.contacts",
+      "name": "Contacts",
+      "description": "The address books of every account in one list, in sync with the server.",
+      "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
+      "source": "https://github.com/dockpost/dockcontacts",
+      "author": "Dockpost",
+      "category": "view",
+      "color": "#8a5a1f",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4\" y=\"3\" width=\"17\" height=\"18\" rx=\"3\"/><circle cx=\"12.5\" cy=\"10\" r=\"2.5\"/><path d=\"M8.5 17c.6-2 2-3 4-3s3.4 1 4 3M2 8h3M2 12h3M2 16h3\"/></svg>",
+      "highlights": [
+        "Add, change and delete contacts",
+        "Turn the sender of a message into a contact",
+        "Write to a contact"
+      ],
+      "screenshots": [
+        {
+          "light": "media/dockpost.contacts/view.png",
+          "dark": "media/dockpost.contacts/view-dark.png"
+        }
+      ],
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/dockcontacts/releases/download/v0.1.0/dockpost.contacts-0.1.0.zip",
+          "sha256": "086a9aa33d0720767820bec471082ffb3f677a2e4fc8ae7b3af4e9bd5c09df87",
+          "requires": [
+            "contacts.store ^1"
+          ],
+          "permissions": [
+            "contacts:read",
+            "contacts:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Contacts of every account in one list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dockpost.newsletters",
+      "name": "Newsletters",
+      "description": "Who sends you newsletters, over all accounts, with one place to unsubscribe and clean up.",
+      "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
+      "source": "https://github.com/dockpost/docknewsletters",
+      "author": "Dockpost",
+      "category": "view",
+      "color": "#a0457e",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 20H5a2 2 0 0 1-2-2V4h14v14a2 2 0 0 0 4 0V9h-4M7 8h6M7 12h6M7 16h6\"/></svg>",
+      "highlights": [
+        "Unsubscribe without looking for the link",
+        "Archive or delete what is in the inbox from a sender",
+        "Says who still writes after you unsubscribed"
+      ],
+      "screenshots": [
+        {
+          "light": "media/dockpost.newsletters/view.png",
+          "dark": "media/dockpost.newsletters/view-dark.png"
+        }
+      ],
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/dockpost/docknewsletters/releases/download/v0.1.0/dockpost.newsletters-0.1.0.zip",
+          "sha256": "2b5454d7b5730f97d8ad80c1d69db31aef3da4bfe6464d3b8f9b85c3fa49ca1a",
+          "requires": [
+            "mail.store ^1.11"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Every newsletter in one place"
+          ]
         }
       ]
     },
     {
       "id": "dockpost.jmap",
       "name": "JMAP",
-      "description": "Connects a JMAP server such as Stalwart: mail, calendars and tasks.",
+      "description": "Connects a JMAP server such as Stalwart: mail, calendars, tasks and contacts.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
       "source": "https://github.com/dockpost/dockjmap",
       "recommended": true,
@@ -643,7 +804,7 @@
       "highlights": [
         "Finds the server from your email address",
         "Sign in with the browser or a password",
-        "Mail, calendars and tasks from one account"
+        "Mail, calendars, tasks and contacts from one account"
       ],
       "versions": [
         {
@@ -777,13 +938,28 @@
           "changes": [
             "Reads and saves the reminders of events."
           ]
+        },
+        {
+          "version": "0.12.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.12.0/dockpost.jmap-0.12.0.zip",
+          "sha256": "c64b38048eb816bf55cb142d533a753c70e1ef876ad2ad61fa567b13321e7562",
+          "requires": [
+            "dockpost.provider ^1.11"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Contacts",
+            "Waits when the server is busy instead of taking a change back"
+          ]
         }
       ]
     },
     {
       "id": "dockpost.graph",
       "name": "Outlook.com",
-      "description": "Connects a personal Outlook.com, Hotmail or Live account: mail, calendars and To Do tasks.",
+      "description": "Connects a personal Outlook.com, Hotmail or Live account: mail, calendars, To Do tasks and contacts.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
       "source": "https://github.com/dockpost/dockoutlook",
       "recommended": true,
@@ -793,7 +969,7 @@
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5z\"/></svg>",
       "highlights": [
         "Sign in with the browser; Dockpost never sees your password",
-        "Mail, calendars and To Do lists from one account"
+        "Mail, calendars, To Do lists and contacts from one account"
       ],
       "versions": [
         {
@@ -937,6 +1113,23 @@
           "changes": [
             "Reads and saves the reminder of an event."
           ]
+        },
+        {
+          "version": "0.11.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.11.0/dockpost.graph-0.11.0.zip",
+          "sha256": "11d501a912d74a85138de93cb0917d37165d1b4896e217105b0bfac3fb681e30",
+          "requires": [
+            "dockpost.provider ^1.11"
+          ],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Contacts; accounts from before show them after signing in again"
+          ]
         }
       ]
     },
@@ -953,6 +1146,7 @@
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8\"/></svg>",
       "highlights": [
         "Finds the servers from your email address",
+        "Calendars, tasks and contacts too, where the provider offers them",
         "New mail shows up by itself where the server allows it",
         "Gmail, iCloud and Yahoo sign in with an app password"
       ],
@@ -969,6 +1163,20 @@
           "verified": false,
           "changes": [
             "Mail from almost any provider over IMAP and SMTP"
+          ]
+        },
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/dockpost/dockimap/releases/download/v0.2.0/dockpost.imap-0.2.0.zip",
+          "sha256": "21684f988ee98002bd57122bb05adbc857722e1f716140492d3ca55057ce88c0",
+          "requires": [
+            "dockpost.provider ^1.11"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Calendars, tasks and contacts, where the provider offers CalDAV and CardDAV"
           ]
         }
       ]

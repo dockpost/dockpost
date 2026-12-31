@@ -69,7 +69,8 @@ async function serverTasks() {
 
 /** Opens the message's "More" menu and picks the item with this label. */
 async function more(label) {
-  await driver.wait(until.elementLocated(By.css("article #more")), 10_000).click();
+  await waitFor(async () => (await driver.findElements(By.css("article #more"))).length > 0);
+  await driver.findElement(By.css("article #more")).click();
   await pickItem(label);
 }
 
@@ -117,7 +118,7 @@ async function rolesOf(subject) {
   return list.flatMap((email) => Object.keys(email.mailboxIds).map((id) => boxes.find((b) => b.id === id)?.role)).join();
 }
 
-const reaches = (subject, roles) => driver.wait(async () => (await rolesOf(subject)) === roles, 15_000, `${subject} not in "${roles}"`);
+const reaches = (subject, roles) => waitFor(async () => (await rolesOf(subject)) === roles, 15_000);
 
 /** The name of the folder with `role` on the server. */
 async function folderName(role) {
@@ -194,6 +195,14 @@ async function inView(title, body) {
     await driver.switchTo().defaultContent();
   }
 }
+
+/** For looking at: a picture of the window, if SHOTS names a folder for it. */
+async function snap(name) {
+  if (process.env.SHOTS) writeFileSync(join(process.env.SHOTS, `${name}.png`), await driver.takeScreenshot(), "base64");
+}
+
+/** Puts the pointer on what `locator` finds, which a sync may draw anew just then. */
+const hoverOver = (locator) => waitFor(async () => driver.actions().move({ origin: await driver.findElement(locator) }).perform().then(() => true, () => false));
 
 /** Starts a new message, once the form a test before discarded has closed. */
 async function newMessage() {
@@ -452,7 +461,8 @@ test("dragging an event moves it with Undo and opens no form; the end follows th
     const before = await label();
     // Two hours to where the day has room.
     const way = tomorrow || new Date().getHours() < 12 ? 1 : -1;
-    await driver.actions().move({ origin: at }).press().move({ origin: "pointer", y: 40 * way }).move({ origin: "pointer", y: 56 * way }).release().perform();
+    await hoverOver(event);
+    await driver.actions().press().move({ origin: "pointer", y: 40 * way }).move({ origin: "pointer", y: 56 * way }).release().perform();
     await waitFor(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Event moved")]')));
     assert.equal((await driver.findElements(By.css('[role="dialog"]'))).length, 0, "the form opened");
     assert.notEqual(await label(), before);
@@ -492,11 +502,12 @@ test("the month shows the events, opens a day and moves an event to another one"
     await waitFor(async () => (await driver.findElements(By.css(".date"))).length === 42);
     // Events of earlier runs may leave no room for this one.
     await driver.executeScript("window.resizeTo?.(1900, 1190)");
-    const at = await driver.wait(until.elementLocated(chip), 10_000, "the event is not in the month");
+    await driver.wait(until.elementLocated(chip), 10_000, "the event is not in the month");
     const before = await dayOf();
     const { width } = await driver.findElement(By.css(".date")).getRect();
     const sunday = before.startsWith("Sunday");
-    await driver.actions().move({ origin: at }).press().move({ origin: "pointer", x: 10 }).move({ origin: "pointer", x: Math.round(sunday ? -width : width) - 10 }).release().perform();
+    await hoverOver(chip);
+    await driver.actions().press().move({ origin: "pointer", x: 10 }).move({ origin: "pointer", x: Math.round(sunday ? -width : width) - 10 }).release().perform();
     await waitFor(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Event moved")]')));
     assert.notEqual(await dayOf(), before);
     await driver.findElement(By.xpath('//button[normalize-space(.)="Undo"]')).click();
@@ -542,7 +553,7 @@ test("a chosen reminder reaches the server, and a due one shows and opens its ev
   await calendars("set", { destroy: [added] });
 });
 
-test("the account's tasks come over CalDAV: added, edited and completed on the server", { skip }, async () => {
+test("the account's tasks come over CalDAV: added, edited, completed and taken back on the server", { skip }, async () => {
   await inView("Tasks", async () => {
     const list = By.xpath(`//aside//button[.//span[contains(., "${USER}")]]`);
     await waitFor(until.elementLocated(list), 30_000);
@@ -563,7 +574,51 @@ test("the account's tasks come over CalDAV: added, edited and completed on the s
     await waitFor(until.elementLocated(edited));
     await driver.findElement(edited).findElement(By.css('input[type="checkbox"]')).click();
     await onServer(`${TASK} now`, true);
+    await driver.wait(until.elementLocated(By.xpath('//*[@role="status"]//button[normalize-space(.)="Undo"]')), 5_000, "no Undo").click();
+    await onServer(`${TASK} now`, false);
   });
+});
+
+test("a message's sender becomes a contact, who can be changed, written to and deleted", { skip }, async () => {
+  const cards = async () => (await jmap([["ContactCard/get", { ids: null }]], ["contacts"]))[0].list;
+  const field = (label) => By.xpath(`//form//label[span[normalize-space(.)="${label}"]]/input`);
+  const press = async (scope, label) => (await driver.wait(until.elementLocated(By.xpath(`//${scope}//button[normalize-space(.)="${label}"]`)), 5_000, `no ${label}`)).click();
+  const sender = `sam-${Date.now()}@example.com`;
+  const subject = `Hello from Sam ${Date.now()}`;
+  await deliver({ subject, text: "Hello", from: { name: "Sam Example", email: sender } });
+  await inView("Mail", async () => {
+    await driver.wait(until.elementLocated(row(subject)), 30_000).click();
+    await more("Add sender to contacts");
+  });
+  await inView("Contacts", async () => {
+    const given = await driver.wait(until.elementLocated(field("First name")), 10_000, "no form");
+    assert.equal(await given.getProperty("value"), "Sam");
+    assert.equal(await driver.findElement(By.css('form input[type="email"]')).getProperty("value"), sender);
+    await snap("contact-form");
+    await press("form", "Save");
+    await waitFor(async () => /Sam Example/.test(await driver.findElement(By.css("article h1")).getText()));
+  });
+  const stored = async () => (await cards()).find((c) => JSON.stringify(c).includes(sender));
+  await driver.wait(stored, 15_000, "the contact is not on the server");
+  await inView("Contacts", async () => {
+    await press("article", "Edit");
+    await driver.wait(until.elementLocated(field("Company")), 5_000).sendKeys("Example Ltd");
+    await press("form", "Save");
+  });
+  await driver.wait(async () => JSON.stringify(await stored()).includes("Example Ltd"), 15_000, "the company is not on the server");
+  await snap("contact");
+  await inView("Contacts", () => press("article", sender));
+  await inView("Mail", async () => {
+    const form = await driver.wait(until.elementLocated(By.css("form.compose")), 10_000, "no new message");
+    await waitFor(async () => (await form.getText()).includes("Sam") || (await driver.executeScript("return [...arguments[0].querySelectorAll('input')].map((i) => i.value).join()", form)).includes(sender));
+    await driver.findElement(inForm("Discard")).click();
+  });
+  await inView("Contacts", async () => {
+    await press("article", "Delete");
+    await press('div[@role="alertdialog"]', "Delete");
+  });
+  await driver.wait(async () => !(await stored()), 15_000, "the contact is still on the server");
+  await driver.findElement(By.css('nav.rail button[aria-label="Mail"]')).click();
 });
 
 test("a folder's menu opens it and starts editing the folders", { skip }, async () => {
@@ -966,6 +1021,66 @@ test("Unsubscribe shows for a mailing list only and writes to the address the li
     await driver.sleep(1_000);
     assert.equal((await driver.findElements(link)).length, 0, "Unsubscribe on a personal message");
   });
+});
+
+test("a snoozed message waits in its own folder with its time, and comes back on request", { skip }, async () => {
+  const subject = `Think about it ${Date.now()}`;
+  await deliver({ subject, text: "No hurry" });
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await driver.findElement(By.css("body")).sendKeys("b");
+    const tomorrow = By.xpath('//*[@role="menu"]//button[starts-with(@aria-label, "Tomorrow, ")]');
+    await driver.wait(until.elementLocated(tomorrow), 5_000, "no time to choose");
+    await snap("snooze");
+    await driver.findElement(tomorrow).click();
+    await waitFor(async () => (await driver.findElements(row(subject))).length === 0);
+    await waitFor(until.elementLocated(folder("Snoozed")), 20_000);
+    await driver.findElement(folder("Snoozed")).click();
+    await openMessage(subject);
+    assert.match(await driver.findElement(row(subject)).findElement(By.css("time")).getAttribute("title"), /^Snoozed until/);
+  });
+  await driver.wait(async () => !(await rolesOf(subject)).includes("inbox"), 15_000, "still in the inbox on the server");
+  await snap("snoozed");
+  await inView("Mail", () => more("Bring back now"));
+  await reaches(subject, "inbox");
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await waitFor(until.elementLocated(row(subject)));
+  });
+});
+
+test("the newsletters list who can be unsubscribed from, and clean up what they sent", { skip }, async () => {
+  const stamp = Date.now();
+  const [list, plain] = [`list-${stamp}@example.org`, `friend-${stamp}@example.org`];
+  const subjects = [1, 2].map((n) => `Offers ${stamp} ${n}`);
+  const headers = { "header:List-Unsubscribe": ` <mailto:leave@example.org?subject=stop-${stamp}>` };
+  for (const subject of subjects) await deliver({ subject, text: "News", headers, from: { name: "Daily Offers", email: list } });
+  for (const n of [1, 2]) await deliver({ subject: `Hi ${stamp} ${n}`, text: "Hello", from: { name: "Friend", email: plain } });
+  const item = `//main//li[contains(., "${list}")]`;
+  const press = async (scope, label) => (await driver.wait(until.elementLocated(By.xpath(`${scope}//button[normalize-space(.)="${label}"]`)), 5_000, `no ${label}`)).click();
+  await inView("Newsletters", async () => {
+    await waitFor(until.elementLocated(By.xpath(item)), 30_000);
+    assert.equal((await driver.findElements(By.xpath(`//main//li[contains(., "${plain}")]`))).length, 0, "a friend is no newsletter");
+    await snap("newsletters");
+    await press(item, "Unsubscribe");
+    const dialog = await driver.wait(until.elementLocated(By.css("dialog[open]")), 5_000);
+    await waitFor(async () => /leave@example\.org/.test(await dialog.getText()));
+    assert.equal(await sentBodies(`stop-${stamp}`), null, "sent before the user agreed");
+    await press("//dialog[@open]", "Unsubscribe");
+    await waitFor(until.elementLocated(By.xpath(`${item}[contains(., "Unsubscribed on")]`)));
+  });
+  await driver.wait(async () => (await sentBodies(`stop-${stamp}`)) !== null, 20_000, "the list was not told");
+  await inView("Newsletters", async () => {
+    await press(item, "Clean up");
+    await waitFor(async () => /2 messages are in the inbox/.test(await driver.findElement(By.css("dialog[open]")).getText()));
+    await snap("newsletters-clear");
+    await press("//dialog[@open]", "Delete");
+  });
+  for (const subject of subjects) await reaches(subject, "trash");
+  await inView("Newsletters", () => press('//*[@role="status"]', "Undo"));
+  for (const subject of subjects) await reaches(subject, "inbox");
+  await driver.findElement(By.css('nav.rail button[aria-label="Mail"]')).click();
 });
 
 test("files dropped on the form go out with the message", { skip }, async () => {
@@ -1399,7 +1514,7 @@ test("several messages are picked and moved to the trash together, and one Undo 
   const receivedAt = (i) => `${new Date(Date.now() + (i + 1) * 60_000).toISOString().slice(0, 19)}Z`;
   for (const [i, subject] of subjects.entries()) await deliver({ subject, text: "One of several", receivedAt: receivedAt(i) });
   const picked = (label) =>
-    waitFor(async () => (await driver.findElement(By.css(".list > .picked strong")).then((e) => e.getText()).catch(() => "")) === label);
+    waitFor(async () => (await driver.findElement(By.css(".list > .picked")).then((e) => e.getAttribute("aria-label")).catch(() => "")) === label);
   await inView("Mail", async () => {
     await driver.findElement(folder("Inbox")).click();
     for (const subject of subjects) await waitFor(until.elementLocated(row(subject)), 30_000);
@@ -1451,7 +1566,7 @@ test("a conversation is one row with the user's answer, moves as a whole or in p
     await driver.wait(until.elementLocated(By.xpath('//button[normalize-space(.)="Undo"]')), 5_000, "no Undo").click();
   };
   const roles = async () => (await rolesOf(subject)).split(",").sort().join();
-  const reach = (expected) => driver.wait(async () => (await roles()) === expected, 15_000, `not in ${expected}`);
+  const reach = (expected) => waitFor(async () => (await roles()) === expected, 15_000);
 
   await inView("Mail", async () => {
     await driver.findElement(folder("Inbox")).click();
