@@ -58,7 +58,7 @@ export async function launch({ setup = false } = {}) {
       .usingServer(`http://127.0.0.1:${port}/`)
       .withCapabilities({ browserName: "wry", "tauri:options": { application: app } })
       .build();
-    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("the app did not start")), 20_000));
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("the app did not start")), 60_000));
     try {
       session = await Promise.race([attempt, timeout]);
     } catch (error) {

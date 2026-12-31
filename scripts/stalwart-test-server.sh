@@ -46,6 +46,7 @@ cat > "$work/plan.ndjson" <<PLAN
 {"@type":"upsert","object":"NetworkListener","matchOn":["name"],"value":{"http":{"name":"http-plain","protocol":"http","bind":{"[::]:8080":true},"useTls":false,"implicitTls":false}}}
 {"@type":"update","object":"MtaStageAuth","value":{"saslMechanisms":{"else":"[plain, login]"}}}
 {"@type":"update","object":"Imap","value":{"allowPlainTextAuth":true,"rateLimit":null,"maxConcurrentConnections":null}}
+{"@type":"update","object":"Http","value":{"rateLimitAuthenticated":{"count":1000000,"period":60000}}}
 PLAN
 # The CLI image runs as an unprivileged user.
 chmod a+rx "$work" && chmod a+r "$work/plan.ndjson"

@@ -53,3 +53,15 @@ async fn sends_files_through_a_real_server() {
 async fn keeps_a_calendar_on_a_real_server() {
     common::keeps_a_calendar(connect(common::CALENDAR).await).await;
 }
+
+#[tokio::test]
+#[ignore = "needs a JMAP server: scripts/stalwart-test-server.sh"]
+async fn keeps_tasks_on_a_real_server() {
+    common::keeps_tasks(connect(r#"["tasks:read", "tasks:write"]"#).await).await;
+}
+
+#[tokio::test]
+#[ignore = "needs a JMAP server: scripts/stalwart-test-server.sh"]
+async fn keeps_contacts_on_a_real_server() {
+    common::keeps_contacts(connect(r#"["contacts:read", "contacts:write"]"#).await).await;
+}

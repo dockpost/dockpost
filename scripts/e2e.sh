@@ -68,7 +68,10 @@ trap 'rm -rf "$session"' EXIT
 # Wayland session, instead of opening the app's windows on the user's desktop. Without
 # the desktop's name, xdg-desktop-portal falls back to its GTK backend at once instead
 # of waiting half a minute for the desktop's own, which needs the real session.
-env -u WAYLAND_DISPLAY -u XDG_CURRENT_DESKTOP -u XDG_SESSION_DESKTOP -u DESKTOP_SESSION GDK_BACKEND=x11 HOME="$session" XDG_DATA_HOME="$session/data" xvfb-run -a -s "-screen 0 1920x1200x24" dbus-run-session -- sh -c '
+# The keyring and the portal keep sockets in the runtime directory: a run of its own there
+# does not meet the desktop's, or those of another run, for which the app would wait.
+mkdir -m 700 "$session/run"
+env -u WAYLAND_DISPLAY -u XDG_CURRENT_DESKTOP -u XDG_SESSION_DESKTOP -u DESKTOP_SESSION GDK_BACKEND=x11 HOME="$session" XDG_DATA_HOME="$session/data" XDG_RUNTIME_DIR="$session/run" xvfb-run -a -s "-screen 0 1920x1200x24" dbus-run-session -- sh -c '
   printf "\n" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
   exec node --test --test-concurrency=1 "${DOCKPOST_E2E_FILES:-e2e/*.test.mjs}"
 '
