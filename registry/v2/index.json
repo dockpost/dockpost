@@ -425,6 +425,25 @@
             "Undo brings back many messages at once",
             "Suggests addresses from your contacts, for which it asks for a new permission"
           ]
+        },
+        {
+          "version": "0.16.1",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.16.1/dockpost.mail-classic-0.16.1.zip",
+          "sha256": "0e61c6ddb46336a252e257216c859884c268c44e73548fa0b7ba1464d10dac9d",
+          "requires": [
+            "mail.store ^1.11"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send",
+            "contacts:read"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "A message just read or deleted no longer comes back for a moment"
+          ]
         }
       ]
     },
