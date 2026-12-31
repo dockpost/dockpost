@@ -49,7 +49,11 @@ impl Metadata {
             registration_endpoint: None,
             revocation_endpoint: None,
             scopes_supported: None,
-            requested_scope: (!oauth.scopes.is_empty()).then(|| oauth.scopes.join(" ")),
+            requested_scope: {
+                let more = oauth.connections.values().flat_map(|c| &c.scopes);
+                let scopes: Vec<_> = oauth.scopes.iter().chain(more).cloned().collect();
+                (!scopes.is_empty()).then(|| scopes.join(" "))
+            },
         })
     }
 
@@ -322,6 +326,7 @@ pub(crate) async fn exchange_code(
     code: &Secret,
     verifier: &Secret,
     redirect_uri: &Url,
+    scope: Option<&str>,
 ) -> Result<TokenResponse, Error> {
     let form = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("grant_type", "authorization_code")
@@ -329,6 +334,7 @@ pub(crate) async fn exchange_code(
         .append_pair("redirect_uri", redirect_uri.as_str())
         .append_pair("client_id", client_id)
         .append_pair("code_verifier", verifier.expose())
+        .extend_pairs(scope.map(|scope| ("scope", scope)))
         .finish();
     token_request(http, token_endpoint, form).await
 }
@@ -338,11 +344,13 @@ pub(crate) async fn refresh(
     token_endpoint: &Url,
     client_id: &str,
     refresh_token: &Secret,
+    scope: Option<&str>,
 ) -> Result<TokenResponse, Error> {
     let form = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("grant_type", "refresh_token")
         .append_pair("refresh_token", refresh_token.expose())
         .append_pair("client_id", client_id)
+        .extend_pairs(scope.map(|scope| ("scope", scope)))
         .finish();
     token_request(http, token_endpoint, form).await
 }

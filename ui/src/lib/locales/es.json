@@ -232,6 +232,7 @@
   "accounts.davFound": "Calendarios y contactos: {host}",
   "accounts.davRefused": "{name} está conectada, pero {host} rechazó el inicio de sesión para calendarios y contactos. Algunos proveedores piden activarlos antes en sus ajustes. Después, añade la cuenta otra vez.",
   "accounts.signInNeeded": "Aún sin permiso: {what} de {account}. Vuelve a iniciar sesión una vez para permitirlo. La cuenta se queda como está.",
+  "accounts.signInSooner": "El correo nuevo aparece en segundos, en lugar de tardar hasta un minuto, si vuelves a iniciar sesión una vez.",
   "accounts.signInAgain": "Volver a iniciar sesión",
   "store.pick": "Elige un complemento para ver qué hace.",
   "search.contacts": "Contactos"

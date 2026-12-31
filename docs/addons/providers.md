@@ -64,21 +64,21 @@ wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.11.0;
-            export dockpost:provider/mail-html@1.11.0;
-            export dockpost:provider/mail-attachments@1.11.0;
-            export dockpost:provider/mail-files@1.11.0;
-            export dockpost:provider/mail-recipients@1.11.0;
-            export dockpost:provider/mail-headers@1.11.0;
-            export dockpost:provider/mail-bodies@1.11.0;
-            export dockpost:provider/mail-search@1.11.0;
-            export dockpost:provider/mail-embedded@1.11.0;
-            export dockpost:provider/mail-folders@1.11.0;
-            export dockpost:provider/mail-rules@1.11.0;
-            export dockpost:provider/mail-attachment-data@1.11.0;
-            export dockpost:provider/mail-watch@1.11.0;
-            export dockpost:provider/mail-headers-many@1.11.0;
-            export dockpost:provider/contacts-store@1.11.0;
+            include dockpost:provider/groupware-provider@1.12.0;
+            export dockpost:provider/mail-html@1.12.0;
+            export dockpost:provider/mail-attachments@1.12.0;
+            export dockpost:provider/mail-files@1.12.0;
+            export dockpost:provider/mail-recipients@1.12.0;
+            export dockpost:provider/mail-headers@1.12.0;
+            export dockpost:provider/mail-bodies@1.12.0;
+            export dockpost:provider/mail-search@1.12.0;
+            export dockpost:provider/mail-embedded@1.12.0;
+            export dockpost:provider/mail-folders@1.12.0;
+            export dockpost:provider/mail-rules@1.12.0;
+            export dockpost:provider/mail-attachment-data@1.12.0;
+            export dockpost:provider/mail-watch@1.12.0;
+            export dockpost:provider/mail-headers-many@1.12.0;
+            export dockpost:provider/contacts-store@1.12.0;
         }
     ",
     path: "wit",
@@ -159,6 +159,7 @@ sign in:
 | `[[contributes.account.servers]]` | For `mail-servers` discovery: well-known servers that need no search. |
 | `sign-in` | `password` (a username and an app password) and `browser` (OAuth in the system browser), in the order offered. |
 | `[contributes.account.oauth]` | For `browser` sign-in against a fixed identity provider: `authorization-endpoint`, `token-endpoint`, `client-id` and `scopes`. Without it, the core uses the server's own OAuth metadata, or asks the user. |
+| `[contributes.account.oauth.connections.imap]` | A server that takes a token of its own from the same sign-in: `server`, such as `imaps://imap.example.com`, whose host is also in `network`, and `scopes`. `connections.open("imap")` then signs in there, or answers `not-permitted` for accounts that have not agreed yet: return `unsupported` from `wait`, and mail is looked for every minute. Needs `requires = ["dockpost.provider ^1.12"]`. |
 
 #### Finding mail servers
 

@@ -94,6 +94,14 @@ impl Manifest {
             }) {
                 return Err(Error::InvalidMailServers);
             }
+            let connections = account.oauth.iter().flat_map(|o| &o.connections);
+            for (service, entry) in connections {
+                let host = entry.server.strip_prefix("imaps://");
+                let named = |host| manifest.network.iter().any(|h| h.as_str() == host);
+                if service != "imap" || !host.is_some_and(named) || entry.scopes.is_empty() {
+                    return Err(Error::InvalidConnection(service.clone()));
+                }
+            }
         }
         for requirement in &manifest.requires {
             let name = requirement.capability.as_str();
@@ -139,6 +147,10 @@ pub enum Error {
         "`servers` needs discovery by `mail-servers`, and each entry `domains`, an `imap` and an `smtp` URL, and `https` ones for `caldav` and `carddav`"
     )]
     InvalidMailServers,
+    #[error(
+        "the connection {0} needs scopes and a server at one of the hosts in network, such as imaps://imap.example.com"
+    )]
+    InvalidConnection(String),
     #[error("two actions share the ID {0}")]
     DuplicateAction(String),
     #[error("not a minisign Ed25519 public key: {0:?}")]
@@ -160,7 +172,7 @@ pub const CONTRACTS: &[(&str, &str)] = &[
     ("tasks.store", "1.0.0"),
     ("contacts.store", "1.0.0"),
     // The provider interface itself (`wit/provider.wit`), since 0.15.
-    ("dockpost.provider", "1.11.0"),
+    ("dockpost.provider", "1.12.0"),
 ];
 
 fn contract_version(version: &str) -> Version {
@@ -474,6 +486,18 @@ pub struct OAuthEntry {
     pub client_id: String,
     #[serde(default)]
     pub scopes: Vec<String>,
+    /// Servers of the account besides its own, by service; only `imap` so far. Since provider 1.12.
+    #[serde(default)]
+    pub connections: BTreeMap<String, ConnectionEntry>,
+}
+
+/// A server that takes a token of its own from the account's identity provider.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct ConnectionEntry {
+    /// Such as `imaps://imap.example.com`; the host is one of the manifest's `network`.
+    pub server: String,
+    pub scopes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -599,6 +623,32 @@ rail = { icon = "inbox.svg", title = "Inbox Zero" }
             Manifest::parse(&format!("{provider}domains = [\"example.com\"]")),
             Err(Error::IncompleteDomains)
         ));
+    }
+
+    #[test]
+    fn a_connection_goes_to_a_host_the_user_agreed_to() {
+        let parse = |service: &str, server: &str, scopes: &str| {
+            Manifest::parse(&format!(
+                "id = \"org.example.p\"\nversion = \"1.0.0\"\nprovides = [\"mail.store\"]\n\
+                 network = [\"imap.example.com\"]\n[contributes.account]\nsign-in = [\"browser\"]\n\
+                 [contributes.account.oauth]\nauthorization-endpoint = \"https://id.example.com/a\"\n\
+                 token-endpoint = \"https://id.example.com/t\"\nclient-id = \"dockpost\"\n\
+                 [contributes.account.oauth.connections.{service}]\nserver = \"{server}\"\nscopes = [{scopes}]"
+            ))
+        };
+
+        assert!(parse("imap", "imaps://imap.example.com", "\"mail\"").is_ok());
+        for (service, server, scopes) in [
+            ("imap", "imaps://elsewhere.example", "\"mail\""),
+            ("imap", "imap://imap.example.com", "\"mail\""),
+            ("imap", "imaps://imap.example.com", ""),
+            ("smtp", "imaps://imap.example.com", "\"mail\""),
+        ] {
+            assert!(matches!(
+                parse(service, server, scopes),
+                Err(Error::InvalidConnection(_))
+            ));
+        }
     }
 
     #[test]

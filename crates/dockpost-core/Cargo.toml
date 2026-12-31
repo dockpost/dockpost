@@ -38,4 +38,4 @@ flate2 = "1.1.11"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 
 [dev-dependencies]
-tokio = { version = "1.54.1", features = ["macros", "rt"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "test-util"] }

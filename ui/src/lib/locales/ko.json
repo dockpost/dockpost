@@ -228,6 +228,7 @@
   "accounts.davFound": "캘린더와 연락처: {host}",
   "accounts.davRefused": "{name} 계정이 연결되었지만 {host}에서 캘린더와 연락처 로그인을 거부했습니다. 일부 제공업체는 먼저 설정에서 켜야 합니다. 그런 다음 계정을 다시 추가하세요.",
   "accounts.signInNeeded": "아직 허용되지 않음: {account}의 {what}. 허용하려면 한 번 더 로그인하세요. 계정은 그대로 유지됩니다.",
+  "accounts.signInSooner": "한 번 더 로그인하면 새 메일이 최대 1분이 아니라 몇 초 안에 표시됩니다.",
   "accounts.signInAgain": "다시 로그인",
   "store.pick": "추가 기능을 선택하면 하는 일을 볼 수 있습니다.",
   "search.contacts": "연락처"

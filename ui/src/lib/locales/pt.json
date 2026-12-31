@@ -232,6 +232,7 @@
   "accounts.davFound": "Calendários e contatos: {host}",
   "accounts.davRefused": "{name} está conectada, mas {host} recusou o login para calendários e contatos. Alguns provedores pedem que você os ative antes nas configurações. Depois, adicione a conta mais uma vez.",
   "accounts.signInNeeded": "Ainda não permitido: {what} de {account}. Entre mais uma vez para permitir. A conta continua como está.",
+  "accounts.signInSooner": "As novas mensagens aparecem em segundos, em vez de até um minuto, se você entrar mais uma vez.",
   "accounts.signInAgain": "Entrar novamente",
   "store.pick": "Escolha um complemento para ver o que ele faz.",
   "search.contacts": "Contatos"

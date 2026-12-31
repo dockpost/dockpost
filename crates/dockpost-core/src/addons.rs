@@ -29,19 +29,19 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.11.0;
-                export dockpost:provider/mail-attachments@1.11.0;
-                export dockpost:provider/mail-files@1.11.0;
-                export dockpost:provider/mail-recipients@1.11.0;
-                export dockpost:provider/mail-headers@1.11.0;
-                export dockpost:provider/mail-headers-many@1.11.0;
-                export dockpost:provider/mail-bodies@1.11.0;
-                export dockpost:provider/mail-search@1.11.0;
-                export dockpost:provider/mail-embedded@1.11.0;
-                export dockpost:provider/mail-folders@1.11.0;
-                export dockpost:provider/mail-rules@1.11.0;
-                export dockpost:provider/mail-attachment-data@1.11.0;
-                export dockpost:provider/mail-watch@1.11.0;
+                include dockpost:provider/mail-html-provider@1.12.0;
+                export dockpost:provider/mail-attachments@1.12.0;
+                export dockpost:provider/mail-files@1.12.0;
+                export dockpost:provider/mail-recipients@1.12.0;
+                export dockpost:provider/mail-headers@1.12.0;
+                export dockpost:provider/mail-headers-many@1.12.0;
+                export dockpost:provider/mail-bodies@1.12.0;
+                export dockpost:provider/mail-search@1.12.0;
+                export dockpost:provider/mail-embedded@1.12.0;
+                export dockpost:provider/mail-folders@1.12.0;
+                export dockpost:provider/mail-rules@1.12.0;
+                export dockpost:provider/mail-attachment-data@1.12.0;
+                export dockpost:provider/mail-watch@1.12.0;
             }
         ",
         path: "../../wit",
@@ -1735,13 +1735,14 @@ struct HostState<T> {
 impl<T: Transport> connections::Host for HostState<T> {
     async fn address(&mut self) -> String {
         match &self.credentials {
-            Credentials::Basic { address, .. } => address.clone(),
-            Credentials::OAuth { .. } => String::new(),
+            Credentials::Basic { address, .. } | Credentials::OAuth { address, .. } => {
+                address.clone()
+            }
         }
     }
 
     async fn open(&mut self, service: String) -> Result<Resource<Connection>, connections::Error> {
-        let connection = connect(&*self.http, &service, &self.credentials).await?;
+        let connection = connect(&*self.http, &service, &self.account, &self.credentials).await?;
         self.table
             .push(connection)
             .map_err(|e| connections::Error::Failed(e.to_string()))

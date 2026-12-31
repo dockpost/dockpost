@@ -57,7 +57,25 @@ pub enum Credentials {
         refresh_token: Option<Secret>,
         /// Seconds since the Unix epoch.
         expires_at: Option<u64>,
+        /// What the access token is for, where the refresh token brings others too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<String>,
+        /// The servers the user agreed to besides the account's own.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        connections: Vec<Reach>,
+        /// The account's mail address, once its provider has told.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        address: String,
     },
+}
+
+/// A server that takes a token for `scope`. Kept with the credentials, so nothing else can send
+/// that token to another server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reach {
+    pub service: String,
+    pub server: Url,
+    pub scope: String,
 }
 
 impl Credentials {
@@ -152,6 +170,18 @@ mod tests {
         let debug = format!("{credentials:?}");
         assert!(!debug.contains("hunter2"), "{debug}");
         assert!(debug.contains("jane@example.com"));
+    }
+
+    #[test]
+    fn reads_a_browser_sign_in_from_before_connections() {
+        let stored = r#"{"oauth":{"client_id":"c","token_endpoint":"https://id.example.com/t",
+            "revocation_endpoint":null,"access_token":"at","refresh_token":"rt","expires_at":1}}"#;
+
+        let read = serde_json::from_str(stored).unwrap();
+
+        assert!(
+            matches!(read, Credentials::OAuth { scope: None, connections, .. } if connections.is_empty())
+        );
     }
 
     #[test]

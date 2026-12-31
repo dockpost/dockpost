@@ -5,7 +5,7 @@ import { hide, lacking } from "./signin";
 it("names the accounts a view lacks until the user hides them", () => {
   const stored = new Map<string, string>();
   const storage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) };
-  const account = (id: string, signInFor: string[]) => ({ id, name: id, server: "", contracts: [], signInFor });
+  const account = (id: string, signInFor: string[]) => ({ id, name: id, server: "", contracts: [], signInFor, soonerAfterSignIn: false });
   const accounts = [account("old", ["contacts.store"]), account("older", ["contacts.store", "tasks.store"]), account("new", [])];
   const ids = (slot: string | null) => lacking(slot, accounts, storage).map((a) => a.id);
 

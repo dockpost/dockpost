@@ -228,6 +228,7 @@
   "accounts.davFound": "カレンダーと連絡先: {host}",
   "accounts.davRefused": "{name} は接続されましたが、{host} がカレンダーと連絡先へのサインインを拒否しました。先にプロバイダーの設定で有効にする必要がある場合があります。その後、アカウントをもう一度追加してください。",
   "accounts.signInNeeded": "まだ許可されていません: {account} の{what}。許可するには、もう一度サインインしてください。アカウントはそのまま残ります。",
+  "accounts.signInSooner": "もう一度サインインすると、新着メールが最長 1 分ではなく数秒で表示されます。",
   "accounts.signInAgain": "もう一度サインイン",
   "store.pick": "アドオンを選ぶと、できることが表示されます。",
   "search.contacts": "連絡先"

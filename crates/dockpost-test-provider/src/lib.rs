@@ -41,22 +41,22 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.11.0;
-            export dockpost:provider/calendar-reminders@1.11.0;
-            export dockpost:provider/mail-html@1.11.0;
-            export dockpost:provider/mail-attachments@1.11.0;
-            export dockpost:provider/mail-files@1.11.0;
-            export dockpost:provider/mail-recipients@1.11.0;
-            export dockpost:provider/mail-headers@1.11.0;
-            export dockpost:provider/mail-headers-many@1.11.0;
-            export dockpost:provider/contacts-store@1.11.0;
-            export dockpost:provider/mail-bodies@1.11.0;
-            export dockpost:provider/mail-search@1.11.0;
-            export dockpost:provider/mail-embedded@1.11.0;
-            export dockpost:provider/mail-folders@1.11.0;
-            export dockpost:provider/mail-rules@1.11.0;
-            export dockpost:provider/mail-attachment-data@1.11.0;
-            export dockpost:provider/mail-watch@1.11.0;
+            include dockpost:provider/mail-and-calendar-provider@1.12.0;
+            export dockpost:provider/calendar-reminders@1.12.0;
+            export dockpost:provider/mail-html@1.12.0;
+            export dockpost:provider/mail-attachments@1.12.0;
+            export dockpost:provider/mail-files@1.12.0;
+            export dockpost:provider/mail-recipients@1.12.0;
+            export dockpost:provider/mail-headers@1.12.0;
+            export dockpost:provider/mail-headers-many@1.12.0;
+            export dockpost:provider/contacts-store@1.12.0;
+            export dockpost:provider/mail-bodies@1.12.0;
+            export dockpost:provider/mail-search@1.12.0;
+            export dockpost:provider/mail-embedded@1.12.0;
+            export dockpost:provider/mail-folders@1.12.0;
+            export dockpost:provider/mail-rules@1.12.0;
+            export dockpost:provider/mail-attachment-data@1.12.0;
+            export dockpost:provider/mail-watch@1.12.0;
         }
     ",
     path: "../../wit",
@@ -676,12 +676,14 @@ thread_local! {
 
 impl watch::Guest for Test {
     fn wait(account: Account) -> Result<News, Error> {
-        if !account.server.starts_with("imap") {
-            return Ok(News::Unsupported);
-        }
+        // For an account that mail is read from over HTTP, a connection is a bonus.
+        let bonus = !account.server.starts_with("imap");
         WATCHING.with_borrow_mut(|watching| {
             let Some(connection) = watching else {
-                let connection = connections::open("imap").map_err(broken)?;
+                let connection = match connections::open("imap") {
+                    Err(_) if bonus => return Ok(News::Unsupported),
+                    opened => opened.map_err(broken)?,
+                };
                 let idle = connections::Part::Bytes(b"IDLE\r\n".to_vec());
                 connection.write(&[idle]).map_err(broken)?;
                 *watching = Some(connection);
