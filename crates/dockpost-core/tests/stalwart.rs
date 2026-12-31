@@ -12,7 +12,7 @@ const USER: &str = "jane@example.com";
 
 /// Signs a fresh core in to the test account, for an add-on holding `permissions`.
 async fn connect(permissions: &str) -> Client {
-    keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
+    common::keychain();
     let password = std::env::var("DOCKPOST_STALWART_PASSWORD").unwrap_or("dockpost-test".into());
     let core = Core::new(
         Cache::open_in_memory().unwrap(),

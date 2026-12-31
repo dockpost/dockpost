@@ -17,13 +17,18 @@ pub const MAIL: &str = r#"["mail:read", "mail:write", "mail:send"]"#;
 /// For one that may do all with calendars.
 pub const CALENDAR: &str = r#"["calendar:read", "calendar:write"]"#;
 
-/// With the IMAP provider built in `DOCKPOST_IMAP_DIST`, and a keychain in memory.
-pub fn imap_core() -> Core<ReqwestTransport> {
+/// A keychain in memory.
+pub fn keychain() {
     // One for all tests: they run at once.
     static KEYCHAIN: std::sync::Once = std::sync::Once::new();
     KEYCHAIN.call_once(|| {
         keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
     });
+}
+
+/// With the IMAP provider built in `DOCKPOST_IMAP_DIST`, and a keychain in memory.
+pub fn imap_core() -> Core<ReqwestTransport> {
+    keychain();
     let dist = std::env::var("DOCKPOST_IMAP_DIST").expect("DOCKPOST_IMAP_DIST");
     let dist = PathBuf::from(dist);
     let read = |name: &str| std::fs::read(dist.join(name)).expect("a built provider");
