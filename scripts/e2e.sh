@@ -48,8 +48,10 @@ variant other-key 1.0.1 other
 variant unsigned 1.0.2
 variant update 1.1.0 author 'permissions = ["tasks:read", "tasks:write"]'
 variant plain 1.2.0 author 'permissions = ["tasks:read", "tasks:write"]'
+variant next 1.3.0 author 'permissions = ["tasks:read", "tasks:write"]'
+variant last 1.4.0 author 'permissions = ["tasks:read", "tasks:write"]'
 # The registry's entries; the tests serve them under their own URL.
-for name in signed update plain; do
+for name in signed update plain next last; do
   pack release "$fixtures/$name.zip" --url "http://127.0.0.1/$name.zip" > "$fixtures/$name.release.json"
 done
 mkdir "$fixtures/tampered"

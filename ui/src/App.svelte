@@ -4,7 +4,7 @@
   import type { AddonView } from "./lib/addons";
   import { badgeTotal } from "./lib/badges";
   import { shortcutLabel } from "./lib/commands";
-  import { installFromRegistry, listAccounts, listAddons, listAddonViews, onOpened, onWindowReturns, registryIndex, setBadge, setDesktop } from "./lib/core";
+  import { installFromRegistry, listAccounts, listAddons, listAddonViews, onOpened, onWindowReturns, type RegistryIndex, registryIndex, setBadge, setDesktop } from "./lib/core";
   import { desktopSettings } from "./lib/desktop";
   import { t, wanted } from "./lib/i18n.svelte";
   import LinkDialog from "./lib/LinkDialog.svelte";
@@ -19,14 +19,21 @@
   import { addonsChosen, FORMERLY_BUILT_IN, finishSetup, markAddonsChosen, moveFromBuiltIn, setupPending } from "./lib/setup";
   import TopBar from "./lib/TopBar.svelte";
   import UpdateNotice from "./lib/UpdateNotice.svelte";
-  import { updatesEnabled } from "./lib/updates";
+  import { addonUpdatesEnabled, updatesEnabled } from "./lib/updates";
+  import { updateAddons } from "./lib/updating";
   import { deliver, notify, registerCommand, shell, show, unregisterCommands } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
 
   let views: AddonView[] = $state([]);
+  /** Whether the user has been in a view since the start: a new page would lose what they do there. */
+  let inUse = false;
+  /** The versions installed on their own, by add-on. */
+  const updated = new Map<string, string>();
   const showViews = (all: AddonView[]) => {
-      views = all.filter((v) => v.slot?.endsWith(".view"));
+      // A view in use keeps running its old version until the next start.
+      const running = (v: AddonView) => (inUse && updated.get(v.id) === v.version && views.find((old) => old.id === v.id)) || v;
+      views = all.filter((v) => v.slot?.endsWith(".view")).map(running);
       shell.views = views;
       shell.rail = inOrder(
         views.map(({ id, title, icon }) => ({ id, title, icon })),
@@ -61,7 +68,25 @@
   });
 
   // The store's icon counts the add-ons with a newer version; looking them up follows the updates setting.
-  if (updatesEnabled(localStorage)) registryIndex().then((index) => (shell.registry = index), () => {});
+  if (updatesEnabled(localStorage)) {
+    registryIndex().then(
+      async (index) => {
+        if (addonUpdatesEnabled(localStorage)) await updateOnTheirOwn(index).catch(() => {});
+        shell.registry = index;
+      },
+      () => {},
+    );
+  }
+
+  /** Installs what asks for nothing new. The rest, and what failed, stays counted on the store's icon. */
+  async function updateOnTheirOwn(index: RegistryIndex) {
+    const { done } = await updateAddons(storeItems(await listAddons(), index), (id, version) => updated.set(id, version));
+    if (!done.length) return;
+    const names = done.map(({ name, version }) => `${name} ${version}`).join(", ");
+    const later = inUse && done.some(({ id }) => views.some((v) => v.id === id));
+    notify(t(later ? "store.updatedLater" : "store.updatedNames", { names }));
+    shell.addonsChanged++;
+  }
   $effect(() => {
     void shell.addonsChanged;
     const { registry } = shell;
@@ -145,7 +170,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} onblur={() => (inUse ||= document.activeElement instanceof HTMLIFrameElement)} />
 
 <TopBar />
 <div class="shell">

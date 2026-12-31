@@ -18,6 +18,19 @@ off.
 - macOS and Windows warn about each update until the builds are signed
   ([#35](https://github.com/dockpost/dockpost/issues/35)).
 
+## Add-ons
+
+Right after the start, Dockpost also installs newer versions of add-ons from the registry
+([ADR 28](decisions/0028-add-ons-update-on-their-own-at-start.md)):
+
+- An update that asks for new permissions or hosts, or comes from another key, is never
+  installed this way. It stays counted on the store's icon and asks there.
+- A view the user has not been in yet shows its new version at once. One in use keeps
+  running the old version until the next start, so nothing written there is lost.
+- An update that fails leaves the installed version. The next start tries again.
+- *Settings → Update add-ons automatically* turns this off. Without the look for new
+  versions there is nothing to install either.
+
 ## The updater key
 
 The updater key is a minisign key pair of its own, separate from code signing (#35) and

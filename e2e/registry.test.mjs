@@ -12,8 +12,10 @@ import { By, byText, fixtures, launch, until } from "./app.mjs";
 let app;
 let driver;
 let server;
-/** Whether the registry lists 1.2.0 yet, an update that asks for nothing new. */
-let plain = false;
+/** The updates listed by now that ask for nothing new: 1.2.0, 1.3.0 and 1.4.0. */
+const listed = [];
+/** What a download waits for; it fails if that does. */
+let download = Promise.resolve();
 const requested = [];
 
 /** A key as `dockpost-package keygen` prints it, quoted for addon.toml. */
@@ -38,7 +40,7 @@ function index(base) {
   const versions = [
     entry("signed"),
     entry("update", { verified: true, changes: ["Changes tasks too"] }),
-    ...(plain ? [entry("plain")] : []),
+    ...listed.map((name) => entry(name)),
     entry("update", { version: "2.0.0", requires: ["tasks.store ^99"] }),
   ];
   return {
@@ -55,13 +57,14 @@ function index(base) {
 const openStore = () => driver.findElement(By.css('nav.rail button[title="Add-ons"]')).click();
 
 before(async () => {
-  server = createServer((request, response) => {
+  server = createServer(async (request, response) => {
     requested.push(request.url);
     if (request.url === "/index.json") {
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify(index(`http://127.0.0.1:${server.address().port}`)));
     } else {
       try {
+        if (request.url.endsWith(".zip")) await download;
         const image = new URL("../crates/dockpost-app/icons/icon.png", import.meta.url);
         response.end(readFileSync(request.url === "/media/notes.png" ? image : `${fixtures}${request.url}`));
       } catch {
@@ -143,6 +146,26 @@ test("Update all asks before an update that asks for more, and Cancel keeps 1.0.
   await text(page, /1\.0\.0 installed/);
 });
 
+/** Loads the shell anew, as a start of the app does. */
+async function restart() {
+  await driver.navigate().refresh();
+  await driver.wait(until.elementLocated(By.css('nav.rail button[aria-label="Notes"]')), 20_000);
+}
+const badge = () => driver.wait(until.elementLocated(By.css('nav.rail button[title="Add-ons"] .badge')), 10_000);
+async function installed(version) {
+  await openStore();
+  // The row is drawn anew in another group once the installed add-ons are read.
+  await driver.wait(() => open("Notes").then(() => true, () => false), 10_000);
+  await text(page, version);
+}
+
+test("a start leaves an update that asks for more to the user", async () => {
+  await restart();
+  await badge();
+  assert.equal((await driver.findElements(By.css(".consent[open]"))).length, 0);
+  await installed(/1\.0\.0 installed, 1\.1\.0 available/);
+});
+
 test("agreeing installs the update from the registry", async () => {
   // The row may be drawn anew in another group between finding it and the click.
   const update = async () => (await row("Notes")).findElement(By.css("button.small")).click();
@@ -154,7 +177,7 @@ test("agreeing installs the update from the registry", async () => {
 });
 
 test("Update all installs an update that asks for nothing new at once", async () => {
-  plain = true;
+  listed.push("plain");
   await driver.findElement(By.css('nav.rail button[aria-label="Notes"]')).click();
   await driver.wait(async () => !(await driver.findElements(By.css(".store"))).length, 5_000);
   await openStore();
@@ -163,6 +186,64 @@ test("Update all installs an update that asks for nothing new at once", async ()
   await open("Notes");
   await text(page, /1\.2\.0 installed/);
   assert.equal((await driver.findElements(By.css(".consent[open]"))).length, 0);
+});
+
+test("turned off, a start only counts an update", async () => {
+  const choice = () => driver.wait(until.elementLocated(By.xpath('//dialog[@open]//label[contains(., "Update add-ons automatically")]/input')), 5_000);
+  const settings = async () => {
+    await driver.findElement(By.css('button[aria-label="Settings"]')).click();
+    await (await choice()).click();
+    await driver.findElement(By.css('dialog[open] button[aria-label="Close"]')).click();
+  };
+  listed.push("next");
+  await settings();
+  await restart();
+  await badge();
+  assert.ok(!requested.includes("/next.zip"));
+  await installed(/1\.2\.0 installed, 1\.3\.0 available/);
+  await settings();
+});
+
+test("an update that fails at a start leaves the installed version", async () => {
+  download = Promise.reject(new Error("no download"));
+  download.catch(() => {});
+  await restart();
+  await badge();
+  assert.ok(requested.includes("/next.zip"));
+  await installed(/1\.2\.0 installed, 1\.3\.0 available/);
+  download = Promise.resolve();
+});
+
+const frame = () => driver.wait(until.elementLocated(By.css('iframe[src*="org.example.notes"]')), 10_000);
+
+test("a start installs an update that asks for nothing new, and shows it", async () => {
+  let go;
+  download = new Promise((resolve) => (go = resolve));
+  await restart();
+  const old = await frame();
+  go();
+  await byText(driver, "Updated: Notes 1.3.0");
+  await driver.wait(until.stalenessOf(old), 5_000);
+  await installed(/1\.3\.0 installed/);
+  assert.equal((await driver.findElements(By.css('nav.rail button[title="Add-ons"] .badge'))).length, 0);
+});
+
+test("a view in use keeps its page while its update is installed", async () => {
+  listed.push("last");
+  let go;
+  download = new Promise((resolve) => (go = resolve));
+  await restart();
+  await driver.findElement(By.css('nav.rail button[aria-label="Notes"]')).click();
+  const running = await frame();
+  await running.click();
+  await driver.wait(() => driver.executeScript("return document.activeElement === arguments[0]", running), 5_000);
+  // Back in the shell, the view still counts as used.
+  await driver.executeScript("document.activeElement.blur()");
+  go();
+  await byText(driver, "Updated: Notes 1.4.0. In use from the next start.");
+  await driver.sleep(500);
+  assert.equal(await driver.executeScript("return arguments[0].isConnected", running), true);
+  await installed(/1\.4\.0 installed/);
 });
 
 test("a download that does not match its entry is refused", async () => {
@@ -189,5 +270,5 @@ test("a narrow window shows the list or a page, with a way back", async () => {
 });
 
 test("only the registry was asked, nothing at the author's source", () => {
-  assert.deepEqual([...new Set(requested)].sort(), ["/index.json", "/media/notes.png", "/plain.zip", "/signed.zip", "/update.zip"]);
+  assert.deepEqual([...new Set(requested)].sort(), ["/index.json", "/last.zip", "/media/notes.png", "/next.zip", "/plain.zip", "/signed.zip", "/update.zip"]);
 });

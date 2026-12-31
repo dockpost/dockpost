@@ -7,7 +7,7 @@
   import { t } from "./i18n.svelte";
   import Preferences from "./Preferences.svelte";
   import { shell } from "./shell.svelte";
-  import { setUpdatesEnabled, updatesEnabled } from "./updates";
+  import UpdateChoices from "./UpdateChoices.svelte";
 
   let dialog: HTMLDialogElement | undefined = $state();
   let version: string | null = $state(null);
@@ -66,10 +66,7 @@
   </div>
 
   <div class="updates">
-    <label class="check">
-      <input type="checkbox" checked={updatesEnabled(localStorage)} onchange={(e) => setUpdatesEnabled(localStorage, e.currentTarget.checked)} />
-      {t("settings.updates")}
-    </label>
+    <div><UpdateChoices /></div>
     <button class="ghost" disabled={checking} onclick={checkNow}>{t(checking ? "settings.checking" : "settings.checkNow")}</button>
   </div>
   {#if checked}<p class="muted" role="status">{checked}</p>{/if}
@@ -124,10 +121,11 @@
   }
   .updates {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
     gap: 8px;
     margin-top: 16px;
+    font-size: 13px;
   }
   .about {
     margin: 0;
