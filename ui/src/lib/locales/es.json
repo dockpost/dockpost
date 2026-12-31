@@ -96,6 +96,7 @@
   "addons.removed": "{title}: complemento quitado",
   "addons.installed": "{title} {version}: complemento instalado",
   "addons.consent": "Instalar {title}",
+  "addons.consentUpdate": "Actualizar {title}",
   "addons.update": "Actualizar de {from} a {to}",
   "addons.asks": "Solicita permiso para:",
   "addons.new": "nuevo",
@@ -227,7 +228,7 @@
   "accounts.dav": "Servidor de calendarios y contactos, si es otro",
   "accounts.davFound": "Calendarios y contactos: {host}",
   "accounts.davRefused": "{name} está conectada, pero {host} rechazó el inicio de sesión para calendarios y contactos. Algunos proveedores piden activarlos antes en sus ajustes. Después, añade la cuenta otra vez.",
-  "accounts.signInFor": "Si vuelves a iniciar sesión, esta cuenta también ofrece: {what}",
+  "accounts.signInNeeded": "Aún sin permiso: {what} de {account}. Vuelve a iniciar sesión una vez para permitirlo. La cuenta se queda como está.",
   "accounts.signInAgain": "Volver a iniciar sesión",
   "store.pick": "Elige un complemento para ver qué hace.",
   "search.contacts": "Contactos"

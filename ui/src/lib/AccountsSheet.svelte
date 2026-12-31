@@ -58,6 +58,8 @@
   let refused: string | null = $state(null);
   /** The add-account steps are showing instead of the list. */
   let adding = $state(false);
+  /** Opened to sign in to one account again: done with that, the sheet closes too. */
+  let direct = false;
 
   let dialog: HTMLDialogElement | undefined = $state();
   /** The add-account steps, a dialog of their own over the overview. */
@@ -74,6 +76,8 @@
     adding = false;
     address = "";
     startOver();
+    if (direct && !refused) close();
+    direct = false;
   }
 
   $effect(() =>
@@ -86,7 +90,14 @@
   $effect(() => {
     if (shell.sheet === "accounts" && dialog && !dialog.open) {
       dialog.showModal();
-      void load().then(() => (adding = accounts.length === 0));
+      const again = shell.signIn;
+      shell.signIn = null;
+      void load().then(() => {
+        const account = accounts.find((a) => a.id === again);
+        direct = !!account;
+        if (account) void signInAgain(account);
+        else adding = accounts.length === 0;
+      });
     }
   });
 
@@ -165,11 +176,13 @@
   const servesMail = (service: Service) => !!service.smtp || !davHost(service);
 
   /** Signs in to the account's server once more, for what its add-on can do by now. */
-  function signInAgain(account: AccountView) {
+  async function signInAgain(account: AccountView) {
     adding = true;
-    error = null;
+    error = refused = null;
     address = account.name;
-    void submit();
+    await submit();
+    // With nothing to type, the browser opens at once.
+    if (adding && service && !service.askIdentityProvider && method === "browser") await submit();
   }
 
   /** Mail servers go back into the form to be corrected; for others, the address decides. */
@@ -294,10 +307,10 @@
               {/each}
             </span>
             {#if account.signInFor.length}
-              <span class="again">
-                {t("accounts.signInFor", { what: account.signInFor.map(offerName).join(", ") })}
-                <button class="ghost" onclick={() => signInAgain(account)}>{t("accounts.signInAgain")}</button>
-              </span>
+              <div class="again">
+                <p>{t("accounts.signInNeeded", { what: account.signInFor.map(offerName).join(", "), account: account.name })}</p>
+                <button class="primary" onclick={() => signInAgain(account)}>{t("accounts.signInAgain")}</button>
+              </div>
             {/if}
             {#if account.contracts.some((c) => c.name === "mail.store" && c.enabled)}
               {@const identity = identities[account.id]}
@@ -504,9 +517,14 @@
     align-items: center;
     gap: 4px;
   }
-  .again button {
-    padding: 2px 8px;
-    color: var(--accent);
+  .again {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .again p {
+    margin: 0 0 8px;
   }
   .note {
     margin: 12px 0 0;

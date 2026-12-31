@@ -95,6 +95,7 @@
   "addons.removed": "{title} kaldırıldı",
   "addons.installed": "{title} {version} yüklendi",
   "addons.consent": "Yükle: {title}",
+  "addons.consentUpdate": "Güncelle: {title}",
   "addons.update": "Güncelle: {from} → {to}",
   "addons.asks": "İstediği izinler:",
   "addons.new": "yeni",
@@ -225,7 +226,7 @@
   "accounts.dav": "Farklıysa takvim ve kişi sunucusu",
   "accounts.davFound": "Takvimler ve kişiler: {host}",
   "accounts.davRefused": "{name} bağlandı, ancak {host} takvimler ve kişiler için oturum açmayı reddetti. Bazı sağlayıcılarda önce ayarlardan açılmaları gerekir. Ardından hesabı bir kez daha ekleyin.",
-  "accounts.signInFor": "Yeniden oturum açınca bu hesap şunları da sunar: {what}",
+  "accounts.signInNeeded": "Henüz izin verilmedi: {what} ({account}). İzin vermek için bir kez daha oturum açın. Hesap olduğu gibi kalır.",
   "accounts.signInAgain": "Yeniden oturum aç",
   "store.pick": "Ne yaptığını görmek için bir eklenti seçin.",
   "search.contacts": "Kişiler"

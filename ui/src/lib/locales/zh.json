@@ -94,6 +94,7 @@
   "addons.removed": "已移除 {title}",
   "addons.installed": "已安装 {title} {version}",
   "addons.consent": "安装 {title}",
+  "addons.consentUpdate": "更新 {title}",
   "addons.update": "从 {from} 更新到 {to}",
   "addons.asks": "它请求以下权限：",
   "addons.new": "新增",
@@ -223,7 +224,7 @@
   "accounts.dav": "日历和联系人服务器（如果不同）",
   "accounts.davFound": "日历和联系人：{host}",
   "accounts.davRefused": "{name} 已连接，但 {host} 拒绝了日历和联系人的登录。有些服务商需要先在设置中开启。之后请再次添加该账户。",
-  "accounts.signInFor": "重新登录后，此账户还可提供：{what}",
+  "accounts.signInNeeded": "尚未授权：{account} 的{what}。请重新登录一次以授权。账户将保持不变。",
   "accounts.signInAgain": "重新登录",
   "store.pick": "选择一个加载项，查看它的功能。",
   "search.contacts": "联系人"

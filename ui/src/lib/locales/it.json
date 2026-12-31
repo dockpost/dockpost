@@ -96,6 +96,7 @@
   "addons.removed": "{title} rimosso",
   "addons.installed": "{title} {version} installato",
   "addons.consent": "Installa {title}",
+  "addons.consentUpdate": "Aggiorna {title}",
   "addons.update": "Aggiorna da {from} a {to}",
   "addons.asks": "Chiede di:",
   "addons.new": "nuovo",
@@ -227,7 +228,7 @@
   "accounts.dav": "Server per calendari e contatti, se diverso",
   "accounts.davFound": "Calendari e contatti: {host}",
   "accounts.davRefused": "{name} è collegato, ma {host} ha rifiutato l'accesso per calendari e contatti. Alcuni provider chiedono di attivarli prima nelle impostazioni. Poi aggiungi di nuovo l'account.",
-  "accounts.signInFor": "Dopo un nuovo accesso, questo account può offrire anche: {what}",
+  "accounts.signInNeeded": "Non ancora consentito: {what} di {account}. Accedi ancora una volta per consentirlo. L’account resta com’è.",
   "accounts.signInAgain": "Accedi di nuovo",
   "store.pick": "Scegli un componente aggiuntivo per vedere cosa fa.",
   "search.contacts": "Contatti"

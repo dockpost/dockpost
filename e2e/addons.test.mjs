@@ -26,7 +26,7 @@ const notesInRail = () => driver.findElements(By.css('nav.rail button[aria-label
 test("a signed package shows its key, installs, and shows its icon in the rail", async () => {
   await pick("signed");
   await byText(driver, "Signed by the author");
-  await driver.findElement(By.css(".consent button.primary")).click();
+  await driver.findElement(By.css(".consent[open] button.primary")).click();
   await driver.wait(async () => (await notesInRail()).length === 1, 60_000);
   const [button] = await notesInRail();
   assert.equal((await button.findElements(By.css(".icon"))).length, 1);
@@ -39,26 +39,26 @@ test("the same package again installs without asking", async () => {
   await pick("signed");
   // The page's header reads the same all along, so only the notice tells that the installation is done.
   await driver.wait(until.elementLocated(By.xpath('//*[contains(@class, "notice") and contains(., "Notes 1.0.0 installed")]')), 60_000);
-  assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
+  assert.equal((await driver.findElements(By.css(".consent[open]"))).length, 0);
 });
 
 test("an update signed by another key warns before it installs", async () => {
   await pick("other-key");
   await byText(driver, "Signed by a different author key");
-  await driver.findElement(By.xpath('//section[@class and contains(@class,"consent")]//button[normalize-space(.)="Cancel"]')).click();
-  await driver.wait(async () => (await driver.findElements(By.css(".consent"))).length === 0, 5_000);
+  await driver.findElement(By.xpath('//dialog[@open and contains(@class,"consent")]//button[normalize-space(.)="Cancel"]')).click();
+  await driver.wait(async () => (await driver.findElements(By.css(".consent[open]"))).length === 0, 5_000);
 });
 
 test("an unsigned package warns before it installs", async () => {
   await pick("unsigned");
   await byText(driver, "Not signed");
-  await driver.findElement(By.xpath('//section[contains(@class,"consent")]//button[normalize-space(.)="Cancel"]')).click();
+  await driver.findElement(By.xpath('//dialog[@open and contains(@class,"consent")]//button[normalize-space(.)="Cancel"]')).click();
 });
 
 test("a tampered package is refused", async () => {
   await pick("tampered");
   await byText(driver, "This is not a Dockpost add-on package");
-  assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
+  assert.equal((await driver.findElements(By.css(".consent[open]"))).length, 0);
 });
 
 test("an add-on the registry does not list has a page too, with its key", async () => {

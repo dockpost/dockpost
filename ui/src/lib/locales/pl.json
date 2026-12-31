@@ -97,6 +97,7 @@
   "addons.removed": "Usunięto {title}",
   "addons.installed": "Zainstalowano {title} {version}",
   "addons.consent": "Zainstaluj {title}",
+  "addons.consentUpdate": "Zaktualizuj {title}",
   "addons.update": "Aktualizuj z {from} do {to}",
   "addons.asks": "Dodatek prosi o zgodę na:",
   "addons.new": "nowe",
@@ -232,7 +233,7 @@
   "accounts.dav": "Serwer kalendarzy i kontaktów, jeśli jest inny",
   "accounts.davFound": "Kalendarze i kontakty: {host}",
   "accounts.davRefused": "Konto {name} jest połączone, ale {host} odrzucił logowanie do kalendarzy i kontaktów. U niektórych dostawców trzeba je najpierw włączyć w ustawieniach. Potem dodaj konto jeszcze raz.",
-  "accounts.signInFor": "Po ponownym zalogowaniu to konto udostępni też: {what}",
+  "accounts.signInNeeded": "Jeszcze bez zgody: {what} z {account}. Zaloguj się jeszcze raz, aby na to zezwolić. Konto pozostanie bez zmian.",
   "accounts.signInAgain": "Zaloguj się ponownie",
   "store.pick": "Wybierz dodatek, aby zobaczyć, co robi.",
   "search.contacts": "Kontakty"

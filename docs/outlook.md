@@ -17,7 +17,7 @@ not with a client secret.
 | Supported account types | Personal Microsoft accounts only (`consumers` authority) |
 | Platform | Mobile and desktop applications (public client) |
 | Redirect URI | `http://127.0.0.1/callback` |
-| Delegated Graph permissions | `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `MailboxSettings.ReadWrite`, `Calendars.ReadWrite`, `Tasks.ReadWrite`, `offline_access` |
+| Delegated Graph permissions | `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `MailboxSettings.ReadWrite`, `Calendars.ReadWrite`, `Tasks.ReadWrite`, `Contacts.ReadWrite`, `offline_access` |
 | Client secret or certificate | None |
 
 Dockpost receives the browser's redirect on `http://127.0.0.1:<random
@@ -28,8 +28,10 @@ manifest under `replyUrlsWithType` with `"type": "InstalledClient"`.
 `User.Read` lets the provider read the account's ID and address from `/me`;
 `offline_access` brings a refresh token, so the account keeps syncing without
 signing in again. An account added before a scope joined the list keeps its
-old consent: remove it and add it again to use what the new scope brings,
-such as calendars, tasks or rules for incoming mail (`MailboxSettings.ReadWrite`).
+old consent. Sign in again, in the view that lacks something or under Accounts,
+asks for the new one, to use what the
+scope brings, such as calendars, tasks, contacts or rules for incoming mail
+(`MailboxSettings.ReadWrite`).
 
 ## Registering your own
 

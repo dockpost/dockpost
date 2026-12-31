@@ -95,6 +95,7 @@
   "addons.removed": "{title} removed",
   "addons.installed": "{title} {version} installed",
   "addons.consent": "Install {title}",
+  "addons.consentUpdate": "Update {title}",
   "addons.update": "Update from {from} to {to}",
   "addons.asks": "It asks to:",
   "addons.new": "new",
@@ -225,7 +226,7 @@
   "accounts.dav": "Server for calendars and contacts, if it is another one",
   "accounts.davFound": "Calendars and contacts: {host}",
   "accounts.davRefused": "{name} is connected, but {host} refused the sign-in for calendars and contacts. Some providers want them turned on in their settings first. Then add the account once more.",
-  "accounts.signInFor": "After signing in again, this account can also bring: {what}",
+  "accounts.signInNeeded": "Not allowed yet: {what} from {account}. Sign in once more to allow this. The account stays as it is.",
   "accounts.signInAgain": "Sign in again",
   "store.pick": "Pick an add-on to see what it does.",
   "search.contacts": "Contacts"
