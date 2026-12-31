@@ -2628,14 +2628,10 @@ async fn signs_in_to_outlook_with_the_registered_app() {
 
     // What the add-on's manifest asks for, whichever version this runs with.
     let outlook = addons::Provider::<FakeServer>::graph().unwrap();
-    let scopes = outlook
-        .account
-        .unwrap()
-        .oauth
-        .unwrap()
-        .scopes
-        .join(" ")
-        .leak();
+    let oauth = outlook.account.unwrap().oauth.unwrap();
+    let more = oauth.connections.values().flat_map(|c| &c.scopes);
+    let scopes: Vec<_> = oauth.scopes.iter().chain(more).cloned().collect();
+    let scopes = scopes.join(" ").leak();
     assert!(scopes.starts_with("User.Read Mail.ReadWrite"));
 
     let account = core
