@@ -383,7 +383,8 @@ that accounts still use is refused. Planned:
   key ([ADR 7](decisions/0007-authors-sign-add-ons-and-the-registry-pins-their-keys.md)).
   The app shows requested permissions before install.
 - An update that requests new permissions needs the user's consent again;
-  until then the old version keeps running.
+  until then the old version keeps running. Others are installed at start
+  ([ADR 28](decisions/0028-add-ons-update-on-their-own-at-start.md)).
 - A "verified" badge for reviewed add-ons; review is not required to publish.
 - Dockpost is licensed under MPL-2.0 ([ADR 1](decisions/0001-licence-mpl-2.0.md)).
   Add-ons talk to it only through its contracts, so they may use any licence.

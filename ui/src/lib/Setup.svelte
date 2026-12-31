@@ -7,7 +7,7 @@
   import Preferences from "./Preferences.svelte";
   import { notify, shell, show } from "./shell.svelte";
   import { finishSetup, markAddonsChosen, missing, type Offer, offers, STEPS } from "./setup";
-  import { setUpdatesEnabled, updatesEnabled } from "./updates";
+  import UpdateChoices from "./UpdateChoices.svelte";
 
   let dialog: HTMLDialogElement | undefined = $state();
   let accounts = $state(0);
@@ -109,10 +109,7 @@
   {#if step === "welcome"}
     <Preferences />
   {:else if step === "updates"}
-    <label class="check">
-      <input type="checkbox" checked={updatesEnabled(localStorage)} onchange={(e) => setUpdatesEnabled(localStorage, e.currentTarget.checked)} />
-      {t("settings.updates")}
-    </label>
+    <UpdateChoices />
   {:else if step === "accounts"}
     {#if lacking.provider}<p class="note" role="status">{t("setup.accounts.noProvider")}</p>{/if}
     {#if lacking.mailView}<p class="note" role="status">{t("setup.accounts.noMailView")}</p>{/if}

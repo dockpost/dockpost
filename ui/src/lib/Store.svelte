@@ -21,6 +21,7 @@
   import { icon } from "./icon";
   import { notify, shell } from "./shell.svelte";
   import { iconUrl, matching, type StoreItem, storeItems } from "./store";
+  import { updateAddons } from "./updating";
 
   type Package = { bytes: Uint8Array; summary: AddonSummary; fromFile: boolean };
   type Page = "overview" | "changes" | "access";
@@ -127,31 +128,15 @@
   /** Installs every update that asks for nothing new, then shows the first that does. */
   async function updateAll() {
     removing = error = null;
-    let done = 0;
-    let first: Package | null = null;
-    const failed: string[] = [];
-    for (const { id, name, release } of items.filter((i) => i.update)) {
-      busy = id;
-      try {
-        const bytes = await registryDownload(id, release!.version);
-        const summary = await inspectAddon(bytes);
-        if (needsConsent(summary)) first ??= { bytes, summary, fromFile: false };
-        else {
-          await installAddon(bytes);
-          done++;
-        }
-      } catch (e) {
-        failed.push(`${name}: ${errorMessage(e)}`);
-      }
-    }
+    const { done, asking, failed } = await updateAddons(items, (id) => (busy = id));
     busy = null;
-    if (done) {
-      notify(t("store.updated", { count: done }));
+    if (done.length) {
+      notify(t("store.updated", { count: done.length }));
       shell.addonsChanged++;
       await refresh();
     }
     if (failed.length) error = failed.join(" ");
-    if (first) await ask(first);
+    if (asking) await ask({ ...asking, fromFile: false });
   }
 
   async function uninstall(i: StoreItem) {
