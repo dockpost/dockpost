@@ -56,7 +56,7 @@ Mail of every account that offers it. Each call needs the permission shown.
 `server` and `firstSync`, and since `mail.store` 1.6 `senderName` and `signature`, which the
 user sets in Dockpost and which are empty until then. Dockpost puts the name on messages
 itself; the signature is plain text for the view to put below a message. `features` (since 1.9)
-names what the account can do beyond that: `folders` and `rules`.
+names what the account can do beyond that: `folders`, `rules` and, since 1.12, `source`.
 
 ### mail.mailboxes()
 
@@ -130,6 +130,21 @@ Opens a read-only copy of the attachment in the user's program for its type, wit
 saving it to the downloads folder. Only for an attachment that `opens`: text, images, PDFs,
 documents, sound and video. All others, such as programs, scripts and web pages, reject
 with `not-permitted` and can only be saved. Call it when the user asks, never by itself.
+
+### mail.source()
+
+`(ref: EmailRef): Promise<{ text, complete } | null>` · `mail:read`. Since `mail.store` 1.12.
+The message as it was sent, with all its headers, for whoever wants to know where it came from.
+`complete` is false if `text` is only its first MiB. Show it as text, never as a page. Null if the
+server no longer has it. Only for accounts with `source` in their `features`; others reject with
+`unsupported`.
+
+### mail.saveMessage()
+
+`(ref: EmailRef): Promise<{ name }>` · `mail:read`. Since `mail.store` 1.12. Saves the whole
+message in the user's downloads folder, as an `.eml` file that other mail apps open, and shows it
+in the file manager. Resolves to the file's name. Only for accounts with `source` in their
+`features`.
 
 ### mail.sync()
 

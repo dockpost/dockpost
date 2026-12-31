@@ -427,6 +427,29 @@ test("the top bar's search finds the message and opens it in the mail view", { s
   });
 });
 
+test("a filter narrows the search down, by typing or by a click", { skip }, async () => {
+  const search = await driver.findElement(By.css('header.top-bar input[role="combobox"]'));
+  const hit = By.xpath(`//ul[@id="command-results"]//li[@role="option"][contains(., "${SUBJECT}")]`);
+  await search.click();
+  await driver.findElement(By.xpath('//div[contains(@class, "filters")]//button[normalize-space(.)="Subject"]')).click();
+  await search.sendKeys(`"${SUBJECT}"`);
+  await driver.wait(until.elementLocated(hit), 10_000, "not found by its subject");
+  await snap("search-filters");
+  await search.sendKeys(" from:nobody");
+  await driver.wait(async () => (await driver.findElements(hit)).length === 0, 10_000, "found from someone else");
+  await search.sendKeys(Key.ESCAPE);
+});
+
+test("a view in front takes the keys, and F6 moves between the parts of the window", { skip }, async () => {
+  const focused = () => driver.executeScript("const e = document.activeElement; return e.title || e.getAttribute('role') || e.tagName");
+  await driver.findElement(By.css('nav.rail button[aria-label="Tasks"]')).click();
+  await driver.wait(async () => (await focused()) === "Tasks", 5_000, "the view did not take the focus");
+  assert.equal(await driver.executeScript("return document.activeElement.tagName"), "IFRAME");
+  await driver.findElement(By.css('header.top-bar input[role="combobox"]')).click();
+  await driver.actions().sendKeys(Key.F6).perform();
+  await driver.wait(async () => (await driver.executeScript("return document.activeElement.tagName")) === "IFRAME", 5_000, "F6 did not leave the search");
+});
+
 test("Create event hands the message to the calendar, and the saved event shows in the week", { skip }, async () => {
   await inView("Mail", async () => {
     await more("Create event");

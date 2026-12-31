@@ -283,6 +283,9 @@ export function onLinkClicked(listener: (link: ClickedLink) => void): Promise<vo
   return invoke<void>("link_events", { channel });
 }
 
+/** Where questions and problems are answered. */
+export const HELP = "https://github.com/dockpost/dockpost/issues";
+
 export const openLink = (url: string) => invoke<void>("open_link", { url });
 
 /** What a window of its own shows: one view, and the data that view opened it with. */

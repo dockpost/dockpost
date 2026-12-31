@@ -713,6 +713,7 @@
       "description": "The address books of every account in one list, in sync with the server.",
       "key": "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP",
       "source": "https://github.com/dockpost/dockcontacts",
+      "recommended": true,
       "author": "Dockpost",
       "category": "view",
       "color": "#8a5a1f",

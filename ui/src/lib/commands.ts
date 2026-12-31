@@ -15,6 +15,6 @@ export function filterCommands(commands: readonly Command[], query: string): Com
   });
 }
 
-export function shortcutLabel(platform: string): string {
-  return /mac|iphone|ipad/i.test(platform) ? "⌘ K" : "Ctrl K";
-}
+export const modifier = (platform: string) => (/mac|iphone|ipad/i.test(platform) ? "⌘" : "Ctrl");
+
+export const shortcutLabel = (platform: string) => `${modifier(platform)} K`;

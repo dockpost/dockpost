@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
 
-  import { errorMessage, updateCheck } from "./core";
+  import { errorMessage, HELP, openLink, updateCheck } from "./core";
   import { desktopEnabled, setDesktopEnabled } from "./desktop";
   import { lightDismiss } from "./dismiss";
   import { t } from "./i18n.svelte";
@@ -46,7 +46,9 @@
     <h2 id="settings-title">{t("settings.title")}</h2>
     <button class="ghost" onclick={() => dialog?.close()} aria-label={t("close")}>✕</button>
   </header>
-  {#key shell.sheet}<Preferences />{/key}
+  <!-- Read anew each time: the setup and other windows change these choices too. -->
+  {#key shell.sheet}
+  <Preferences />
 
   <div class="desktop">
     {#each ["notifications", "reminders", "background"] as const as choice (choice)}
@@ -69,6 +71,7 @@
     <div><UpdateChoices /></div>
     <button class="ghost" disabled={checking} onclick={checkNow}>{t(checking ? "settings.checking" : "settings.checkNow")}</button>
   </div>
+  {/key}
   {#if checked}<p class="muted" role="status">{checked}</p>{/if}
 
   <h3>{t("settings.about")}</h3>
@@ -76,6 +79,10 @@
     Dockpost {#if version}<span class="muted">{t("settings.version", { version })}</span>{/if}
   </p>
   <p class="muted">{t("settings.aboutText")}</p>
+  <p class="links">
+    <button class="ghost" onclick={() => (dialog?.close(), (shell.sheet = "shortcuts"))}>{t("command.shortcuts")}</button>
+    <button class="ghost" onclick={() => openLink(HELP).catch((e) => (checked = errorMessage(e)))}>{t("command.help")}</button>
+  </p>
 </dialog>
 
 <style>
@@ -126,6 +133,9 @@
     gap: 8px;
     margin-top: 16px;
     font-size: 13px;
+  }
+  .links {
+    margin: 8px 0 0 -10px;
   }
   .about {
     margin: 0;

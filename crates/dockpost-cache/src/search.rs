@@ -1,5 +1,7 @@
 //! Finding emails, events, tasks and contacts by the words they contain, across accounts.
 
+use std::fmt::Write;
+
 use dockpost_model::{AccountId, Contact, Email, Event, Task, Timestamp};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, params_from_iter};
@@ -11,7 +13,7 @@ use crate::{
 
 /// Text as the search compares it: lower case by Unicode's rules, where SQLite's own
 /// `lower()` and `LIKE` know only ASCII letters, and ß as ss.
-fn fold(text: &str) -> String {
+pub fn fold(text: &str) -> String {
     text.to_lowercase().replace('ß', "ss")
 }
 
@@ -33,11 +35,7 @@ fn matching(words: &[&str], tests: &[&str], accounts: &[AccountId]) -> (String, 
     let mut values = Vec::new();
     let mut clauses = Vec::new();
     for word in words {
-        let escaped = fold(word)
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        values.push(format!("%{escaped}%"));
+        values.push(pattern(word));
         let pattern = format!("?{} ESCAPE '\\'", values.len());
         let any: Vec<String> = tests.iter().map(|t| t.replace("{w}", &pattern)).collect();
         clauses.push(format!("({})", any.join(" OR ")));
@@ -51,21 +49,131 @@ fn matching(words: &[&str], tests: &[&str], accounts: &[AccountId]) -> (String, 
     (clauses.join(" AND "), values)
 }
 
+/// What emails to look for: those that meet all of it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct EmailQuery {
+    /// Anywhere in the email.
+    pub words: Vec<String>,
+    /// Each in a sender's name or address.
+    pub from: Vec<String>,
+    /// Each in the name or address of someone it went to.
+    pub to: Vec<String>,
+    /// Each in the subject.
+    pub subject: Vec<String>,
+    /// In one of these folders, by account and ID.
+    pub mailboxes: Option<Vec<(AccountId, String)>>,
+    pub since: Option<Timestamp>,
+    pub before: Option<Timestamp>,
+    pub has_attachment: bool,
+}
+
+impl EmailQuery {
+    /// Whether it asks for more than words.
+    pub fn filters(&self) -> bool {
+        *self
+            != Self {
+                words: self.words.clone(),
+                ..Self::default()
+            }
+    }
+
+    /// Whether the email meets what can be told from it: all but the words and `to`, as it may
+    /// have gone to more people than it names.
+    pub fn fits(&self, email: &Email) -> bool {
+        let sender = |word: &String| {
+            let word = fold(word);
+            (email.from.iter()).any(|a| {
+                fold(&a.email).contains(&word)
+                    || a.name.as_ref().is_some_and(|n| fold(n).contains(&word))
+            })
+        };
+        let subject = fold(&email.subject);
+        self.from.iter().all(sender)
+            && self
+                .subject
+                .iter()
+                .all(|word| subject.contains(&fold(word)))
+            && self.mailboxes.as_ref().is_none_or(|folders| {
+                (folders.iter()).any(|(a, id)| *a == email.account && email.mailboxes.contains(id))
+            })
+            && self.since.is_none_or(|since| email.received_at >= since)
+            && self.before.is_none_or(|before| email.received_at < before)
+            && (!self.has_attachment || email.has_attachment)
+    }
+
+    /// The part of a `WHERE` clause beyond the words; adds its parameters to `values`.
+    fn clause(&self, values: &mut Vec<String>) -> String {
+        let mut clause = String::new();
+        let mut like = |test: &str, words: &[String]| {
+            for word in words {
+                values.push(pattern(word));
+                let word = format!("?{} ESCAPE '\\'", values.len());
+                let _ = write!(clause, " AND {}", test.replace("{w}", &word));
+            }
+        };
+        let person = |field: &str| {
+            format!(
+                "EXISTS (SELECT 1 FROM email_address a
+                   WHERE a.account = email.account AND a.email = email.remote_id
+                     AND a.field = '{field}' AND (fold(a.address) LIKE {{w}} OR fold(a.name) LIKE {{w}}))"
+            )
+        };
+        like(&person("from"), &self.from);
+        like(&person("to"), &self.to);
+        like("fold(subject) LIKE {w}", &self.subject);
+        if let Some(folders) = &self.mailboxes {
+            let mut any = vec!["0".to_owned()];
+            for (account, id) in folders {
+                values.push(account.0.clone());
+                values.push(id.clone());
+                let n = values.len();
+                any.push(format!("(m.account = ?{} AND m.mailbox = ?{n})", n - 1));
+            }
+            let _ = write!(
+                clause,
+                " AND EXISTS (SELECT 1 FROM email_mailbox m
+                    WHERE m.account = email.account AND m.email = email.remote_id AND ({}))",
+                any.join(" OR ")
+            );
+        }
+        if let Some(since) = self.since {
+            let _ = write!(clause, " AND received_at_ms >= {}", since.as_millisecond());
+        }
+        if let Some(before) = self.before {
+            let _ = write!(clause, " AND received_at_ms < {}", before.as_millisecond());
+        }
+        if self.has_attachment {
+            clause.push_str(" AND has_attachment");
+        }
+        clause
+    }
+}
+
+/// The word as a folded `LIKE` pattern that finds it anywhere.
+fn pattern(word: &str) -> String {
+    let escaped = fold(word)
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
 impl Cache {
-    /// The emails of `accounts` whose subject, preview, senders, recipients or stored body
-    /// contain every word: first those whose subject is just that, then those whose subject
+    /// The emails of `accounts` that fit. Words are looked for in the subject, preview, senders,
+    /// recipients, stored body and names of known attachments: first those whose subject is just that, then those whose subject
     /// has several words in a row, each the newest first.
     pub fn search_emails(
         &self,
-        words: &[&str],
+        query: &EmailQuery,
         accounts: &[AccountId],
         limit: u64,
     ) -> Result<Vec<Email>, Error> {
-        if words.is_empty() || accounts.is_empty() {
+        if *query == EmailQuery::default() || accounts.is_empty() {
             return Ok(Vec::new());
         }
-        let (clause, mut values) = matching(
-            words,
+        let words: Vec<&str> = query.words.iter().map(String::as_str).collect();
+        let (mut clause, mut values) = matching(
+            &words,
             &[
                 "fold(subject) LIKE {w}",
                 "fold(preview) LIKE {w}",
@@ -75,9 +183,13 @@ impl Cache {
                 "EXISTS (SELECT 1 FROM email_body b
                    WHERE b.account = email.account AND b.email = email.remote_id
                      AND b.words LIKE {w})",
+                "EXISTS (SELECT 1 FROM attachment f
+                   WHERE f.account = email.account AND f.email = email.remote_id
+                     AND fold(f.name) LIKE {w})",
             ],
             accounts,
         );
+        clause.push_str(&query.clause(&mut values));
         values.push(fold(&words.join(" ")));
         let phrase = values.len();
         let several = words.len() > 1;

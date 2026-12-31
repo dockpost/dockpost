@@ -14,6 +14,7 @@ use serde_json::Value;
 use tokio::sync::OnceCell;
 use url::Url;
 
+use crate::addons::source::Location;
 use crate::addons::{Attachment, EmailUpdate, Image, Instance, store};
 use crate::folders::RuleView;
 use crate::http::{HttpRequest, Method, Transport};
@@ -34,6 +35,8 @@ const MAX_STORED_BYTES: u64 = 1 << 20;
 const MAX_KEY_LENGTH: usize = 200;
 /// The largest attachment Dockpost downloads.
 const MAX_ATTACHMENT: usize = 256 << 20;
+/// How much of a message's source a view shows; the saved file has all of it.
+const MAX_SOURCE: usize = 1 << 20;
 /// The largest image shown inside a message.
 const MAX_IMAGE: usize = 20 << 20;
 /// How much larger than its content a server may say a file is: Graph counts some
@@ -265,6 +268,24 @@ impl<T: Transport> Core<T> {
                         &params.attachment,
                     )
                     .await?;
+                Ok(serde_json::json!({ "path": path }))
+            }
+            "mail.source" => {
+                let params: EmailParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                let source = self.source(&id, &params.email).await?;
+                Ok(source.map_or(Value::Null, |bytes| {
+                    let shown = &bytes[..bytes.len().min(MAX_SOURCE)];
+                    serde_json::json!({
+                        "text": String::from_utf8_lossy(shown),
+                        "complete": shown.len() == bytes.len(),
+                    })
+                }))
+            }
+            "mail.saveMessage" => {
+                let params: EmailParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                let path = self.save_message(&id, &params.email).await?;
                 Ok(serde_json::json!({ "path": path }))
             }
             "mail.openAttachment" => {
@@ -581,6 +602,17 @@ impl<T: Transport> Core<T> {
         if attachments.is_empty() {
             return Ok((attachments, Vec::new()));
         }
+        // For the search by a file's name. The email may be gone from the device by now.
+        let known: Vec<_> = (attachments.iter())
+            .map(|a| dockpost_model::Attachment {
+                remote_id: a.id.clone(),
+                name: a.name.clone(),
+                media_type: a.media_type.clone(),
+                size: a.size,
+                inline: false,
+            })
+            .collect();
+        let _ = self.cache().set_attachments(id, email, &known);
         let html = self.body(id, email).await?.and_then(|body| body.html);
         let shown = html.as_deref().map(render::embedded).unwrap_or_default();
         if shown.is_empty() {
@@ -659,6 +691,56 @@ impl<T: Transport> Core<T> {
         Ok(files)
     }
 
+    /// The message as it was sent, with all its headers; none if the server no longer has it.
+    async fn source(&self, id: &AccountId, email: &str) -> Result<Option<Vec<u8>>, Error> {
+        let mut provider = self.start(id).await?;
+        match provider.source(email).await? {
+            None => Ok(None),
+            Some(Location::Data(bytes)) => Ok(Some(bytes)),
+            Some(Location::Url(url)) => {
+                let file = Attachment {
+                    id: String::new(),
+                    name: None,
+                    media_type: "message/rfc822".to_owned(),
+                    size: 0,
+                    url,
+                };
+                let bytes = self
+                    .download(&mut provider, email, &file, MAX_ATTACHMENT)
+                    .await?;
+                Ok(Some(bytes))
+            }
+        }
+    }
+
+    /// Saves the message in the downloads folder, as a file other mail apps open.
+    async fn save_message(&self, id: &AccountId, email: &str) -> Result<PathBuf, Error> {
+        let dir = self.downloads()?;
+        let subject = self.cache().email(id, email)?.map(|e| e.subject);
+        let bytes = self
+            .source(id, email)
+            .await?
+            .ok_or_else(|| Error::InvalidParams(format!("no email {email}")))?;
+        let title = subject.unwrap_or_default().replace(['/', '\\'], "-");
+        let title = Some(title.trim()).filter(|t| !t.is_empty());
+        let name = file_name(title.or(Some("message")));
+        // Not in the way of the ending, and short enough for every file system.
+        let name: String = name.chars().take(60).collect();
+        std::fs::create_dir_all(&dir).map_err(|e| Error::Addon(e.to_string()))?;
+        save_new(
+            &dir,
+            &format!("{}.eml", name.trim_end_matches(['.', ' '])),
+            &bytes,
+        )
+        .map_err(|e| Error::Addon(format!("cannot save the message: {e}")))
+    }
+
+    fn downloads(&self) -> Result<PathBuf, Error> {
+        self.downloads
+            .clone()
+            .ok_or_else(|| Error::NotPermitted("this Dockpost has no downloads folder".to_owned()))
+    }
+
     /// Downloads one attachment into the downloads folder, under a name no other file has
     /// there, and returns its path.
     async fn save_attachment(
@@ -667,9 +749,7 @@ impl<T: Transport> Core<T> {
         email: &str,
         attachment: &str,
     ) -> Result<PathBuf, Error> {
-        let dir = self.downloads.clone().ok_or_else(|| {
-            Error::NotPermitted("this Dockpost has no downloads folder".to_owned())
-        })?;
+        let dir = self.downloads()?;
         let (mut provider, found) = self.find_attachment(id, email, attachment).await?;
         let bytes = self
             .download(&mut provider, email, &found, MAX_ATTACHMENT)
@@ -893,6 +973,8 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.attachments"
         | "mail.saveAttachment"
         | "mail.openAttachment"
+        | "mail.source"
+        | "mail.saveMessage"
         | "mail.newsletters"
         | "mail.drafts"
         | "mail.outbox"

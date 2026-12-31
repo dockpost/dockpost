@@ -34,6 +34,23 @@ export function permissionText(p: string): string {
   return text === key ? p : text;
 }
 
+/** Dockpost's own add-ons, whose names and descriptions the shell translates; the registry's are English. */
+const OWN_NAMES: Record<string, string> = {
+  "dockpost.mail-classic": "contract.mail.store",
+  "dockpost.calendar": "contract.calendar.store",
+  "dockpost.tasks": "contract.tasks.store",
+  "dockpost.contacts": "contract.contacts.store",
+  "dockpost.newsletters": "addon.newsletters",
+};
+
+export const addonName = (id: string, name: string) => (Object.hasOwn(OWN_NAMES, id) ? t(OWN_NAMES[id]!) : name);
+
+export function addonDescription(id: string, description: string): string {
+  const key = `addon.${id}`;
+  const text = t(key);
+  return text === key ? description : text;
+}
+
 /** What an add-on that connects accounts handles, naming the kinds of data it `provides`. */
 export function handles(provides: string[] = []): string {
   const kinds = provides.filter((c) => c.endsWith(".store")).map((c) => t(`contract.${c}`));

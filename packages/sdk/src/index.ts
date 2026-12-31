@@ -3,7 +3,7 @@
  * against the permissions in the add-on's manifest; refused calls reject.
  */
 
-import { type ErrorInfo, PROTOCOL, isConnect, type ReadyMessage, type Request, type ShellMessage } from "./protocol.js";
+import { type ErrorInfo, PROTOCOL, isConnect, type ReadyMessage, type Request, type ShellMessage, shellKey } from "./protocol.js";
 
 export { type Catalogs, errorText, resolveLanguage, translate } from "./i18n.js";
 export type { ErrorInfo } from "./protocol.js";
@@ -33,9 +33,10 @@ export interface Account {
   signature: string;
   /**
    * What the account can do beyond reading and writing mail: `folders`, creating and changing
-   * folders, and `rules`, sorting incoming mail on the server. Since `mail.store` 1.9.
+   * folders, and `rules`, sorting incoming mail on the server. Since `mail.store` 1.9. `source`,
+   * showing and saving messages as they were sent, since 1.12.
    */
-  features: ("folders" | "rules")[];
+  features: ("folders" | "rules" | "source")[];
 }
 
 /**
@@ -525,6 +526,18 @@ export interface Dockpost {
      */
     openAttachment(ref: EmailRef, attachment: string): Promise<void>;
     /**
+     * The message as it was sent, with all its headers; null if the server no longer has it.
+     * `complete` is false if only the first MiB is here. Show it as text, never as a page. Only
+     * for accounts with `source` in their `features`. Since `mail.store` 1.12. Needs `mail:read`.
+     */
+    source(ref: EmailRef): Promise<{ text: string; complete: boolean } | null>;
+    /**
+     * Saves the whole message in the user's downloads folder, as an `.eml` file other mail apps
+     * open, and shows it there. Resolves to the file's name. Only for accounts with `source` in
+     * their `features`. Since `mail.store` 1.12. Needs `mail:read`.
+     */
+    saveMessage(ref: EmailRef): Promise<{ name: string }>;
+    /**
      * Syncs one account, or all, at once; `mail.synced` events follow. Since `mail.store` 1.1.
      * Needs `mail:read`.
      */
@@ -794,12 +807,15 @@ export function connect(win: Window = window): Promise<Dockpost> {
           for (let i = 0; i < 30; i++) await dockpost.actions.list("email");
         }, 5000 + Math.random() * 5000);
       }
-      // Keys pressed in the view never reach the shell, so the palette shortcut is passed on.
       win.addEventListener("keydown", (key) => {
-        if ((key.ctrlKey || key.metaKey) && key.key.toLowerCase() === "k") {
+        const call = shellKey(key);
+        if (!call) return;
+        const send = () => port.postMessage({ id: 0, ...call } satisfies Request);
+        if (key.ctrlKey || key.metaKey) {
           key.preventDefault();
-          port.postMessage({ id: 0, method: "shell.palette", params: null } satisfies Request);
-        }
+          send();
+          // The view may use the plain keys itself; its own listeners run after this one.
+        } else setTimeout(() => key.defaultPrevented || send());
       });
       resolve(dockpost);
     };
@@ -877,6 +893,8 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       attachments: (ref) => call("mail.attachments", ref),
       saveAttachment: (ref, attachment) => call("mail.saveAttachment", { ...ref, attachment }),
       openAttachment: (ref, attachment) => call("mail.openAttachment", { ...ref, attachment }),
+      source: (ref) => call("mail.source", ref),
+      saveMessage: (ref) => call("mail.saveMessage", ref),
       sync: (account) => call("mail.sync", account ? { account } : {}),
       allowRemoteContent: (ref) => call("mail.allowRemoteContent", ref),
       update: (update) => call("mail.update", update),

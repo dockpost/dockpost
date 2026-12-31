@@ -15,6 +15,7 @@ use dockpost_model::{
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+pub use search::{EmailQuery, fold};
 use snooze::SORTED_BY;
 pub use snooze::{Sender, Snooze};
 

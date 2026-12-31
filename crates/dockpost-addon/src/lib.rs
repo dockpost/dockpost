@@ -167,12 +167,12 @@ pub enum Error {
 
 /// The contracts this Dockpost serves to add-ons, and their versions; see docs/addons/versioning.md.
 pub const CONTRACTS: &[(&str, &str)] = &[
-    ("mail.store", "1.11.0"),
+    ("mail.store", "1.12.0"),
     ("calendar.store", "1.1.0"),
     ("tasks.store", "1.0.0"),
     ("contacts.store", "1.0.0"),
     // The provider interface itself (`wit/provider.wit`), since 0.15.
-    ("dockpost.provider", "1.12.0"),
+    ("dockpost.provider", "1.13.0"),
 ];
 
 fn contract_version(version: &str) -> Version {

@@ -1,6 +1,8 @@
 // The first-run setup: its steps, the add-ons step without a registry, stepping aside for
 // the accounts sheet, and not coming back once finished.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { By, launch, until } from "./app.mjs";
@@ -33,6 +35,8 @@ test("a first start walks through the setup, and the store and the accounts step
   assert.equal(await title(), "Add-ons");
   const setupText = async () => (await driver.findElement(By.css("dialog.setup[open]"))).getText();
   await driver.wait(async () => (await setupText()).includes("can't be reached"), 10_000, "no offline note");
+  // For looking at: a picture of the step, if SHOTS names a folder for it.
+  if (process.env.SHOTS) writeFileSync(join(process.env.SHOTS, "setup.png"), await driver.takeScreenshot(), "base64");
   await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Try again"]')).click();
   await driver.wait(async () => (await setupText()).includes("can't be reached"), 10_000, "the retry hid the note");
   await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Browse add-ons"]')).click();
@@ -76,4 +80,34 @@ test("a language chosen in the settings shows at once, and the system's comes ba
   await driver.wait(async () => (await heading()) === "Paramètres", 5_000, "Settings stays in English");
   await choose("");
   await driver.wait(async () => (await heading()) === "Settings", 5_000, "Settings stays in French");
+});
+
+test("Ctrl + and Ctrl 0 change the size of everything, and the settings show it", async () => {
+  const width = () => driver.executeScript("return innerWidth");
+  const normal = await width();
+  const press = (key) => driver.actions().keyDown("\uE009").sendKeys(key).keyUp("\uE009").perform();
+  await press("+");
+  await driver.wait(async () => (await width()) < normal, 5_000, "nothing grew");
+  // WebDriver aims beside things in a page drawn larger, so the page clicks itself.
+  const click = (css) => driver.executeScript("document.querySelector(arguments[0]).click()", css);
+  await click('header.top-bar button[aria-label="Settings"]');
+  const settings = await open('dialog[aria-labelledby="settings-title"]');
+  await settings.findElement(By.xpath('.//option[normalize-space(.)="110 %"][@value="1.1"]'));
+  assert.equal(await driver.executeScript("return document.querySelectorAll('dialog[aria-labelledby=\"settings-title\"] select')[2].value"), "1.1");
+  await click('dialog[open] button[aria-label="Close"]');
+  await press("0");
+  await driver.wait(async () => (await width()) === normal, 5_000, "the size did not come back");
+});
+
+test("? lists the shortcuts, and the settings read the update choices anew", async () => {
+  await driver.actions().sendKeys("?").perform();
+  const sheet = await open('dialog[aria-labelledby="shortcuts-title"]');
+  assert.match(await sheet.getText(), /Larger text\s*Ctrl \+/);
+  await sheet.findElement(By.css("button")).click();
+  await driver.executeScript('localStorage.setItem("dockpost.addonUpdates", "off")');
+  await driver.findElement(By.css('header.top-bar button[aria-label="Settings"]')).click();
+  const settings = await open('dialog[aria-labelledby="settings-title"]');
+  const box = await settings.findElement(By.xpath('.//label[contains(., "Update add-ons automatically")]/input'));
+  assert.equal(await box.isSelected(), false);
+  await settings.findElement(By.css('button[aria-label="Close"]')).click();
 });

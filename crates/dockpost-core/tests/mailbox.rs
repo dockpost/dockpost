@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::{Client, MAIL};
 use dockpost_core::{Secret, Synced};
+use dockpost_model::TimeZone;
 use serde_json::{Value, json};
 
 /// Begins the subject of every message and the name of every folder the test makes.
@@ -179,7 +180,8 @@ async fn works_with_a_real_mailbox() {
     // The server's own search finds it.
     let started = Instant::now();
     loop {
-        let found = client.core.search_server(&account, &word, false);
+        let zone = TimeZone::UTC;
+        let found = client.core.search_server(&account, &word, false, &zone);
         let found = serde_json::to_value(found.await.unwrap()).unwrap();
         let hits = found["emails"].as_array().unwrap();
         if hits.iter().any(|h| h["email"]["id"] == email["id"]) {

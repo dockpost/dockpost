@@ -302,7 +302,10 @@ shell sends the design tokens on connect and on every theme change. Calls
 named `shell.*` stay in the shell. `shell.commands` puts up to 50 plain-text
 entries in the command palette, and running one sends the view a `command`
 event. `shell.palette` opens the palette. The SDK sends it on Ctrl/Cmd K,
-because key presses inside a view's frame never reach the shell. `shell.openWindow`
+because key presses inside a view's frame never reach the shell. In the same way it sends
+`shell.zoom` on Ctrl/Cmd +, - and 0, `shell.focus` on F6, which moves the focus between the view, the
+rail and the top bar, and `shell.shortcuts` on ?, the last two unless the view handles the key itself.
+The zoom is the webview's own, so views need nothing for it. `shell.openWindow`
 opens a window of its own that runs the shell with only the calling view, which
 gets the call's data on connect. The shell names the view, so a view can open
 only itself; such windows get a narrower capability than the main window (no

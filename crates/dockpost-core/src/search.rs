@@ -1,12 +1,15 @@
 //! The shell's search across every account's mail, calendars, tasks and contacts.
 
-use dockpost_model::{AccountId, Contact, Timestamp};
+use dockpost_cache::EmailQuery;
+use dockpost_model::{Account, AccountId, Contact, Mailbox, TimeZone, Timestamp};
 use serde::Serialize;
 
+use crate::addons::find;
 use crate::api::EmailView;
 use crate::calendar::EventView;
 use crate::contacts::CONTACTS;
 use crate::http::Transport;
+use crate::query::Query;
 use crate::tasks::TaskView;
 use crate::{Core, Error};
 
@@ -51,6 +54,24 @@ pub struct ServerResults {
     more_emails: bool,
 }
 
+/// The query as a provider takes it, which knows one folder at most: `fits` sees to the others.
+fn on_server(query: &EmailQuery) -> find::Query {
+    let one = match query.mailboxes.as_deref() {
+        Some([(_, id)]) => Some(id.clone()),
+        _ => None,
+    };
+    find::Query {
+        words: query.words.clone(),
+        from: query.from.clone(),
+        to: query.to.clone(),
+        subject: query.subject.clone(),
+        mailbox: one,
+        since: query.since.map(Timestamp::as_millisecond),
+        before: query.before.map(Timestamp::as_millisecond),
+        has_attachment: query.has_attachment,
+    }
+}
+
 impl<T: Transport> Core<T> {
     /// The emails the account's server finds for `query`; none if it cannot search. Those not
     /// on the device yet are added, so views can work with them like with any other.
@@ -59,22 +80,27 @@ impl<T: Transport> Core<T> {
         id: &AccountId,
         query: &str,
         more: bool,
+        zone: &TimeZone,
     ) -> Result<ServerResults, Error> {
         let account = self.account(id)?;
-        let words: Vec<String> = query.split_whitespace().map(str::to_owned).collect();
+        let query = Query::parse(query, zone);
+        let mailboxes = self.cache().mailboxes(id)?;
+        let query = query.within(&[(&account, mailboxes)]);
         let provider = self.provider(&account.provider)?;
         let mut results = ServerResults {
             emails: Vec::new(),
             more_emails: false,
         };
-        if words.is_empty() || !account.uses("mail.store") || !provider.searches() {
+        let nowhere = query.mailboxes.as_ref().is_some_and(Vec::is_empty);
+        let asks = query != EmailQuery::default() && !nowhere;
+        if !asks || !account.uses("mail.store") || !provider.searches(!query.filters()) {
             return Ok(results);
         }
         let limit = if more { MORE_EMAILS } else { PER_KIND };
         let found = provider
             .start(self.http.clone(), &account)
             .await?
-            .search(&words, limit as u32 + 1)
+            .find(&on_server(&query), limit as u32 + 1)
             .await?;
         results.more_emails = found.len() > limit;
         let mut cache = self.cache();
@@ -88,19 +114,26 @@ impl<T: Transport> Core<T> {
                     email
                 }
             };
-            results.emails.push(EmailHit {
-                account: id.0.clone(),
-                email: EmailView::of(email, &cache)?,
-            });
+            if query.fits(&email) {
+                results.emails.push(EmailHit {
+                    account: id.0.clone(),
+                    email: EmailView::of(email, &cache)?,
+                });
+            }
         }
         Ok(results)
     }
 
     /// The emails, folders, events, tasks and contacts that contain every word of `query`, among
-    /// the accounts that use each kind.
-    pub fn search(&self, query: &str, more: bool) -> Result<SearchResults, Error> {
+    /// the accounts that use each kind; with a filter such as `from:maria` only emails.
+    pub fn search(&self, query: &str, more: bool, zone: &TimeZone) -> Result<SearchResults, Error> {
         let limit = if more { MORE_EMAILS } else { PER_KIND };
-        let words: Vec<&str> = query.split_whitespace().collect();
+        let query = Query::parse(query, zone);
+        let words: Vec<&str> = if query.filters() {
+            Vec::new()
+        } else {
+            query.email.words.iter().map(String::as_str).collect()
+        };
         let accounts = self.accounts()?;
         let using = |contract: &str| -> Vec<AccountId> {
             accounts
@@ -110,11 +143,16 @@ impl<T: Transport> Core<T> {
                 .collect()
         };
         let cache = self.cache();
-        let emails = cache.search_emails(&words, &using("mail.store"), limit as u64 + 1)?;
+        let mut folders: Vec<(&Account, Vec<Mailbox>)> = Vec::new();
+        for account in accounts.iter().filter(|a| a.uses("mail.store")) {
+            folders.push((account, cache.mailboxes(&account.id)?));
+        }
+        let wanted = query.within(&folders);
+        let emails = cache.search_emails(&wanted, &using("mail.store"), limit as u64 + 1)?;
         let mut mailboxes = Vec::new();
         let lower: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
-        for account in accounts.iter().filter(|a| a.uses("mail.store")) {
-            for mailbox in cache.mailboxes(&account.id)? {
+        for (account, all) in folders {
+            for mailbox in all {
                 let name = mailbox.name.to_lowercase();
                 if !lower.is_empty() && lower.iter().all(|w| name.contains(w)) {
                     mailboxes.push(MailboxHit {

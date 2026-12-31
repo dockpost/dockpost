@@ -435,7 +435,7 @@ async fn addon_call(
         })?;
         return Ok(serde_json::Value::Null);
     }
-    if method == "mail.saveAttachment" {
+    if matches!(method.as_str(), "mail.saveAttachment" | "mail.saveMessage") {
         // The view learns the file's name, not where it is; the file manager shows it.
         let path = std::path::PathBuf::from(result["path"].as_str().unwrap_or_default());
         let _ = app.opener().reveal_item_in_dir(&path);
@@ -659,7 +659,7 @@ fn open_link(app: AppHandle, url: String) -> Result<(), ErrorInfo> {
 /// The emails, events and tasks the top bar's search finds in the cache.
 #[tauri::command]
 fn search(core: State<'_, AppCore>, query: String, more: bool) -> Result<SearchResults, ErrorInfo> {
-    Ok(core.search(&query, more)?)
+    Ok(core.search(&query, more, &jiff::tz::TimeZone::system())?)
 }
 
 /// The emails an account's server finds, for what is not on the device.
@@ -671,7 +671,12 @@ async fn search_server(
     more: bool,
 ) -> Result<ServerResults, ErrorInfo> {
     Ok(core
-        .search_server(&AccountId(account), &query, more)
+        .search_server(
+            &AccountId(account),
+            &query,
+            more,
+            &jiff::tz::TimeZone::system(),
+        )
         .await?)
 }
 
@@ -734,6 +739,12 @@ fn set_badge(window: tauri::Window, count: i64) {
     panel::set_unread(window.app_handle(), count);
     #[cfg(target_os = "windows")]
     let _ = (window, count);
+}
+
+/// Draws everything in this window larger or smaller; the shell remembers the choice.
+#[tauri::command]
+fn set_zoom(window: tauri::WebviewWindow, factor: f64) {
+    let _ = window.set_zoom(factor.clamp(0.5, 3.0));
 }
 
 /// The view this window shows and its data, or nothing in the main window.
@@ -905,6 +916,7 @@ fn main() {
             close_view_window,
             window_returns,
             set_badge,
+            set_zoom,
             window_view,
             search,
             search_server,

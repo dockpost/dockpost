@@ -62,3 +62,18 @@ export function isReady(data: unknown): data is ReadyMessage {
     (data as ReadyMessage).protocol === PROTOCOL
   );
 }
+
+/** What a key asks of the shell, wherever it is pressed: keys pressed in a view never reach the shell. */
+export function shellKey(event: KeyboardEvent): Pick<Request, "method" | "params"> | null {
+  const call = (method: string, params: unknown = null) => ({ method, params });
+  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    if (event.key.toLowerCase() === "k") return call("shell.palette");
+    if (event.key === "+" || event.key === "=") return call("shell.zoom", { step: 1 });
+    if (event.key === "-") return call("shell.zoom", { step: -1 });
+    if (event.key === "0") return call("shell.zoom", { step: 0 });
+    return null;
+  }
+  if (event.key === "F6") return call("shell.focus");
+  const typing = (event.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]");
+  return event.key === "?" && !typing ? call("shell.shortcuts") : null;
+}

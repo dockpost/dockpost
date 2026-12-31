@@ -41,22 +41,24 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.12.0;
-            export dockpost:provider/calendar-reminders@1.12.0;
-            export dockpost:provider/mail-html@1.12.0;
-            export dockpost:provider/mail-attachments@1.12.0;
-            export dockpost:provider/mail-files@1.12.0;
-            export dockpost:provider/mail-recipients@1.12.0;
-            export dockpost:provider/mail-headers@1.12.0;
-            export dockpost:provider/mail-headers-many@1.12.0;
-            export dockpost:provider/contacts-store@1.12.0;
-            export dockpost:provider/mail-bodies@1.12.0;
-            export dockpost:provider/mail-search@1.12.0;
-            export dockpost:provider/mail-embedded@1.12.0;
-            export dockpost:provider/mail-folders@1.12.0;
-            export dockpost:provider/mail-rules@1.12.0;
-            export dockpost:provider/mail-attachment-data@1.12.0;
-            export dockpost:provider/mail-watch@1.12.0;
+            include dockpost:provider/mail-and-calendar-provider@1.13.0;
+            export dockpost:provider/calendar-reminders@1.13.0;
+            export dockpost:provider/mail-html@1.13.0;
+            export dockpost:provider/mail-attachments@1.13.0;
+            export dockpost:provider/mail-files@1.13.0;
+            export dockpost:provider/mail-recipients@1.13.0;
+            export dockpost:provider/mail-headers@1.13.0;
+            export dockpost:provider/mail-headers-many@1.13.0;
+            export dockpost:provider/contacts-store@1.13.0;
+            export dockpost:provider/mail-bodies@1.13.0;
+            export dockpost:provider/mail-search@1.13.0;
+            export dockpost:provider/mail-embedded@1.13.0;
+            export dockpost:provider/mail-folders@1.13.0;
+            export dockpost:provider/mail-rules@1.13.0;
+            export dockpost:provider/mail-attachment-data@1.13.0;
+            export dockpost:provider/mail-watch@1.13.0;
+            export dockpost:provider/mail-find@1.13.0;
+            export dockpost:provider/mail-source@1.13.0;
         }
     ",
     path: "../../wit",
@@ -73,7 +75,9 @@ use exports::dockpost::provider::contacts_store as contacts;
 use exports::dockpost::provider::mail_attachment_data as data;
 use exports::dockpost::provider::mail_attachments::Attachment;
 use exports::dockpost::provider::mail_files as sending;
+use exports::dockpost::provider::mail_find::Query;
 use exports::dockpost::provider::mail_rules::{Rule, Rules};
+use exports::dockpost::provider::mail_source::Location;
 use exports::dockpost::provider::mail_store::{self as store, Account, Changes, Error, States};
 use exports::dockpost::provider::mail_watch::{self as watch, News};
 
@@ -302,6 +306,33 @@ impl exports::dockpost::provider::mail_search::Guest for Test {
     fn search(_: Account, _: Vec<String>, limit: u32) -> Result<Vec<store::Email>, Error> {
         let found = [email("r1", 0), email("old", 0)];
         Ok(found.into_iter().take(limit as usize).collect())
+    }
+}
+
+impl exports::dockpost::provider::mail_find::Guest for Test {
+    fn find(account: Account, query: Query, limit: u32) -> Result<Vec<store::Email>, Error> {
+        if query.from.is_empty() && query.to.is_empty() && query.subject.is_empty() {
+            return <Test as exports::dockpost::provider::mail_search::Guest>::search(
+                account,
+                query.words,
+                limit,
+            );
+        }
+        // More than fits, as from a server that knows only words.
+        Ok(vec![email("r1", 0), email("old", 0)])
+    }
+}
+
+impl exports::dockpost::provider::mail_source::Guest for Test {
+    fn source(account: Account, email: String) -> Result<Option<Location>, Error> {
+        Ok(match email.as_str() {
+            "gone" => None,
+            "raw" => Some(Location::Data(b"Subject: raw\r\n\r\ncaf\xe9\r\n".to_vec())),
+            _ => {
+                let server = account.server.trim_end_matches('/');
+                Some(Location::Url(format!("{server}/source/{email}")))
+            }
+        })
     }
 }
 

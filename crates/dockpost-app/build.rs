@@ -39,6 +39,7 @@ fn main() {
         "close_view_window",
         "window_returns",
         "set_badge",
+        "set_zoom",
         "window_view",
         "search",
         "search_server",
