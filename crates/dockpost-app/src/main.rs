@@ -121,6 +121,8 @@ struct AccountView {
     contracts: Vec<ContractView>,
     /// The contracts it could offer after signing in again.
     sign_in_for: Vec<String>,
+    /// Whether new mail would come sooner after signing in again.
+    sooner_after_sign_in: bool,
 }
 
 #[derive(Serialize)]
@@ -133,6 +135,7 @@ impl AccountView {
     fn of(core: &AppCore, account: Account) -> Self {
         Self {
             sign_in_for: core.needs_sign_in_for(&account),
+            sooner_after_sign_in: core.hears_after_sign_in(&account),
             id: account.id.0,
             name: account.name,
             server: account.server,

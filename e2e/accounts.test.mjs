@@ -95,7 +95,7 @@ test("a view says when an account needs a new sign-in to fill it, starts that, a
     window.fetch = async (url, ...rest) => {
       const answer = await real(url, ...rest);
       if (!String(url?.url ?? url).endsWith("list_accounts")) return answer;
-      const accounts = (await answer.json()).map((a) => ({ ...a, signInFor: ["contacts.store"] }));
+      const accounts = (await answer.json()).map((a) => ({ ...a, signInFor: ["contacts.store"], soonerAfterSignIn: true }));
       return new Response(JSON.stringify(accounts), { status: answer.status, headers: answer.headers });
     };
   `);
@@ -105,6 +105,7 @@ test("a view says when an account needs a new sign-in to fill it, starts that, a
   await driver.wait(async () => !(await sheets()).length, 5_000);
   await driver.findElement(By.css('nav.rail button[aria-label="Accounts"]')).click();
   await driver.wait(until.elementLocated(By.css("dialog[open] .again button.primary")), 10_000);
+  await byText(driver, "New mail shows within seconds");
   await driver.findElement(By.css('dialog[open] button[aria-label="Close"]')).click();
   await driver.wait(async () => !(await sheets()).length, 5_000);
 

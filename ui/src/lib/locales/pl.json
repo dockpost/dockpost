@@ -237,6 +237,7 @@
   "accounts.davFound": "Kalendarze i kontakty: {host}",
   "accounts.davRefused": "Konto {name} jest połączone, ale {host} odrzucił logowanie do kalendarzy i kontaktów. U niektórych dostawców trzeba je najpierw włączyć w ustawieniach. Potem dodaj konto jeszcze raz.",
   "accounts.signInNeeded": "Jeszcze bez zgody: {what} z {account}. Zaloguj się jeszcze raz, aby na to zezwolić. Konto pozostanie bez zmian.",
+  "accounts.signInSooner": "Nowe wiadomości pojawią się w kilka sekund zamiast nawet po minucie, jeśli zalogujesz się jeszcze raz.",
   "accounts.signInAgain": "Zaloguj się ponownie",
   "store.pick": "Wybierz dodatek, aby zobaczyć, co robi.",
   "search.contacts": "Kontakty"

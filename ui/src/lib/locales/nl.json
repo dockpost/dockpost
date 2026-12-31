@@ -230,6 +230,7 @@
   "accounts.davFound": "Agenda's en contacten: {host}",
   "accounts.davRefused": "{name} is verbonden, maar {host} weigerde de aanmelding voor agenda's en contacten. Bij sommige providers moet je ze eerst in de instellingen aanzetten. Voeg het account daarna nog een keer toe.",
   "accounts.signInNeeded": "Nog niet toegestaan: {what} van {account}. Meld je één keer opnieuw aan om dit toe te staan. Het account blijft zoals het is.",
+  "accounts.signInSooner": "Nieuwe mail verschijnt binnen seconden in plaats van na maximaal een minuut als je je één keer opnieuw aanmeldt.",
   "accounts.signInAgain": "Opnieuw aanmelden",
   "store.pick": "Kies een add-on om te zien wat die doet.",
   "search.contacts": "Contacten"

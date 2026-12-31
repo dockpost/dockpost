@@ -306,9 +306,12 @@
                 </label>
               {/each}
             </span>
-            {#if account.signInFor.length}
+            {#if account.signInFor.length || account.soonerAfterSignIn}
               <div class="again">
-                <p>{t("accounts.signInNeeded", { what: account.signInFor.map(offerName).join(", "), account: account.name })}</p>
+                {#if account.signInFor.length}
+                  <p>{t("accounts.signInNeeded", { what: account.signInFor.map(offerName).join(", "), account: account.name })}</p>
+                {/if}
+                {#if account.soonerAfterSignIn}<p>{t("accounts.signInSooner")}</p>{/if}
                 <button class="primary" onclick={() => signInAgain(account)}>{t("accounts.signInAgain")}</button>
               </div>
             {/if}

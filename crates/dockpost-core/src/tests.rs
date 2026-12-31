@@ -549,6 +549,9 @@ async fn refreshes_an_expiring_token_and_revokes_it_on_removal() {
             access_token: Secret::new("expired"),
             refresh_token: Some(Secret::new("rt-0")),
             expires_at: Some(oauth::now()),
+            scope: None,
+            connections: Vec::new(),
+            address: String::new(),
         },
     )
     .unwrap();
@@ -962,6 +965,9 @@ async fn renews_a_rejected_token_and_retries_once() {
             access_token: Secret::new("revoked"),
             refresh_token: Some(Secret::new("rt-0")),
             expires_at: None,
+            scope: None,
+            connections: Vec::new(),
+            address: String::new(),
         },
     )
     .unwrap();
@@ -2622,14 +2628,10 @@ async fn signs_in_to_outlook_with_the_registered_app() {
 
     // What the add-on's manifest asks for, whichever version this runs with.
     let outlook = addons::Provider::<FakeServer>::graph().unwrap();
-    let scopes = outlook
-        .account
-        .unwrap()
-        .oauth
-        .unwrap()
-        .scopes
-        .join(" ")
-        .leak();
+    let oauth = outlook.account.unwrap().oauth.unwrap();
+    let more = oauth.connections.values().flat_map(|c| &c.scopes);
+    let scopes: Vec<_> = oauth.scopes.iter().chain(more).cloned().collect();
+    let scopes = scopes.join(" ").leak();
     assert!(scopes.starts_with("User.Read Mail.ReadWrite"));
 
     let account = core
@@ -5481,4 +5483,134 @@ async fn an_account_whose_provider_asks_for_more_needs_a_new_sign_in() {
     let id = test_account(&mail, "me");
     let account = mail.account(&id).unwrap();
     assert!(mail.needs_sign_in_for(&account).is_empty());
+}
+
+/// A core whose provider reads over HTTP and listens over IMAP, and an account that signed in there
+/// with a browser. `imap` is the server's side of the sign-in.
+async fn listening_account(host: &'static str, imap: Script) -> (Core<FakeServer>, Account) {
+    let token = r#"{"access_token":"at-http","refresh_token":"rt-1","expires_in":3600}"#;
+    let for_imap = r#"{"access_token":"at-imap","refresh_token":"rt-2","expires_in":3600}"#;
+    let server = FakeServer::default()
+        .route("POST https://id.example.com/token", 200, None, token)
+        .route("POST https://id.example.com/token", 200, None, for_imap)
+        .route(
+            &format!("PROPFIND https://{host}/"),
+            200,
+            None,
+            "jane@example.com",
+        )
+        .script("imap.example.com:993", imap);
+    let core = core(server);
+    let manifest = "id = \"org.example.both\"\nversion = \"0.1.0\"\n\
+                    provides = [\"mail.store\"]\nrequires = [\"dockpost.provider ^1.12\"]\n\
+                    network = [\"imap.example.com\"]\n\
+                    [contributes.account]\nsign-in = [\"browser\"]\n\
+                    [contributes.account.oauth]\nclient-id = \"dockpost\"\nscopes = [\"read\", \"send\"]\n\
+                    authorization-endpoint = \"https://id.example.com/authorize\"\n\
+                    token-endpoint = \"https://id.example.com/token\"\n\
+                    [contributes.account.oauth.connections.imap]\n\
+                    server = \"imaps://imap.example.com\"\nscopes = [\"listen\"]";
+    let package = dockpost_addon::Package {
+        manifest: dockpost_addon::Manifest::parse(manifest).unwrap(),
+        files: [(dockpost_addon::COMPONENT.to_owned(), TEST_PROVIDER.to_vec())].into(),
+        signed: false,
+    };
+    core.install_provider(&package).unwrap();
+    let browser = browser_for("c0de", "dockpost", "read send listen");
+    let oauth = OAuthProvider::default();
+    let mut account = core
+        .add_account_with_oauth("org.example.both", host, &oauth, browser)
+        .await
+        .unwrap();
+    // The test provider's sign-in offers something else over HTTP.
+    account.contracts = vec![Contract {
+        name: "mail.store".to_owned(),
+        enabled: true,
+    }];
+    core.cache().upsert_account(&account).unwrap();
+    (core, account)
+}
+
+#[tokio::test]
+async fn listens_at_a_second_server_with_a_token_of_its_own() {
+    const SAYS: Script = &[
+        ("TLS imap.example.com", "* OK hello\r\n"),
+        ("d3 AUTHENTICATE XOAUTH2", "+ \r\n"),
+        // user=jane@example.com, auth=Bearer at-imap
+        (
+            "dXNlcj1qYW5lQGV4YW1wbGUuY29tAWF1dGg9QmVhcmVyIGF0LWltYXABAQ==",
+            "* CAPABILITY IMAP4rev1 IDLE\r\nd3 OK in\r\n",
+        ),
+        ("IDLE", "* 5 EXISTS\r\n"),
+        ("never", ""),
+    ];
+    let (core, account) = listening_account("both.example.com", SAYS).await;
+    assert!(!core.hears_after_sign_in(&account));
+    let (mut synced, mut connected) = (0, false);
+    let mut on_synced = |part: Synced| synced += usize::from(part == Synced::Mail);
+
+    let watching = core.watch_once(&account.id, &mut on_synced, &mut connected);
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(2), watching).await;
+
+    assert!(ended.is_err(), "it goes on waiting");
+    assert!(connected);
+    assert_eq!(synced, 3, "at the start, once it listens, and for the news");
+    let bodies = core.http.bodies.lock().unwrap().clone();
+    let asked: Vec<_> = bodies.iter().filter(|b| b.contains("grant_type")).collect();
+    assert!(asked[0].ends_with("&scope=read+send"), "{}", asked[0]);
+    assert!(asked[1].contains("refresh_token=rt-1&"), "{}", asked[1]);
+    assert!(asked[1].ends_with("&scope=listen"), "{}", asked[1]);
+    let Credentials::OAuth {
+        access_token,
+        refresh_token,
+        ..
+    } = secrets::load(&account.id).unwrap()
+    else {
+        panic!("expected OAuth credentials");
+    };
+    assert_eq!(
+        access_token.expose(),
+        "at-http",
+        "the other token is not kept"
+    );
+    assert_eq!(refresh_token.unwrap().expose(), "rt-2");
+}
+
+#[tokio::test]
+async fn looks_every_minute_where_the_second_server_refuses() {
+    const REFUSES: Script = &[
+        ("TLS imap.example.com", "* OK hello\r\n"),
+        ("d3 AUTHENTICATE XOAUTH2", "+ \r\n"),
+        (
+            "dXNlcj1qYW5lQGV4YW1wbGUuY29tAWF1dGg9QmVhcmVyIGF0LWltYXABAQ==",
+            "+ eyJzdGF0dXMiOiI0MDAifQ==\r\n",
+        ),
+        ("", "d3 NO AUTHENTICATE failed.\r\n"),
+        ("never", ""),
+    ];
+    let (core, account) = listening_account("refuses.example.com", REFUSES).await;
+    // An account from before the provider could listen has not agreed to it.
+    let (older, earlier) = listening_account("older.example.com", REFUSES).await;
+    let mut before = secrets::load(&earlier.id).unwrap();
+    let Credentials::OAuth { connections, .. } = &mut before else {
+        panic!("expected OAuth credentials");
+    };
+    connections.clear();
+    secrets::store(&earlier.id, &before).unwrap();
+    assert!(older.hears_after_sign_in(&earlier));
+
+    tokio::time::pause();
+    for (core, account, tokens) in [(&core, &account, 2), (&older, &earlier, 1)] {
+        let mut connected = false;
+        let started = tokio::time::Instant::now();
+        core.watch_once(&account.id, &mut |_| {}, &mut connected)
+            .await
+            .expect("nobody sees an error");
+
+        assert!(!connected);
+        assert_eq!(started.elapsed().as_secs() / 60, 5);
+        let requests = core.http.requests();
+        let asked = requests.iter().filter(|(r, _)| r.ends_with("/token"));
+        assert_eq!(asked.count(), tokens);
+    }
 }

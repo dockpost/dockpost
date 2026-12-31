@@ -230,6 +230,7 @@
   "accounts.davFound": "Calendars and contacts: {host}",
   "accounts.davRefused": "{name} is connected, but {host} refused the sign-in for calendars and contacts. Some providers want them turned on in their settings first. Then add the account once more.",
   "accounts.signInNeeded": "Not allowed yet: {what} from {account}. Sign in once more to allow this. The account stays as it is.",
+  "accounts.signInSooner": "New mail shows within seconds instead of up to a minute if you sign in once more.",
   "accounts.signInAgain": "Sign in again",
   "store.pick": "Pick an add-on to see what it does.",
   "search.contacts": "Contacts"

@@ -528,22 +528,17 @@ impl<T: Transport> Core<T> {
             .start(self.http.clone(), &account)
             .await?;
         if provider.watches() {
-            return self.wait_for_news(id, provider, on_synced, connected).await;
+            let heard = self
+                .wait_for_news(id, provider, on_synced, connected)
+                .await?;
+            return match heard {
+                Heard::Unsupported => self.poll_mail(&account, on_synced).await,
+                _ => Ok(()),
+            };
         }
         let Some(url) = provider.push_url().await? else {
             drop(provider);
-            for _ in 1..MAIL_POLLS {
-                tokio::time::sleep(MAIL_POLL_INTERVAL).await;
-                let mut report = SyncReport::default();
-                self.sync_mail(&account, 0..MAX_MAIL_ROUNDS, on_synced, &mut report)
-                    .await?;
-                if report != SyncReport::default() {
-                    on_synced(Synced::Mail);
-                }
-            }
-            // The caller syncs everything next.
-            tokio::time::sleep(MAIL_POLL_INTERVAL).await;
-            return Ok(());
+            return self.poll_mail(&account, on_synced).await;
         };
         let request = HttpRequest {
             method: Method::Get,
@@ -590,15 +585,34 @@ impl<T: Transport> Core<T> {
 }
 
 impl<T: Transport> Core<T> {
+    /// Looks for mail every minute until it is time to sync everything, which the caller does next.
+    async fn poll_mail(
+        &self,
+        account: &Account,
+        on_synced: &mut (dyn FnMut(Synced) + Send),
+    ) -> Result<(), Error> {
+        for _ in 1..MAIL_POLLS {
+            tokio::time::sleep(MAIL_POLL_INTERVAL).await;
+            let mut report = SyncReport::default();
+            self.sync_mail(account, 0..MAX_MAIL_ROUNDS, on_synced, &mut report)
+                .await?;
+            if report != SyncReport::default() {
+                on_synced(Synced::Mail);
+            }
+        }
+        tokio::time::sleep(MAIL_POLL_INTERVAL).await;
+        Ok(())
+    }
+
     /// Syncs whenever the provider hears of news, and every five minutes besides: it may hear
-    /// of the inbox only.
+    /// of the inbox only. Returns once the provider cannot listen (any more).
     async fn wait_for_news(
         &self,
         id: &AccountId,
         mut provider: Instance<T>,
         on_synced: &mut (dyn FnMut(Synced) + Send),
         connected: &mut bool,
-    ) -> Result<(), Error> {
+    ) -> Result<Heard, Error> {
         let mut poll = tokio::time::interval(POLL_INTERVAL);
         poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         // The first tick comes at once, and the caller has just synced.
@@ -616,10 +630,7 @@ impl<T: Transport> Core<T> {
             };
             match news {
                 Heard::Nothing => continue,
-                Heard::Unsupported => {
-                    poll.tick().await;
-                    return Ok(());
-                }
+                Heard::Unsupported => return Ok(news),
                 Heard::Listening => *connected = true,
                 Heard::Changed => {}
             }

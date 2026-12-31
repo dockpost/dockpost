@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use dockpost_model::AccountId;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::time::timeout;
 use url::Url;
 
 use crate::addons::connections::Error as Refusal;
 use crate::http::{HttpError, Transport};
-use crate::{Credentials, Error, on_loopback};
+use crate::{Credentials, Error, on_loopback, token_for};
 
 /// From connecting to being signed in.
 const SIGN_IN_TIME: Duration = Duration::from_secs(60);
@@ -110,6 +111,14 @@ fn failed(reason: &str) -> Refusal {
     Refusal::Failed(reason.to_owned())
 }
 
+/// Why there is no token.
+fn refused(error: Error) -> Refusal {
+    match error {
+        Error::Unauthorized => Refusal::Unauthorized,
+        other => Refusal::Failed(other.to_string()),
+    }
+}
+
 fn lost(error: HttpError) -> Refusal {
     Refusal::Failed(error.0)
 }
@@ -149,27 +158,32 @@ fn default_port(scheme: &str) -> u16 {
 pub(crate) async fn connect<T: Transport>(
     http: &T,
     service: &str,
+    account: &AccountId,
     credentials: &Credentials,
 ) -> Result<Connection, Refusal> {
-    let Credentials::Basic {
-        username,
-        password,
-        servers,
-        ..
-    } = credentials
-    else {
-        let reason = "this server needs a password, not a sign-in in the browser";
-        return Err(Refusal::NotPermitted(reason.to_owned()));
-    };
-    let Some((_, url)) = servers.iter().find(|(name, _)| name == service) else {
-        return Err(Refusal::NotPermitted(format!(
-            "this account has no server for {service}"
-        )));
+    let none = || Refusal::NotPermitted(format!("this account has no server for {service}"));
+    let token;
+    let (url, login, by_token) = match credentials {
+        Credentials::Basic {
+            username,
+            password,
+            servers,
+            ..
+        } => {
+            let found = servers.iter().find(|(name, _)| name == service);
+            let (_, url) = found.ok_or_else(none)?;
+            (url, (username.as_str(), password.expose()), false)
+        }
+        Credentials::OAuth { address, .. } => {
+            let asked = token_for(http, account, service).await;
+            token = asked.map_err(refused)?.ok_or_else(none)?;
+            (&token.0, (address.as_str(), token.1.expose()), true)
+        }
     };
     let signing_in = async {
         let connection = greet(http, service, url).await?;
-        let login = (username.as_str(), password.expose());
         match service {
+            "imap" if by_token => imap_with_token(connection, login).await,
             "imap" => imap(connection, login).await,
             _ => smtp(connection, login).await,
         }
@@ -259,6 +273,25 @@ async fn imap(mut connection: Connection, login: (&str, &str)) -> Result<Connect
             .await?;
         imap_answer(&mut connection, "d3").await?
     };
+    signed_in(connection, answer)
+}
+
+/// `XOAUTH2`, as Microsoft and Google document it.
+async fn imap_with_token(
+    mut connection: Connection,
+    (address, token): (&str, &str),
+) -> Result<Connection, Refusal> {
+    connection.say("d3 AUTHENTICATE XOAUTH2").await?;
+    if !connection.line().await?.starts_with('+') {
+        return Err(failed("the server takes no sign-in with a token"));
+    }
+    let login = format!("user={address}\x01auth=Bearer {token}\x01\x01");
+    connection.say(&STANDARD.encode(login)).await?;
+    let answer = imap_answer(&mut connection, "d3").await?;
+    signed_in(connection, answer)
+}
+
+fn signed_in(connection: Connection, answer: Answer) -> Result<Connection, Refusal> {
     if answer.done {
         return Ok(connection);
     }
@@ -292,6 +325,10 @@ async fn imap_answer(connection: &mut Connection, tag: &str) -> Result<Answer, R
                 .is_some_and(|word| word.eq_ignore_ascii_case("OK"));
             let text = text.to_owned();
             return Ok(Answer { done, text, lines });
+        }
+        // Why a token was refused; the server says so to the command once it has an answer.
+        if line.starts_with('+') {
+            connection.say("").await?;
         }
         lines.push_str(&line);
         lines.push('\n');

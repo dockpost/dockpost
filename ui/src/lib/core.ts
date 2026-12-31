@@ -16,6 +16,8 @@ export interface AccountView {
   contracts: { name: string; enabled: boolean }[];
   /** The contracts it could offer once the user signs in again. */
   signInFor: string[];
+  /** Whether new mail would come sooner after signing in again. */
+  soonerAfterSignIn: boolean;
 }
 
 export interface MailboxView {

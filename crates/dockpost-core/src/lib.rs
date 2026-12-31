@@ -44,6 +44,7 @@ pub use http::{
     Body, HttpError, HttpRequest, HttpResponse, Method, ReqwestTransport, Transport, download,
 };
 pub use search::{SearchResults, ServerResults};
+use secrets::Reach;
 pub use secrets::{Credentials, Secret, cache_key};
 pub use sync::{SyncReport, Synced};
 
@@ -348,6 +349,17 @@ impl<T: Transport> Core<T> {
         };
         open(&authorization.url()).map_err(Error::OAuth)?;
         let redirect_uri = loopback.redirect_uri.clone();
+        let mut connections = Vec::new();
+        for (service, entry) in fixed.iter().flat_map(|o| &o.connections) {
+            connections.push(Reach {
+                service: service.clone(),
+                server: connections::url(service, &entry.server)?,
+                scope: entry.scopes.join(" "),
+            });
+        }
+        // One token is good for one service: this one for the account's own server.
+        let scope = fixed.filter(|_| !connections.is_empty());
+        let scope = scope.map(|o| o.scopes.join(" "));
         let code = loopback.code(&state).await?;
         let tokens = oauth::exchange_code(
             &*self.http,
@@ -356,6 +368,7 @@ impl<T: Transport> Core<T> {
             &code,
             &pkce.verifier,
             &redirect_uri,
+            scope.as_deref(),
         )
         .await?;
 
@@ -366,6 +379,9 @@ impl<T: Transport> Core<T> {
             expires_at: tokens.expires_at(),
             access_token: tokens.access_token,
             refresh_token: tokens.refresh_token,
+            scope,
+            connections,
+            address: String::new(),
         };
         self.sign_in(provider, signed_at, credentials).await
     }
@@ -408,12 +424,15 @@ impl<T: Transport> Core<T> {
         &self,
         provider: &str,
         signed_at: Url,
-        credentials: Credentials,
+        mut credentials: Credentials,
     ) -> Result<Account, Error> {
         let provider = self.provider(provider)?;
         let signed = provider
             .sign_in(self.http.clone(), &signed_at, credentials.clone())
             .await?;
+        if let Credentials::OAuth { address, .. } = &mut credentials {
+            address.clone_from(&signed.name);
+        }
         let server =
             Url::parse(&signed.server).map_err(|_| Error::InvalidServer(signed.server.clone()))?;
         let origin = origin(&server);
@@ -532,6 +551,23 @@ impl<T: Transport> Core<T> {
         provider.provides.iter().filter(missing).cloned().collect()
     }
 
+    /// Whether new mail would come sooner once the user signs in again: the provider can listen at a
+    /// server they have not agreed to yet (ADR 29).
+    pub fn hears_after_sign_in(&self, account: &Account) -> bool {
+        let Ok(provider) = self.provider(&account.provider) else {
+            return false;
+        };
+        let oauth = provider.account.as_ref().and_then(|a| a.oauth.as_ref());
+        let Some(wanted) = oauth.filter(|o| !o.connections.is_empty()) else {
+            return false;
+        };
+        let Ok(Credentials::OAuth { connections, .. }) = secrets::load(&account.id) else {
+            return false;
+        };
+        let agreed = |service: &String| connections.iter().any(|c| c.service == *service);
+        account.uses("mail.store") && !wanted.connections.keys().all(agreed)
+    }
+
     /// Switches one of the contracts an account offers on or off.
     pub fn set_contract(&self, id: &AccountId, contract: &str, enabled: bool) -> Result<(), Error> {
         let account = self.account(id)?;
@@ -626,6 +662,9 @@ async fn credentials<T: Transport>(
         token_endpoint,
         revocation_endpoint,
         refresh_token: Some(refresh_token),
+        scope,
+        connections,
+        address,
         ..
     } = credentials
     else {
@@ -633,7 +672,8 @@ async fn credentials<T: Transport>(
     };
     let endpoint =
         Url::parse(&token_endpoint).map_err(|_| Error::InvalidServer(token_endpoint.clone()))?;
-    let tokens = oauth::refresh(http, &endpoint, &client_id, &refresh_token).await?;
+    let scoped = scope.as_deref();
+    let tokens = oauth::refresh(http, &endpoint, &client_id, &refresh_token, scoped).await?;
     let refreshed = Credentials::OAuth {
         client_id,
         token_endpoint,
@@ -642,9 +682,47 @@ async fn credentials<T: Transport>(
         access_token: tokens.access_token,
         // Servers that rotate refresh tokens send a new one; others keep the old one valid.
         refresh_token: Some(tokens.refresh_token.unwrap_or(refresh_token)),
+        scope,
+        connections,
+        address,
     };
     secrets::store(id, &refreshed)?;
     Ok(refreshed)
+}
+
+/// A token for the account's server for `service` besides its own, and that server. `None` if the
+/// user has not agreed to it.
+async fn token_for<T: Transport>(
+    http: &T,
+    id: &AccountId,
+    service: &str,
+) -> Result<Option<(Url, Secret)>, Error> {
+    let Credentials::OAuth {
+        client_id,
+        token_endpoint,
+        refresh_token: Some(refresh_token),
+        connections,
+        ..
+    } = secrets::load(id)?
+    else {
+        return Ok(None);
+    };
+    let Some(reach) = connections.into_iter().find(|c| c.service == service) else {
+        return Ok(None);
+    };
+    let endpoint =
+        Url::parse(&token_endpoint).map_err(|_| Error::InvalidServer(token_endpoint.clone()))?;
+    let scope = Some(reach.scope.as_str());
+    let tokens = oauth::refresh(http, &endpoint, &client_id, &refresh_token, scope).await?;
+    // Loaded anew: the account's own token may have been renewed meanwhile.
+    if let Some(new) = tokens.refresh_token
+        && let Ok(mut now) = secrets::load(id)
+        && let Credentials::OAuth { refresh_token, .. } = &mut now
+    {
+        *refresh_token = Some(new);
+        secrets::store(id, &now)?;
+    }
+    Ok(Some((reach.server, tokens.access_token)))
 }
 
 /// A server the user typed: a host name or a URL, HTTPS unless on loopback.
