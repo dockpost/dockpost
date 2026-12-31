@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 /// For an add-on that may do all with mail.
 pub const MAIL: &str = r#"["mail:read", "mail:write", "mail:send"]"#;
 
+/// For one that may do all with calendars.
+pub const CALENDAR: &str = r#"["calendar:read", "calendar:write"]"#;
+
 /// With the IMAP provider built in `DOCKPOST_IMAP_DIST`, and a keychain in memory.
 pub fn imap_core() -> Core<ReqwestTransport> {
     // One for all tests: they run at once.
@@ -294,4 +297,197 @@ pub async fn sends_files(mut client: Client) {
         "the saved draft is gone"
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A series, one of its occurrences changed, and reminders.
+pub async fn keeps_a_calendar(client: Client) {
+    client.sync().await;
+    let calendars = client.across("calendar.calendars", json!({})).await;
+    let calendar = calendars[0]["id"].as_str().expect("a calendar").to_owned();
+    assert_eq!(calendars[0]["reminders"], true);
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let now = dockpost_model::Timestamp::now().as_millisecond();
+    let at = |days: i64| {
+        dockpost_model::Timestamp::from_millisecond(now + days * 86_400_000)
+            .unwrap()
+            .to_string()
+    };
+    let month = json!({ "from": at(0), "to": at(40) });
+    let title = format!("Standup {stamp}");
+    let series = |events: &Value| -> Vec<Value> {
+        let events = events.as_array().unwrap().iter();
+        events
+            .filter(|e| e["title"].as_str().unwrap().ends_with(&stamp.to_string()))
+            .cloned()
+            .collect()
+    };
+
+    let reminders = |events: &[Value]| -> Vec<Value> {
+        events.iter().map(|e| e["reminders"].clone()).collect()
+    };
+
+    // A weekly series the server stores once comes back as its occurrences.
+    let mut event = json!({ "calendar": calendar, "title": title, "start": at(1),
+        "end": dockpost_model::Timestamp::from_millisecond(now + 86_400_000 + 900_000)
+            .unwrap().to_string(),
+        "timeZone": "Europe/Berlin", "recurrence": { "frequency": "weekly", "count": 4 } });
+    event["reminders"] = json!([15, 1440]);
+    client
+        .call("calendar.create", json!({ "event": event.clone() }))
+        .await;
+    let found = series(&client.across("calendar.events", month.clone()).await);
+    assert_eq!(found.len(), 4, "{found:?}");
+    assert_eq!(reminders(&found), vec![json!([15, 1440]); 4]);
+
+    // One occurrence renamed, another removed, and the series stays.
+    let mut renamed = event.clone();
+    renamed["title"] = json!(format!("Retro {stamp}"));
+    renamed["start"] = found[1]["start"].clone();
+    renamed["end"] = found[1]["end"].clone();
+    renamed.as_object_mut().unwrap().remove("recurrence");
+    renamed["reminders"] = json!([]);
+    client
+        .call(
+            "calendar.update",
+            json!({ "id": found[1]["id"], "event": renamed, "scope": "occurrence" }),
+        )
+        .await;
+    client
+        .call(
+            "calendar.remove",
+            json!({ "id": found[2]["id"], "scope": "occurrence" }),
+        )
+        .await;
+    let changed = series(&client.across("calendar.events", month.clone()).await);
+    let titles: Vec<_> = changed.iter().map(|e| e["title"].clone()).collect();
+    assert_eq!(
+        titles,
+        [json!(title), json!(format!("Retro {stamp}")), json!(title)],
+        "{changed:?}"
+    );
+    let kept = [json!([15, 1440]), json!([]), json!([15, 1440])];
+    assert_eq!(reminders(&changed), kept);
+    // Left out, they stay, those of the changed occurrence too.
+    for (at, title) in [(1, "Review"), (0, "Standup")] {
+        let mut again = event.clone();
+        again["title"] = json!(format!("{title} {stamp}"));
+        again["start"] = changed[at]["start"].clone();
+        again["end"] = changed[at]["end"].clone();
+        again.as_object_mut().unwrap().remove("recurrence");
+        again.as_object_mut().unwrap().remove("reminders");
+        let scope = ["series", "occurrence"][at];
+        let update = json!({ "id": changed[at]["id"], "event": again, "scope": scope });
+        client.call("calendar.update", update).await;
+    }
+    let changed = series(&client.across("calendar.events", month.clone()).await);
+    assert_eq!(reminders(&changed), kept, "{changed:?}");
+
+    client
+        .call(
+            "calendar.remove",
+            json!({ "id": found[0]["id"], "scope": "series" }),
+        )
+        .await;
+    assert!(series(&client.across("calendar.events", month).await).is_empty());
+}
+
+/// A task from its creation to its end.
+pub async fn keeps_tasks(client: Client) {
+    client.sync().await;
+    let lists = client.across("tasks.lists", json!({})).await;
+    let title = format!("Task {}", dockpost_model::Timestamp::now());
+    let task = json!({ "list": lists[0]["id"], "title": title, "notes": "One; two,\nthree",
+        "due": "2026-12-24", "done": false, "important": true });
+    let find = async || {
+        let tasks = client
+            .across("tasks.tasks", json!({ "includeDone": true }))
+            .await;
+        let tasks = tasks.as_array().unwrap().iter();
+        tasks.filter(|t| t["title"] == title).cloned().collect()
+    };
+    let same = |found: &Value, task: &Value| {
+        for (name, value) in task.as_object().unwrap() {
+            assert_eq!(&found[name], value, "{name}");
+        }
+    };
+
+    client.call("tasks.create", json!({ "task": task })).await;
+    let found: Vec<Value> = find().await;
+    same(&found[0], &task);
+    let id = &found[0]["id"];
+
+    let mut done = task.clone();
+    (done["done"], done["important"], done["due"]) = (json!(true), json!(false), Value::Null);
+    client
+        .call("tasks.update", json!({ "id": id, "task": done }))
+        .await;
+    let found: Vec<Value> = find().await;
+    same(&found[0], &done);
+
+    client.call("tasks.remove", json!({ "id": id })).await;
+    assert!(find().await.is_empty());
+}
+
+/// A contact from its creation to its end; one field after the other changes.
+pub async fn keeps_contacts(client: Client) {
+    client.sync().await;
+    let books = client.across("contacts.books", json!({})).await;
+    let surname = format!("Doe {}", dockpost_model::Timestamp::now());
+    let person = json!({
+        "name": format!("Dr. Ann {surname}"), "given": "Ann", "surname": surname,
+        "company": "Example; Ltd", "jobTitle": "Baker", "birthday": "--02-29",
+        "emails": [{ "label": "work", "value": "ann@example.com" }, { "label": "other", "value": "a@example.org" }],
+        "phones": [{ "label": "mobile", "value": "+49 170 1234" }],
+        "addresses": [{ "label": "home", "street": "Main St 1", "postcode": "12345", "town": "Town, South",
+            "region": "", "country": "Germany" }],
+        "notes": "Two\nlines",
+    });
+    let find = async || -> Option<Value> {
+        let contacts = client.across("contacts.contacts", json!({})).await;
+        let mut contacts = contacts.as_array().unwrap().iter();
+        contacts.find(|c| c["surname"] == surname).cloned()
+    };
+    // Without the IDs, which the provider gives.
+    let plain = |contact: &Value| {
+        let mut contact = contact.clone();
+        for list in ["emails", "phones", "addresses"] {
+            for entry in contact[list].as_array_mut().unwrap() {
+                entry.as_object_mut().unwrap().remove("id");
+            }
+        }
+        contact
+    };
+    let same = |found: &Value, person: &Value| {
+        let (found, person) = (plain(found), plain(person));
+        for (name, value) in person.as_object().unwrap() {
+            assert_eq!(&found[name], value, "{name}");
+        }
+    };
+
+    let create = json!({ "book": books[0]["id"], "contact": person });
+    client.call("contacts.create", create).await;
+    let found = find().await.expect("the new contact");
+    same(&found, &person);
+    assert_eq!(found["more"], false, "{found}");
+
+    let mut changed = person.clone();
+    changed["emails"] =
+        json!([found["emails"][1], { "label": "home", "value": "new@example.com" }]);
+    changed["emails"][0]["value"] = json!("changed@example.org");
+    changed["birthday"] = json!("1980-02-29");
+    changed["addresses"] = json!([]);
+    let contact =
+        json!({ "emails": changed["emails"], "birthday": changed["birthday"], "addresses": [] });
+    let update = json!({ "id": found["id"], "contact": contact });
+    client.call("contacts.update", update).await;
+    let found = find().await.expect("the changed contact");
+    same(&found, &changed);
+
+    client
+        .call("contacts.remove", json!({ "id": found["id"] }))
+        .await;
+    assert!(find().await.is_none());
 }
