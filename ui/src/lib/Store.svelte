@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+
   import { needsConsent } from "./addons";
   import {
     type AddonSummary,
@@ -14,6 +16,7 @@
     type Screenshot,
     uninstallAddon,
   } from "./core";
+  import { lightDismiss } from "./dismiss";
   import { handles, permissionText, t } from "./i18n.svelte";
   import { icon } from "./icon";
   import { notify, shell } from "./shell.svelte";
@@ -30,6 +33,7 @@
   let page: Page = $state("overview");
   /** A package that waits for the user's consent. */
   let pending = $state.raw<Package | null>(null);
+  let dialog: HTMLDialogElement | undefined = $state();
   let error: string | null = $state(null);
   let registryError: string | null = $state(null);
   /** The add-on being installed or removed; "" for a package not read yet. */
@@ -46,12 +50,10 @@
     { title: t("store.available"), items: found.filter((i) => !i.installed), updates: false },
   ]);
   const asked = $derived(pending?.summary ?? null);
-  /** The open page's add-on. A package from a file may only borrow a listed id, so it shows none of the listing. */
-  const item: StoreItem | null = $derived.by(() => {
-    if (!asked || !pending?.fromFile) return items.find((i) => i.id === selected) ?? null;
-    const installed = addons.find((a) => a.id === asked.id) ?? null;
-    return { id: asked.id, name: asked.title, installed, listing: null, release: null, update: false };
-  });
+  /** The listed add-on the question is about. A package from a file may only borrow a listed id, so it shows none of the listing. */
+  const askedItem = $derived(pending && !pending.fromFile ? items.find((i) => i.id === pending!.summary.id) : undefined);
+  /** The open page's add-on. */
+  const item: StoreItem | null = $derived(items.find((i) => i.id === selected) ?? null);
 
   $effect(() => {
     void shell.addonsChanged;
@@ -69,7 +71,7 @@
     selected = id;
     reading = true;
     page = "overview";
-    pending = removing = error = null;
+    removing = error = null;
   }
 
   async function picked(event: Event & { currentTarget: HTMLInputElement }) {
@@ -80,13 +82,13 @@
 
   /** Shows what a package asks for, or installs it at once when it asks nothing new. */
   async function offer(id: string, read: () => Promise<Uint8Array>) {
-    pending = removing = error = null;
+    removing = error = null;
     busy = id;
     try {
       const bytes = await read();
       const summary = await inspectAddon(bytes);
       const found = { bytes, summary, fromFile: !id };
-      if (needsConsent(summary)) ask(found);
+      if (needsConsent(summary)) await ask(found);
       else await install(found);
     } catch (e) {
       error = errorMessage(e);
@@ -95,10 +97,12 @@
     }
   }
 
-  function ask(found: Package) {
+  async function ask(found: Package) {
     pending = found;
-    selected = found.summary.id;
-    reading = true;
+    busy = null;
+    // With its buttons drawn and enabled, the focus goes to the first of them.
+    await tick();
+    dialog?.showModal();
   }
 
   const get = (i: StoreItem) => i.release && offer(i.id, () => registryDownload(i.id, i.release!.version));
@@ -108,7 +112,7 @@
     error = null;
     try {
       await installAddon(bytes);
-      pending = null;
+      dialog?.close();
       notify(t("addons.installed", { title: summary.title, version: summary.version }));
       shell.addonsChanged++;
       await refresh();
@@ -122,7 +126,7 @@
 
   /** Installs every update that asks for nothing new, then shows the first that does. */
   async function updateAll() {
-    pending = removing = error = null;
+    removing = error = null;
     let done = 0;
     let first: Package | null = null;
     const failed: string[] = [];
@@ -147,7 +151,7 @@
       await refresh();
     }
     if (failed.length) error = failed.join(" ");
-    if (first) ask(first);
+    if (first) await ask(first);
   }
 
   async function uninstall(i: StoreItem) {
@@ -250,7 +254,7 @@
       {#if error}<p class="warning" role="alert">{error}</p>{/if}
       {#if item}
         {@const { listing, release, installed } = item}
-        {@const version = installed?.version ?? release?.version ?? asked?.version}
+        {@const version = installed?.version ?? release?.version}
         <header>
           {@render tile(item)}
           <div class="title">
@@ -270,47 +274,16 @@
               {#if release?.verified}<span class="verified" title={t("registry.verifiedHelp")}>{t("registry.verified")}</span>{/if}
             </p>
           </div>
-          {#if !asked}
-            <div class="actions">
-              {#if item.update || (!installed && release)}{@render getButton(item, "primary")}{/if}
-              {#if installed}
-                <button class="ghost remove" class:danger={removing === item.id} disabled={busy !== null} onclick={() => uninstall(item)}>
-                  {removing === item.id ? t("addons.confirmRemove", { title: item.name }) : t("addons.remove")}
-                </button>
-              {/if}
-            </div>
-          {/if}
+          <div class="actions">
+            {#if item.update || (!installed && release)}{@render getButton(item, "primary")}{/if}
+            {#if installed}
+              <button class="ghost remove" class:danger={removing === item.id} disabled={busy !== null} onclick={() => uninstall(item)}>
+                {removing === item.id ? t("addons.confirmRemove", { title: item.name }) : t("addons.remove")}
+              </button>
+            {/if}
+          </div>
         </header>
         {#if installed?.revoked}<p class="warning" role="alert">{t("addons.revoked")}</p>{/if}
-
-        {#if asked && pending}
-          <section class="consent" aria-label={t("addons.consent", { title: item.name })}>
-            <p class="muted">{asked.installed ? t("addons.update", { from: asked.installed, to: asked.version }) : asked.version} · {asked.id}</p>
-            {#if !asked.signed}
-              <p class="warning" role="alert">{t("addons.unsigned")}</p>
-            {:else if asked.keyChanged}
-              <p class="warning" role="alert">{t("addons.keyChanged", { key: asked.key ?? "" })}</p>
-            {:else}
-              <p class="muted">{t("addons.signed", { key: asked.key ?? "" })}</p>
-            {/if}
-            <h2>{t("addons.asks")}</h2>
-            <ul>
-              {#each asked.permissions as p (p)}
-                <li>{permissionText(p)}{#if asked.installed && asked.newPermissions.includes(p)} <em>{t("addons.new")}</em>{/if}</li>
-              {/each}
-              {#each asked.network as host (host)}
-                <li>{t("addons.network", { host })}{#if asked.installed && asked.newNetwork.includes(host)} <em>{t("addons.new")}</em>{/if}</li>
-              {/each}
-              {#if asked.signsIn}<li>{handles(asked.provides)}</li>{/if}
-              {#each asked.actions as action (action)}<li>{t("addons.action", { action })}</li>{/each}
-              {#if !asked.permissions.length && !asked.network.length && !asked.signsIn}<li>{t("addons.nothing")}</li>{/if}
-            </ul>
-            <button class="primary" disabled={busy !== null} onclick={() => pending && install(pending)}>
-              {t(busy ? "setup.addons.installing" : asked.installed ? "store.update" : "addons.install")}
-            </button>
-            <button class="ghost" disabled={busy !== null} onclick={() => (pending = null)}>{t("addons.cancel")}</button>
-          </section>
-        {/if}
 
         {#if listing}<p class="lead">{listing.description}</p>{/if}
         {#if listing || installed}
@@ -365,6 +338,44 @@
     </div>
   </section>
 </div>
+
+<!-- In front of everything: an answer is needed before anything installs, wherever the button was. -->
+<dialog class="consent" bind:this={dialog} use:lightDismiss onclose={() => (pending = null)} aria-labelledby="consent-title">
+  {#if asked && pending}
+    <div class="about">
+      {#if askedItem}{@render tile(askedItem)}{/if}
+      <div>
+        <h2 id="consent-title">{t(asked.installed ? "addons.consentUpdate" : "addons.consent", { title: askedItem?.name ?? asked.title })}</h2>
+        <p class="muted">{asked.installed ? t("addons.update", { from: asked.installed, to: asked.version }) : asked.version} · {asked.id}</p>
+      </div>
+    </div>
+    {#if error}<p class="warning" role="alert">{error}</p>{/if}
+    {#if !asked.signed}
+      <p class="warning" role="alert">{t("addons.unsigned")}</p>
+    {:else if asked.keyChanged}
+      <p class="warning" role="alert">{t("addons.keyChanged", { key: asked.key ?? "" })}</p>
+    {/if}
+    <h3>{t("addons.asks")}</h3>
+    <ul>
+      {#each asked.permissions as p (p)}
+        <li>{permissionText(p)}{#if asked.installed && asked.newPermissions.includes(p)}{" "}<em>{t("addons.new")}</em>{/if}</li>
+      {/each}
+      {#each asked.network as host (host)}
+        <li>{t("addons.network", { host })}{#if asked.installed && asked.newNetwork.includes(host)}{" "}<em>{t("addons.new")}</em>{/if}</li>
+      {/each}
+      {#if asked.signsIn}<li>{handles(asked.provides)}</li>{/if}
+      {#each asked.actions as action (action)}<li>{t("addons.action", { action })}</li>{/each}
+      {#if !asked.permissions.length && !asked.network.length && !asked.signsIn}<li>{t("addons.nothing")}</li>{/if}
+    </ul>
+    {#if asked.signed && !asked.keyChanged}<p class="muted">{t("addons.signed", { key: asked.key ?? "" })}</p>{/if}
+    <div class="answer">
+      <button class="ghost" disabled={busy !== null} onclick={() => dialog?.close()}>{t("addons.cancel")}</button>
+      <button class="primary" disabled={busy !== null} onclick={() => pending && install(pending)}>
+        {t(busy ? "setup.addons.installing" : asked.installed ? "store.update" : "addons.install")}
+      </button>
+    </div>
+  {/if}
+</dialog>
 
 <style>
   .store {
@@ -657,13 +668,40 @@
     color: var(--accent);
   }
   .consent {
-    margin-top: 20px;
-    padding: 16px 20px;
+    width: min(480px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    padding: 20px 22px;
+    border: 1px solid var(--line);
     border-radius: 14px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+  }
+  .consent::backdrop {
+    background: rgb(0 0 0 / 0.18);
+  }
+  .consent h2 {
+    font-size: 17px;
+    overflow-wrap: anywhere;
+  }
+  .consent h3 {
+    margin: 16px 0 6px;
+    font-size: 15px;
   }
   .consent ul {
     margin-bottom: 14px;
+  }
+  .about {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .answer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
   }
   em {
     color: var(--accent);

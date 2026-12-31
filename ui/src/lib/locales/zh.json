@@ -94,6 +94,7 @@
   "addons.removed": "已移除 {title}",
   "addons.installed": "已安装 {title} {version}",
   "addons.consent": "安装 {title}",
+  "addons.consentUpdate": "更新 {title}",
   "addons.update": "从 {from} 更新到 {to}",
   "addons.asks": "它请求以下权限：",
   "addons.new": "新增",

@@ -27,7 +27,7 @@ async function find(locator, timeout = 10_000) {
 async function install(file, installed) {
   await driver.findElement(By.css('nav.rail button[title="Add-ons"]')).click();
   await driver.findElement(By.css('.store input[type="file"]')).sendKeys(`${examples}${file}`);
-  const consent = await driver.wait(until.elementLocated(By.css(".consent")), 10_000);
+  const consent = await driver.wait(until.elementLocated(By.css(".consent[open]")), 10_000);
   await consent.findElement(By.css("button.primary")).click();
   await byText(driver, installed, 60_000);
 }

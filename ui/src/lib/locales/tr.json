@@ -95,6 +95,7 @@
   "addons.removed": "{title} kaldırıldı",
   "addons.installed": "{title} {version} yüklendi",
   "addons.consent": "Yükle: {title}",
+  "addons.consentUpdate": "Güncelle: {title}",
   "addons.update": "Güncelle: {from} → {to}",
   "addons.asks": "İstediği izinler:",
   "addons.new": "yeni",

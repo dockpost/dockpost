@@ -95,6 +95,7 @@
   "addons.removed": "{title} verwijderd",
   "addons.installed": "{title} {version} geïnstalleerd",
   "addons.consent": "{title} installeren",
+  "addons.consentUpdate": "{title} bijwerken",
   "addons.update": "Bijwerken van {from} naar {to}",
   "addons.asks": "De add-on vraagt om:",
   "addons.new": "nieuw",

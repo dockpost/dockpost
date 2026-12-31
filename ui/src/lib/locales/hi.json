@@ -95,6 +95,7 @@
   "addons.removed": "{title} हटाया गया",
   "addons.installed": "{title} {version} इंस्टॉल किया गया",
   "addons.consent": "{title} इंस्टॉल करें",
+  "addons.consentUpdate": "{title} अपडेट करें",
   "addons.update": "{from} से {to} पर अपडेट करें",
   "addons.asks": "यह इनकी अनुमति माँगता है:",
   "addons.new": "नया",

@@ -97,6 +97,7 @@
   "addons.removed": "Дополнение {title} удалено",
   "addons.installed": "Дополнение {title} {version} установлено",
   "addons.consent": "Установить {title}",
+  "addons.consentUpdate": "Обновить {title}",
   "addons.update": "Обновить с {from} до {to}",
   "addons.asks": "Дополнение запрашивает разрешение:",
   "addons.new": "новое",

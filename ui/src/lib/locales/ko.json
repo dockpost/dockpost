@@ -94,6 +94,7 @@
   "addons.removed": "{title} 제거됨",
   "addons.installed": "{title} {version} 설치됨",
   "addons.consent": "{title} 설치",
+  "addons.consentUpdate": "{title} 업데이트",
   "addons.update": "{from}에서 {to}(으)로 업데이트",
   "addons.asks": "요청하는 권한:",
   "addons.new": "신규",

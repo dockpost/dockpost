@@ -96,6 +96,7 @@
   "addons.removed": "{title}: complemento quitado",
   "addons.installed": "{title} {version}: complemento instalado",
   "addons.consent": "Instalar {title}",
+  "addons.consentUpdate": "Actualizar {title}",
   "addons.update": "Actualizar de {from} a {to}",
   "addons.asks": "Solicita permiso para:",
   "addons.new": "nuevo",

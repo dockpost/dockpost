@@ -84,7 +84,7 @@ after(async () => {
 });
 
 const row = (name) => driver.wait(until.elementLocated(By.xpath(`//aside//li[.//span[contains(@class, "name") and .="${name}"]]`)), 10_000);
-const consent = () => driver.wait(until.elementLocated(By.css(".consent")), 10_000);
+const consent = () => driver.wait(until.elementLocated(By.css(".consent[open]")), 10_000);
 const page = () => driver.findElement(By.css(".store .details"));
 const text = (locate, pattern) =>
   driver.wait(async () => pattern.test(await (await locate()).getText().catch(() => "")), 10_000, `never matched ${pattern}`);
@@ -123,7 +123,7 @@ test("an add-on only a newer Dockpost can run says so instead of offering to ins
 test("after installing 1.0.0 from a file, the store offers the update and counts it", async () => {
   await driver.findElement(By.css('.store input[type="file"]')).sendKeys(`${fixtures}/signed.zip`);
   const question = await consent();
-  assert.doesNotMatch(await (await page()).getText(), /Example Authors/, "a file can use any listed id, so it does not get the listing's author");
+  assert.equal((await question.findElements(By.css(".tile"))).length, 0, "a file can use any listed id, so it does not get the listing's icon");
   await question.findElement(By.css("button.primary")).click();
   await byText(driver, "Notes 1.0.0 installed");
   await driver.wait(async () => /^Updates \(1\)/.test(await groupOf("Notes")), 10_000);
@@ -136,7 +136,9 @@ test("Update all asks before an update that asks for more, and Cancel keeps 1.0.
   await driver.findElement(By.css(".store button.all")).click();
   const question = await consent();
   assert.match(await question.getText(), /Update from 1\.0\.0 to 1\.1\.0/);
-  assert.match(await question.getText(), /Change your tasks\s*new/);
+  assert.match(await question.getText(), /Change your tasks new/);
+  assert.match(await question.getText(), /^Update Notes/);
+  assert.equal(await driver.executeScript("return document.activeElement.textContent"), "Cancel");
   await question.findElement(By.xpath('.//button[normalize-space(.)="Cancel"]')).click();
   await text(page, /1\.0\.0 installed/);
 });
@@ -160,13 +162,13 @@ test("Update all installs an update that asks for nothing new at once", async ()
   await byText(driver, "Add-ons updated: 1");
   await open("Notes");
   await text(page, /1\.2\.0 installed/);
-  assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
+  assert.equal((await driver.findElements(By.css(".consent[open]"))).length, 0);
 });
 
 test("a download that does not match its entry is refused", async () => {
   await (await row("Broken")).findElement(By.css("button.small")).click();
   await byText(driver, "its checksum differs");
-  assert.equal((await driver.findElements(By.css(".consent"))).length, 0);
+  assert.equal((await driver.findElements(By.css(".consent[open]"))).length, 0);
 });
 
 test("a package signed by a revoked key is refused, even from a file", async () => {
