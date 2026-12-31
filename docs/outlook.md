@@ -18,6 +18,7 @@ not with a client secret.
 | Platform | Mobile and desktop applications (public client) |
 | Redirect URI | `http://127.0.0.1/callback` |
 | Delegated Graph permissions | `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `MailboxSettings.ReadWrite`, `Calendars.ReadWrite`, `Tasks.ReadWrite`, `Contacts.ReadWrite`, `offline_access` |
+| Delegated Office 365 Exchange Online permission | `IMAP.AccessAsUser.All`, asked for at sign-in |
 | Client secret or certificate | None |
 
 Dockpost receives the browser's redirect on `http://127.0.0.1:<random
@@ -27,7 +28,10 @@ manifest under `replyUrlsWithType` with `"type": "InstalledClient"`.
 
 `User.Read` lets the provider read the account's ID and address from `/me`;
 `offline_access` brings a refresh token, so the account keeps syncing without
-signing in again. An account added before a scope joined the list keeps its
+signing in again. `IMAP.AccessAsUser.All` lets Dockpost hear of new mail within
+seconds; mail is still read over Graph
+([ADR 29](decisions/0029-outlook-accounts-hear-of-mail-over-imap-and-read-it-over-graph.md)).
+An account added before a scope joined the list keeps its
 old consent. Sign in again, in the view that lacks something or under Accounts,
 asks for the new one, to use what the
 scope brings, such as calendars, tasks, contacts or rules for incoming mail

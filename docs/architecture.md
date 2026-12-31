@@ -404,7 +404,7 @@ The IMAP provider brings mail only; it speaks over connections that the core sig
 | Sign-in | OIDC via the server's identity provider, or app password | OAuth 2.0 + PKCE, public client, `consumers` authority |
 | Discovery | `/.well-known/jmap` session object | Fixed endpoints |
 | Incremental sync | `Foo/changes` with state strings | Delta queries |
-| Push | EventSource (`eventSourceUrl`) | Polling with delta; webhooks need a public endpoint and are not used |
+| Push | EventSource (`eventSourceUrl`) | Webhooks need a public endpoint, so the provider hears of new mail over IMAP `IDLE` and reads it with delta ([ADR 29](decisions/0029-outlook-accounts-hear-of-mail-over-imap-and-read-it-over-graph.md)) |
 | Threads | Native `Thread` objects | `conversationId` only |
 | Sending | `Email/set` + `EmailSubmission/set` | `sendMail` or draft + `send` |
 

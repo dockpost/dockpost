@@ -5614,3 +5614,81 @@ async fn looks_every_minute_where_the_second_server_refuses() {
         assert_eq!(asked.count(), tokens);
     }
 }
+
+#[tokio::test]
+async fn an_outlook_account_hears_of_mail_over_imap_and_reads_it_over_graph() {
+    const SAYS: Script = &[
+        ("TLS outlook.office365.com", "* OK hello\r\n"),
+        ("d3 AUTHENTICATE XOAUTH2", "+ \r\n"),
+        // user=jane@example.com, auth=Bearer at-imap
+        (
+            "dXNlcj1qYW5lQGV4YW1wbGUuY29tAWF1dGg9QmVhcmVyIGF0LWltYXABAQ==",
+            "d3 OK AUTHENTICATE completed.\r\n",
+        ),
+        ("s EXAMINE INBOX", "* 4 EXISTS\r\ns OK [READ-ONLY] done\r\n"),
+        ("i IDLE", "+ IDLE accepted\r\n* 5 EXISTS\r\n"),
+        ("never", ""),
+    ];
+    let token = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+    let server = graph_server()
+        .route(
+            &format!("POST {token}"),
+            200,
+            None,
+            r#"{"access_token":"at-imap","expires_in":3600}"#,
+        )
+        .script("outlook.office365.com:993", SAYS);
+    let (core, mut account) = graph_account(server).await;
+    // The keychain is shared: an account of its own.
+    core.remove_account(&account.id).await.unwrap();
+    account.id = AccountId("dockpost.graph:listens".to_owned());
+    account.contracts.retain(|c| c.name == "mail.store");
+    core.cache().upsert_account(&account).unwrap();
+    let outlook = addons::Provider::<FakeServer>::graph().unwrap();
+    let oauth = outlook.account.unwrap().oauth.unwrap();
+    let imap = &oauth.connections["imap"];
+    let credentials = Credentials::OAuth {
+        client_id: oauth.client_id,
+        token_endpoint: token.to_owned(),
+        revocation_endpoint: None,
+        access_token: Secret::new("at-graph"),
+        refresh_token: Some(Secret::new("rt")),
+        expires_at: None,
+        scope: Some(oauth.scopes.join(" ")),
+        connections: vec![Reach {
+            service: "imap".to_owned(),
+            server: Url::parse(&imap.server).unwrap(),
+            scope: imap.scopes.join(" "),
+        }],
+        address: "jane@example.com".to_owned(),
+    };
+    secrets::store(&account.id, &credentials).unwrap();
+    let (mut synced, mut connected) = (Vec::new(), false);
+    let started = std::time::Instant::now();
+    let mut on_synced = |part: Synced| {
+        if part == Synced::Mail {
+            synced.push(started.elapsed().as_secs());
+        }
+    };
+
+    let watching = core.watch_once(&account.id, &mut on_synced, &mut connected);
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(5), watching).await;
+
+    assert!(ended.is_err(), "it goes on waiting");
+    assert!(connected);
+    assert_eq!(
+        synced.len(),
+        4,
+        "at the start, listening, news, once more: {synced:?}"
+    );
+    assert!(synced[3] >= synced[2] + 3);
+    let http = core.http.requests();
+    let graph = http
+        .iter()
+        .filter(|(r, _)| r.contains("graph.microsoft.com"));
+    assert!(
+        graph
+            .skip(1)
+            .all(|(_, auth)| auth.as_deref() != Some("Bearer at-imap"))
+    );
+}
