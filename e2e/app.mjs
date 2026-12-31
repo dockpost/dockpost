@@ -73,6 +73,17 @@ export async function launch({ setup = false } = {}) {
       clearTimeout(timer);
     }
   }
+  // A view may draw an element anew while a condition reads it: that is "not yet", not a failure.
+  const wait = session.wait.bind(session);
+  const steady = (condition) => async (driver) => {
+    try {
+      return await condition(driver);
+    } catch (e) {
+      if (e.name === "StaleElementReferenceError") return false;
+      throw e;
+    }
+  };
+  session.wait = (condition, ...rest) => wait(typeof condition === "function" ? steady(condition) : condition, ...rest);
   try {
     await session.wait(until.elementLocated(By.css("nav.rail")), 20_000);
     if (!setup) {
