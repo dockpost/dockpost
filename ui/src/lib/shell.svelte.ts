@@ -17,12 +17,14 @@ export const shell = $state({
   active: null as string | null,
   commands: [] as Command[],
   paletteOpen: false,
-  sheet: null as "accounts" | "settings" | null,
+  sheet: null as "accounts" | "settings" | "shortcuts" | null,
   accounts: [] as AccountView[],
   /** The account the accounts sheet signs in to again as it opens. */
   signIn: null as string | null,
   /** Whether the add-on store shows in place of the active view. */
   store: false,
+  /** The add-on the store opens with. */
+  storePick: null as string | null,
   /** The registry's index as last read. */
   registry: null as RegistryIndex | null,
   /** How many installed add-ons have a newer version. */
@@ -36,14 +38,17 @@ export const shell = $state({
   badges: {} as Record<string, number>,
   /** Counts installs and uninstalls, so the views are listed again. */
   addonsChanged: 0,
+  /** Counts the times a view was brought to the front, for it to take the focus. */
+  shown: 0,
   /** Counts changes to the choices about notifications and the background. */
   desktopChanged: 0,
 });
 
-/** Brings a view to the front, over the store too. */
+/** Brings a view to the front, over the store too, and lets it take the keys. */
 export function show(view: string | null): void {
   shell.active = view;
   shell.store = false;
+  shell.shown++;
 }
 
 export function registerCommand(command: Command): void {

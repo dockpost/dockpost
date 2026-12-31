@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
 
   import { errorMessage, installFromRegistry, listAccounts, listAddons, registryIndex } from "./core";
-  import { permissionText, t } from "./i18n.svelte";
+  import { addonDescription, addonName, permissionText, t } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
   import Preferences from "./Preferences.svelte";
   import { notify, shell, show } from "./shell.svelte";
@@ -17,6 +17,8 @@
   /** Whether each offered add-on is checked, by ID. */
   let chosen: Record<string, boolean> = $state({});
   let installing = $state(false);
+  /** The add-on being installed, and how far along the chosen ones are. */
+  let progress = $state({ name: "", step: 0, of: 0 });
   let lacking = $state({ provider: false, mailView: false });
 
   // The setup steps aside while a step's sheet or the store is open, and comes back after it.
@@ -49,11 +51,19 @@
     }
   });
 
+  // The way on takes the focus, not the first thing in the dialog, which may be Skip.
+  $effect(() => {
+    void [step, accounts, lacksAccount];
+    if (shell.setup === null || shell.sheet !== null || shell.store) return;
+    void tick().then(() => dialog?.querySelector<HTMLElement>("footer .primary")?.focus());
+  });
+
+  /** What an earlier try found stays until this one is done, so that the buttons do not move. */
   async function loadOffers() {
-    offlineError = null;
     try {
       const [index, installed] = await Promise.all([registryIndex(), listAddons()]);
       offered = offers(index, installed);
+      offlineError = null;
       // A choice made before Browse add-ons is kept; a new offer starts checked.
       chosen = Object.fromEntries(offered.map((o) => [o.listing.id, chosen[o.listing.id] ?? true]));
     } catch (e) {
@@ -66,7 +76,9 @@
   async function installChosen() {
     installing = true;
     let changed = false;
-    for (const { listing, release } of offered?.filter((o) => chosen[o.listing.id]) ?? []) {
+    const wanted = offered?.filter((o) => chosen[o.listing.id]) ?? [];
+    for (const [i, { listing, release }] of wanted.entries()) {
+      progress = { name: addonName(listing.id, listing.name), step: i + 1, of: wanted.length };
       try {
         await installFromRegistry(listing.id, release.version);
         changed = true;
@@ -103,6 +115,7 @@
     <Logo size={28} />
     <span class="muted">{t("setup.step", { step: (shell.setup ?? 0) + 1, of: STEPS.length })}</span>
   </header>
+  <div class="body">
   <h2 id="setup-title">{t(`setup.${step}.title`)}</h2>
   <p class="lead">{t(`setup.${step}.text`)}</p>
 
@@ -114,13 +127,13 @@
     {#if lacking.provider}<p class="note" role="status">{t("setup.accounts.noProvider")}</p>{/if}
     {#if lacking.mailView}<p class="note" role="status">{t("setup.accounts.noMailView")}</p>{/if}
     {#if accounts}
-      <p class="muted" role="status">{t("setup.accounts.added", { count: accounts })}</p>
+      <p class="muted" role="status">{t("setup.accounts.added", { count: accounts })} {t("setup.accounts.done")}</p>
       <button class="secondary" onclick={() => (shell.sheet = "accounts")}>{t("setup.accounts.more")}</button>
     {/if}
   {:else if step === "addons"}
     {#if offlineError}
       <p class="note" role="alert" title={offlineError}>{t("setup.addons.offline")}</p>
-      <button class="secondary" onclick={loadOffers}>{t("setup.addons.retry")}</button>
+      <button class="secondary" onclick={() => ((offlineError = null), loadOffers())}>{t("setup.addons.retry")}</button>
     {:else if !offered}
       <p class="muted" role="status">{t("registry.loading")}</p>
     {:else if offered.length}
@@ -131,8 +144,8 @@
             <label class="check">
               <input type="checkbox" bind:checked={chosen[listing.id]} disabled={installing} />
               <span>
-                <strong>{listing.name}</strong>
-                <span class="muted">{listing.description}</span>
+                <strong>{addonName(listing.id, listing.name)}</strong>
+                <span class="muted">{addonDescription(listing.id, listing.description)}</span>
                 {#if can.length}<span class="muted can">{can.join(" · ")}</span>{/if}
               </span>
             </label>
@@ -144,7 +157,9 @@
     {/if}
     <button class="secondary" disabled={installing} onclick={() => (shell.store = true)}>{t("setup.addons.browse")}</button>
   {/if}
+  </div>
 
+  {#if installing}<p class="muted progress" role="status">{t("setup.addons.progress", progress)}</p>{/if}
   <footer>
     <button class="ghost skip" onclick={finish}>{t("setup.skip")}</button>
     <span>
@@ -169,6 +184,22 @@
     background: var(--surface);
     color: var(--ink);
     box-shadow: var(--shadow);
+  }
+  /* The buttons stay in sight however long a step is. */
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 32px);
+  }
+  .body {
+    min-height: 0;
+    overflow-y: auto;
+    /* Room for the focus rings, which the scrolling would cut off. */
+    margin: 0 -4px;
+    padding: 0 4px 4px;
+  }
+  .progress {
+    margin: 12px 0 0;
   }
   dialog::backdrop {
     background: rgb(0 0 0 / 0.3);
@@ -226,7 +257,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-top: 26px;
+    margin-top: 18px;
   }
   footer span {
     display: flex;

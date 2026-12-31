@@ -2,7 +2,7 @@
   import { tick } from "svelte";
 
   import { badgeText } from "./badges";
-  import { t } from "./i18n.svelte";
+  import { addonName, t } from "./i18n.svelte";
   import { icon } from "./icon";
   import { inOrder, moveBefore, saveOrder } from "./order";
   import { shell, show } from "./shell.svelte";
@@ -50,16 +50,16 @@
         <button
           class:active={!shell.store && shell.active === entry.id}
           aria-current={!shell.store && shell.active === entry.id ? "page" : undefined}
-          title={entry.title}
+          title={addonName(entry.id, entry.title)}
           onclick={() => show(entry.id)}
           onkeydown={(e) => onkeydown(e, i)}
-          aria-label={entry.title}
+          aria-label={addonName(entry.id, entry.title)}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
         >
           {#if entry.icon}
             <span class="icon" {@attach icon(entry.icon)} aria-hidden="true"></span>
           {:else}
-            {entry.title.slice(0, 1)}
+            {addonName(entry.id, entry.title).slice(0, 1)}
           {/if}
           {#if shell.badges[entry.id]}
             <span class="badge" aria-label={t("rail.badge", { count: shell.badges[entry.id]! })}>{badgeText(shell.badges[entry.id]!)}</span>

@@ -18,6 +18,7 @@ mod http;
 mod newsletters;
 mod oauth;
 mod outbox;
+mod query;
 pub mod render;
 mod search;
 mod secrets;

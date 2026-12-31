@@ -155,6 +155,21 @@
     void entry.run();
   }
 
+  // The list follows the selection of the arrow keys.
+  $effect(() => {
+    if (shell.paletteOpen && activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+  });
+
+  /** What narrows the search down, by the name of its string; typed or clicked. */
+  const FILTERS = { from: "from:", to: "to:", subject: "subject:", in: "in:", after: "after:", attachment: "has:attachment " };
+
+  function narrow(filter: string) {
+    query = `${query.trimEnd()} ${filter}`.trimStart();
+    selected = 0;
+    more = false;
+    input?.focus();
+  }
+
   function onKeydown(event: KeyboardEvent) {
     const count = results.length;
     if (event.key === "ArrowDown" && count) {
@@ -199,7 +214,13 @@
     {#if !shell.paletteOpen}<kbd aria-hidden="true">{shortcut}</kbd>{/if}
     {#if shell.paletteOpen}
       <!-- Pressing a result must not blur the input before the click runs it. -->
-      <ul id="command-results" role="listbox" aria-label={t("palette.results")} onmousedown={(e) => e.preventDefault()}>
+      <div class="results" role="presentation" onmousedown={(e) => e.preventDefault()}>
+      <div class="filters" role="group" aria-label={t("search.filters")}>
+        {#each Object.entries(FILTERS) as [name, filter] (name)}
+          <button tabindex="-1" title={filter.trim()} onclick={() => narrow(filter)}>{t(`search.filter.${name}`)}</button>
+        {/each}
+      </div>
+      <ul id="command-results" role="listbox" aria-label={t("palette.results")}>
         {#each results as entry, i (entry.id)}
           {#if entry.group !== results[i - 1]?.group}
             <li class="group" role="presentation">{t(`search.${entry.group}`)}</li>
@@ -226,6 +247,7 @@
           <li class="none" role="status">{t("search.deviceOnly")}</li>
         {/if}
       </ul>
+      </div>
     {/if}
   </div>
 
@@ -282,22 +304,42 @@
     pointer-events: none;
     color: var(--muted);
   }
-  ul {
+  .results {
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
     right: 0;
     z-index: 10;
-    list-style: none;
-    margin: 0;
-    padding: 6px;
-    max-height: 320px;
-    overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 12px;
     box-shadow: var(--shadow);
     animation: rise var(--fast) var(--ease);
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 6px;
+    max-height: min(420px, 60vh);
+    overflow-y: auto;
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .filters button {
+    padding: 3px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .filters button:hover {
+    background: var(--hover);
   }
   li {
     display: flex;
@@ -338,6 +380,7 @@
   }
   li[aria-selected="true"] {
     background: var(--hover);
+    box-shadow: inset 3px 0 var(--accent);
   }
   .none {
     color: var(--muted);

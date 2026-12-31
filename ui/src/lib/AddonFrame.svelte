@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { tick } from "svelte";
+
   import { PROTOCOL, type ConnectMessage, isReady } from "@dockpost/sdk/protocol";
 
   import { type AddonView, checkedInvocation, type CoreCall, offeredActions, serve, tokens, viewCommands } from "./addons";
   import { badgeCount } from "./badges";
   import { addonCall, closeViewWindow, measureLog, onFilesDropped, onSyncEvents, openViewWindow } from "./core";
   import { t, viewLanguage, wanted } from "./i18n.svelte";
+  import { shellCall } from "./keys";
   import { connected, deliver, registerCommand, shell, unregisterCommands, show } from "./shell.svelte";
 
   /** `window` is the data a view window was opened with; the main window has none. */
@@ -26,6 +29,14 @@
     if (sendLanguage && language !== sentLanguage) sendLanguage(language);
   });
 
+  let shown = shell.shown;
+  $effect(() => {
+    if (shown === shell.shown) return;
+    shown = shell.shown;
+    // Drawn first: what is hidden cannot take the focus.
+    if (shell.active === view.id) void tick().then(() => frame?.focus());
+  });
+
   /**
    * Connects the view when it announces itself. A second announcement means a new page
    * in the frame: the view left its page, so it is stopped, not reconnected.
@@ -42,13 +53,12 @@
     const connect: ConnectMessage = { type: "dockpost:connect", protocol: PROTOCOL, language: sentLanguage, window: windowData };
     // The sandboxed view has an opaque origin, so "*" is the only target that reaches it.
     frame.contentWindow.postMessage(connect, "*", [port2]);
+    // A window of its own holds nothing else to focus.
+    if (windowData !== undefined) frame.focus();
     const prefix = `${view.id}:`;
     // Calls to the shell itself are answered here; everything else goes to the core.
     const call: CoreCall = async (addon, method, params) => {
-      if (method === "shell.palette") {
-        shell.paletteOpen = true;
-        return null;
-      }
+      if (shellCall(method, params)) return null;
       if (method === "shell.commands") {
         const commands = viewCommands(params);
         unregisterCommands(prefix);

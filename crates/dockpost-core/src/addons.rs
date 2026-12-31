@@ -29,19 +29,21 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.12.0;
-                export dockpost:provider/mail-attachments@1.12.0;
-                export dockpost:provider/mail-files@1.12.0;
-                export dockpost:provider/mail-recipients@1.12.0;
-                export dockpost:provider/mail-headers@1.12.0;
-                export dockpost:provider/mail-headers-many@1.12.0;
-                export dockpost:provider/mail-bodies@1.12.0;
-                export dockpost:provider/mail-search@1.12.0;
-                export dockpost:provider/mail-embedded@1.12.0;
-                export dockpost:provider/mail-folders@1.12.0;
-                export dockpost:provider/mail-rules@1.12.0;
-                export dockpost:provider/mail-attachment-data@1.12.0;
-                export dockpost:provider/mail-watch@1.12.0;
+                include dockpost:provider/mail-html-provider@1.13.0;
+                export dockpost:provider/mail-attachments@1.13.0;
+                export dockpost:provider/mail-files@1.13.0;
+                export dockpost:provider/mail-recipients@1.13.0;
+                export dockpost:provider/mail-headers@1.13.0;
+                export dockpost:provider/mail-headers-many@1.13.0;
+                export dockpost:provider/mail-bodies@1.13.0;
+                export dockpost:provider/mail-search@1.13.0;
+                export dockpost:provider/mail-embedded@1.13.0;
+                export dockpost:provider/mail-folders@1.13.0;
+                export dockpost:provider/mail-rules@1.13.0;
+                export dockpost:provider/mail-attachment-data@1.13.0;
+                export dockpost:provider/mail-watch@1.13.0;
+                export dockpost:provider/mail-find@1.13.0;
+                export dockpost:provider/mail-source@1.13.0;
             }
         ",
         path: "../../wit",
@@ -129,6 +131,7 @@ use bindings::exports::dockpost::provider::mail_attachments as files;
 use bindings::exports::dockpost::provider::mail_bodies as bodies;
 use bindings::exports::dockpost::provider::mail_embedded as embedded;
 use bindings::exports::dockpost::provider::mail_files as sending;
+pub(crate) use bindings::exports::dockpost::provider::mail_find as find;
 use bindings::exports::dockpost::provider::mail_folders as folders;
 use bindings::exports::dockpost::provider::mail_headers as headers;
 use bindings::exports::dockpost::provider::mail_headers_many as many_headers;
@@ -136,6 +139,7 @@ use bindings::exports::dockpost::provider::mail_html as html;
 use bindings::exports::dockpost::provider::mail_recipients as recipients;
 use bindings::exports::dockpost::provider::mail_rules as rules;
 use bindings::exports::dockpost::provider::mail_search as search;
+pub(crate) use bindings::exports::dockpost::provider::mail_source as source;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 use bindings::exports::dockpost::provider::mail_watch as watch;
 use calendar_bindings::exports::dockpost::provider::calendar_reminders as reminders;
@@ -284,6 +288,8 @@ struct MailPre<T: Transport> {
     rules: Option<rules::GuestIndices>,
     data: Option<data::GuestIndices>,
     watch: Option<watch::GuestIndices>,
+    find: Option<find::GuestIndices>,
+    source: Option<source::GuestIndices>,
 }
 
 /// A calendar provider's component, ready to instantiate.
@@ -425,6 +431,9 @@ impl<T: Transport> Provider<T> {
                         watch: watch::GuestIndices::new(&pre).ok(),
                         // Since provider 1.11.
                         many_headers: many_headers::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.13.
+                        find: find::GuestIndices::new(&pre).ok(),
+                        source: source::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -610,6 +619,18 @@ impl<T: Transport> Provider<T> {
             .map(|watch| watch.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let find = pre
+            .find
+            .as_ref()
+            .map(|find| find.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
+        let source = pre
+            .source
+            .as_ref()
+            .map(|source| source.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
@@ -626,6 +647,8 @@ impl<T: Transport> Provider<T> {
             rules,
             data,
             watch,
+            find,
+            source,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -649,6 +672,8 @@ impl<T: Transport> Provider<T> {
             mail.rules = None;
             mail.data = None;
             mail.watch = None;
+            mail.find = None;
+            mail.source = None;
         }
         if let Some(calendar) = &mut self.calendar {
             calendar.reminders = None;
@@ -675,6 +700,7 @@ impl<T: Transport> Provider<T> {
         [
             ("folders", mail.is_some_and(|m| m.folders.is_some())),
             ("rules", mail.is_some_and(|m| m.rules.is_some())),
+            ("source", mail.is_some_and(|m| m.source.is_some())),
         ]
         .into_iter()
         .filter_map(|(name, has)| has.then_some(name))
@@ -686,9 +712,10 @@ impl<T: Transport> Provider<T> {
         self.mail.as_ref().is_some_and(|m| m.bodies.is_some())
     }
 
-    /// Whether its server can search the mail.
-    pub(crate) fn searches(&self) -> bool {
-        self.mail.as_ref().is_some_and(|m| m.search.is_some())
+    /// Whether its server can search the mail for words, or also by sender and the like.
+    pub(crate) fn searches(&self, words_only: bool) -> bool {
+        let can = |m: &MailPre<T>| m.find.is_some() || (words_only && m.search.is_some());
+        self.mail.as_ref().is_some_and(can)
     }
 
     /// Whether the provider serves calendars, whatever its accounts offer.
@@ -1232,6 +1259,10 @@ pub(crate) struct Instance<T: Transport> {
     data: Option<data::Guest>,
     /// Only for providers that wait for news themselves.
     watch: Option<watch::Guest>,
+    /// Only for providers whose server searches by more than words.
+    find: Option<find::Guest>,
+    /// Only for providers that hand out a message as it was sent.
+    source: Option<source::Guest>,
     account: store::Account,
     limits: Limits,
 }
@@ -1584,6 +1615,28 @@ impl<T: Transport> Instance<T> {
         };
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let call = search.call_search(&mut self.store, &self.account, words, limit);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// The newest emails on the server that fit; none if it cannot search like this.
+    pub(crate) async fn find(
+        &mut self,
+        query: &find::Query,
+        limit: u32,
+    ) -> Result<Vec<store::Email>, Error> {
+        let Some(find) = &self.find else {
+            return self.search(&query.words, limit).await;
+        };
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = find.call_find(&mut self.store, &self.account, query, limit);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// Where the message is as it was sent, or the message; none if the server no longer has it.
+    pub(crate) async fn source(&mut self, email: &str) -> Result<Option<source::Location>, Error> {
+        let source = self.source.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = source.call_source(&mut self.store, &self.account, email);
         Ok(within(self.limits, call).await??)
     }
 

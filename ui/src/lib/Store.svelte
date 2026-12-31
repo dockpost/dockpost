@@ -17,7 +17,7 @@
     uninstallAddon,
   } from "./core";
   import { lightDismiss } from "./dismiss";
-  import { handles, permissionText, t } from "./i18n.svelte";
+  import { addonDescription, addonName, handles, permissionText, t } from "./i18n.svelte";
   import { icon } from "./icon";
   import { notify, shell } from "./shell.svelte";
   import { iconUrl, matching, type StoreItem, storeItems } from "./store";
@@ -39,10 +39,18 @@
   let registryError: string | null = $state(null);
   /** The add-on being installed or removed; "" for a package not read yet. */
   let busy: string | null = $state(null);
+  /** Only its package is on the way: nothing is installed before the user agreed. */
+  let fetching = $state(false);
   /** The add-on whose Remove was pressed once; a second press removes it. */
   let removing: string | null = $state(null);
 
-  const items = $derived(storeItems(addons, shell.registry));
+  const items = $derived(
+    storeItems(addons, shell.registry).map((i) => ({
+      ...i,
+      name: addonName(i.id, i.name),
+      listing: i.listing && { ...i.listing, description: addonDescription(i.id, i.listing.description) },
+    })),
+  );
   const found = $derived(matching(items, query));
   const updates = $derived(found.filter((i) => i.update));
   const groups = $derived([
@@ -75,6 +83,12 @@
     removing = error = null;
   }
 
+  $effect(() => {
+    if (!shell.storePick) return;
+    open(shell.storePick);
+    shell.storePick = null;
+  });
+
   async function picked(event: Event & { currentTarget: HTMLInputElement }) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
@@ -85,16 +99,19 @@
   async function offer(id: string, read: () => Promise<Uint8Array>) {
     removing = error = null;
     busy = id;
+    fetching = true;
     try {
       const bytes = await read();
       const summary = await inspectAddon(bytes);
       const found = { bytes, summary, fromFile: !id };
+      fetching = false;
       if (needsConsent(summary)) await ask(found);
       else await install(found);
     } catch (e) {
       error = errorMessage(e);
     } finally {
       busy = null;
+      fetching = false;
     }
   }
 
@@ -184,7 +201,7 @@
 
 {#snippet getButton(i: StoreItem, kind: string)}
   <button class={kind} disabled={busy !== null} aria-label={`${t(i.installed ? "store.update" : "addons.install")}: ${i.name}`} onclick={() => get(i)}>
-    {t(busy === i.id ? "setup.addons.installing" : i.installed ? "store.update" : "addons.install")}
+    {t(busy === i.id ? (fetching ? "store.loading" : "setup.addons.installing") : i.installed ? "store.update" : "addons.install")}
   </button>
 {/snippet}
 

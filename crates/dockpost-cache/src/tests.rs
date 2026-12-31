@@ -744,6 +744,114 @@ fn lists_open_tasks_by_due_day_and_drops_the_tasks_of_a_removed_list() {
     );
 }
 
+fn words_only(words: &[&str]) -> EmailQuery {
+    EmailQuery {
+        words: words.iter().map(|w| w.to_string()).collect(),
+        ..EmailQuery::default()
+    }
+}
+
+#[test]
+fn finds_emails_by_sender_folder_date_and_attachment() {
+    let mut cache = cache_with_account();
+    let mut from_maria = email("maria", "2026-12-01T10:00:00Z", &["inbox"]);
+    from_maria.from[0].name = Some("Maria Lopez".to_owned());
+    from_maria.subject = "Hello".to_owned();
+    from_maria.has_attachment = true;
+    let mut about_maria = email("about", "2026-12-02T10:00:00Z", &["archive"]);
+    about_maria.subject = "Maria's budget".to_owned();
+    cache.upsert_emails(&[from_maria, about_maria]).unwrap();
+    let file = Attachment {
+        remote_id: "1".to_owned(),
+        name: Some("Budget-2026.pdf".to_owned()),
+        media_type: "application/pdf".to_owned(),
+        size: 4,
+        inline: false,
+    };
+    cache
+        .set_attachments(&account_id(), "maria", &[file])
+        .unwrap();
+    let find = |query: EmailQuery| -> Vec<String> {
+        let found = cache.search_emails(&query, &[account_id()], 10).unwrap();
+        assert!(found.iter().all(|e| query.fits(e)));
+        found.into_iter().map(|e| e.remote_id).collect()
+    };
+    let all = EmailQuery::default;
+    let maria = || vec!["maria".to_owned()];
+
+    assert_eq!(find(words_only(&["maria"])), ["about", "maria"]);
+    assert_eq!(
+        find(EmailQuery {
+            from: maria(),
+            ..all()
+        }),
+        ["maria"]
+    );
+    assert_eq!(
+        find(EmailQuery {
+            subject: maria(),
+            ..all()
+        }),
+        ["about"]
+    );
+    assert!(
+        find(EmailQuery {
+            to: maria(),
+            ..all()
+        })
+        .is_empty()
+    );
+    assert_eq!(
+        find(EmailQuery {
+            has_attachment: true,
+            ..all()
+        }),
+        ["maria"]
+    );
+    let inbox = Some(vec![(account_id(), "inbox".to_owned())]);
+    assert_eq!(
+        find(EmailQuery {
+            mailboxes: inbox,
+            words: maria(),
+            ..all()
+        }),
+        ["maria"]
+    );
+    assert!(
+        find(EmailQuery {
+            mailboxes: Some(Vec::new()),
+            ..all()
+        })
+        .is_empty()
+    );
+    let noon = "2026-12-01T12:00:00Z".parse().ok();
+    assert_eq!(
+        find(EmailQuery {
+            since: noon,
+            ..all()
+        }),
+        ["about"]
+    );
+    assert_eq!(
+        find(EmailQuery {
+            before: noon,
+            ..all()
+        }),
+        ["maria"]
+    );
+    assert_eq!(
+        find(words_only(&["budget-2026"])),
+        ["maria"],
+        "a file's name"
+    );
+    assert!(
+        cache
+            .search_emails(&all(), &[account_id()], 10)
+            .unwrap()
+            .is_empty()
+    );
+}
+
 #[test]
 fn finds_emails_by_every_word_in_subject_preview_or_addresses() {
     let mut cache = cache_with_account();
@@ -754,7 +862,7 @@ fn finds_emails_by_every_word_in_subject_preview_or_addresses() {
         .unwrap();
     let ids = |words: &[&str], accounts: &[AccountId]| -> Vec<String> {
         cache
-            .search_emails(words, accounts, 10)
+            .search_emails(&words_only(words), accounts, 10)
             .unwrap()
             .into_iter()
             .map(|e| e.remote_id)
@@ -782,7 +890,9 @@ fn finds_emails_by_every_word_in_subject_preview_or_addresses() {
         "% is a character, not a wildcard"
     );
     assert!(ids(&["noon"], &[AccountId("other".to_owned())]).is_empty());
-    let found = cache.search_emails(&["invoice"], &mine, 10).unwrap();
+    let found = cache
+        .search_emails(&words_only(&["invoice"]), &mine, 10)
+        .unwrap();
     assert_eq!(found[0].mailboxes, ["inbox"]);
 
     let titled = |id: &str, subject: &str, day: u32| {
@@ -797,7 +907,7 @@ fn finds_emails_by_every_word_in_subject_preview_or_addresses() {
             titled("words", "Plans to travel", 3),
         ])
         .unwrap();
-    let found = cache.search_emails(&["travel", "plans"], &mine, 10);
+    let found = cache.search_emails(&words_only(&["travel", "plans"]), &mine, 10);
     let found: Vec<_> = found.unwrap().into_iter().map(|e| e.remote_id).collect();
     assert_eq!(
         found,
@@ -936,7 +1046,7 @@ fn keeps_bodies_while_their_email_is_there() {
         "a draft may still change"
     );
     let found = cache
-        .search_emails(&["GRÜSSE"], &[account_id()], 10)
+        .search_emails(&words_only(&["GRÜSSE"]), &[account_id()], 10)
         .unwrap();
     assert_eq!(found.len(), 2);
     // A later sync of the email leaves its body alone; removing the email does not.

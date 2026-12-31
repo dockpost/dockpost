@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use common::{Client, MAIL};
 use dockpost_core::{Secret, Synced};
+use dockpost_model::TimeZone;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -352,9 +353,10 @@ async fn takes_in_a_large_mailbox(server: Server) {
     assert_eq!(emails[0]["subject"], format!("Large{}", COUNT - 1));
 
     let account = dockpost_model::AccountId(client.account.clone());
+    let zone = TimeZone::UTC;
     let found = client
         .core
-        .search_server(&account, "needle heuhaufenübung", false);
+        .search_server(&account, "needle heuhaufenübung", false, &zone);
     let found = serde_json::to_value(found.await.unwrap()).unwrap();
     let hits = found["emails"].as_array().unwrap();
     assert!(

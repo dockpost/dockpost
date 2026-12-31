@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { shellKey } from "@dockpost/sdk/protocol";
+
   import AccountsSheet from "./lib/AccountsSheet.svelte";
   import AddonFrame from "./lib/AddonFrame.svelte";
   import type { AddonView } from "./lib/addons";
@@ -6,12 +8,14 @@
   import { shortcutLabel } from "./lib/commands";
   import { installFromRegistry, listAccounts, listAddons, listAddonViews, onOpened, onWindowReturns, type RegistryIndex, registryIndex, setBadge, setDesktop } from "./lib/core";
   import { desktopSettings } from "./lib/desktop";
-  import { t, wanted } from "./lib/i18n.svelte";
+  import { addonName, t, wanted } from "./lib/i18n.svelte";
+  import { shellCall } from "./lib/keys";
   import LinkDialog from "./lib/LinkDialog.svelte";
   import Logo from "./lib/Logo.svelte";
   import { inOrder, loadOrder } from "./lib/order";
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
+  import ShortcutsSheet from "./lib/ShortcutsSheet.svelte";
   import SignInNotice from "./lib/SignInNotice.svelte";
   import Setup from "./lib/Setup.svelte";
   import Store from "./lib/Store.svelte";
@@ -47,7 +51,7 @@
         registerCommand({
           id: `open-${view.id}`,
           get title() {
-            return t("command.open", { title: view.title });
+            return t("command.open", { title: addonName(view.id, view.title) });
           },
           run: () => {
             show(view.id);
@@ -92,7 +96,24 @@
     const { registry } = shell;
     if (!registry) return;
     listAddons().then(
-      (installed) => (shell.addonUpdates = storeItems(installed, registry).filter((i) => i.update).length),
+      (installed) => {
+        const items = storeItems(installed, registry);
+        shell.addonUpdates = items.filter((i) => i.update).length;
+        // Whoever looks for "contacts" finds the add-on that brings them.
+        unregisterCommands("install-");
+        for (const { id, name } of items.filter((i) => !i.installed && i.release && i.listing?.recommended && i.listing.category === "view")) {
+          registerCommand({
+            id: `install-${id}`,
+            get title() {
+              return t("command.install", { title: addonName(id, name) });
+            },
+            run: () => {
+              shell.storePick = id;
+              shell.store = true;
+            },
+          });
+        }
+      },
       () => {},
     );
   });
@@ -163,10 +184,11 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      shell.paletteOpen = !shell.paletteOpen;
-    }
+    const call = shellKey(event);
+    if (!call) return;
+    event.preventDefault();
+    if (call.method === "shell.palette" && shell.paletteOpen) shell.paletteOpen = false;
+    else shellCall(call.method, call.params);
   }
 </script>
 
@@ -197,6 +219,7 @@
 <AccountsSheet />
 <LinkDialog />
 <SettingsSheet />
+<ShortcutsSheet />
 <UpdateNotice />
 <Setup />
 

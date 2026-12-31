@@ -3758,7 +3758,9 @@ async fn recent_messages_are_kept_on_the_device_and_searched_there() {
     std::fs::remove_dir_all(dir).unwrap();
     let id = test_account(&core, "recent");
     let find = |query: &str| {
-        let found = core.search(query, false).unwrap();
+        let found = core
+            .search(query, false, &dockpost_model::TimeZone::UTC)
+            .unwrap();
         serde_json::to_value(found).unwrap()["emails"]
             .as_array()
             .unwrap()
@@ -3799,7 +3801,10 @@ async fn the_server_finds_what_is_not_on_the_device() {
     read.flags.seen = true;
     core.cache().upsert_emails(&[read]).unwrap();
 
-    let found = core.search_server(&id, "anything", false).await.unwrap();
+    let found = core
+        .search_server(&id, "anything", false, &dockpost_model::TimeZone::UTC)
+        .await
+        .unwrap();
 
     let found = serde_json::to_value(found).unwrap();
     assert_eq!(found["moreEmails"], false);
@@ -3810,6 +3815,94 @@ async fn the_server_finds_what_is_not_on_the_device() {
     );
     assert_eq!(found["emails"][1]["email"]["id"], "old");
     assert_eq!(subject(&core, &id, "old").as_deref(), Some("Subject old"));
+}
+
+#[tokio::test]
+async fn a_filter_goes_to_the_server_and_what_does_not_fit_is_dropped() {
+    let (core, _, _, dir) = account_with_draft("filtered", FakeServer::default()).await;
+    std::fs::remove_dir_all(dir).unwrap();
+    let id = test_account(&core, "recent");
+    core.sync_account(&id).await.unwrap();
+    let utc = dockpost_model::TimeZone::UTC;
+    let ids = |found: serde_json::Value| -> Vec<String> {
+        let emails = found["emails"].as_array().unwrap().iter();
+        emails
+            .map(|e| e["email"]["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // The test provider answers any filter with `r1` and `old`.
+    let on_server = core.search_server(&id, "subject:old", false, &utc);
+    let on_server = serde_json::to_value(on_server.await.unwrap()).unwrap();
+    assert_eq!(ids(on_server), ["old"]);
+    let nowhere = core.search_server(&id, "subject:old in:nowhere", false, &utc);
+    let nowhere = serde_json::to_value(nowhere.await.unwrap()).unwrap();
+    assert!(ids(nowhere).is_empty());
+
+    let here = core.search("subject:r2", false, &utc).unwrap();
+    assert_eq!(ids(serde_json::to_value(here).unwrap()), ["r2"]);
+}
+
+#[tokio::test]
+async fn a_message_shows_as_it_was_sent_and_is_saved_as_a_file() {
+    let dir = std::env::temp_dir().join(format!("dockpost-source-{}", std::process::id()));
+    let source = "Subject: Plans\r\nX-Spam: no\r\n\r\nHi";
+    let server = FakeServer::default()
+        .route("PROPFIND https://source.example.com/", 200, None, "Jane")
+        .route(
+            "GET https://source.example.com/source/m1",
+            200,
+            None,
+            source,
+        );
+    let core = core(server).with_downloads(dir.clone());
+    let manifest = "id = \"org.example.source\"\nversion = \"0.1.0\"\n\
+                    provides = [\"mail.store\"]\n\
+                    [contributes.account]\nsign-in = [\"password\"]";
+    let package = dockpost_addon::Package {
+        manifest: dockpost_addon::Manifest::parse(manifest).unwrap(),
+        files: [(dockpost_addon::COMPONENT.to_owned(), TEST_PROVIDER.to_vec())].into(),
+        signed: false,
+    };
+    core.install_provider(&package).unwrap();
+    let account = core
+        .add_account(
+            "org.example.source",
+            "source.example.com",
+            "jane",
+            Secret::new(PASSWORD),
+        )
+        .await
+        .unwrap();
+    cached(&core, &account.id, "m1", Role::Inbox);
+    let mut plans = core.cache().email(&account.id, "m1").unwrap().unwrap();
+    plans.subject = "Re: a/b plans".to_owned();
+    core.cache().upsert_emails(&[plans]).unwrap();
+    let reader = addon(r#"["mail:read"]"#);
+    let call = |method: &'static str, email: &str| {
+        let params = serde_json::json!({ "account": account.id.0, "email": email });
+        core.addon_call(&reader, method, params)
+    };
+
+    let shown = call("mail.source", "m1").await.unwrap();
+    assert_eq!(
+        shown,
+        serde_json::json!({ "text": source, "complete": true })
+    );
+    let bytes = call("mail.source", "raw").await.unwrap();
+    assert_eq!(bytes["text"], "Subject: raw\r\n\r\ncaf\u{fffd}\r\n");
+    assert!(call("mail.source", "gone").await.unwrap().is_null());
+    let saved = call("mail.saveMessage", "m1").await.unwrap();
+    assert_eq!(
+        saved["path"],
+        dir.join("Re a-b plans.eml").to_str().unwrap()
+    );
+    assert_eq!(
+        std::fs::read(dir.join("Re a-b plans.eml")).unwrap(),
+        source.as_bytes()
+    );
+    assert!(call("mail.saveMessage", "gone").await.is_err());
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
@@ -5104,7 +5197,11 @@ async fn contacts_change_only_where_told_and_need_their_permission() {
     assert_eq!(ada["company"], "Other!");
     assert_eq!(ada["emails"][0]["label"], "work");
     assert_eq!((&ada["birthday"], &ada["more"]), (&"".into(), &true.into()));
-    let found = serde_json::to_value(core.search("bloggs", false).unwrap()).unwrap();
+    let found = serde_json::to_value(
+        core.search("bloggs", false, &dockpost_model::TimeZone::UTC)
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(found["contacts"][0]["id"], ada["id"]);
 
     let people = serde_json::json!({ "query": "ada" });

@@ -4,13 +4,15 @@ import { mount } from "svelte";
 
 import App from "./App.svelte";
 import "./lib/tokens.css";
-import { quit, windowView } from "./lib/core";
+import { errorMessage, HELP, openLink, quit, windowView } from "./lib/core";
 import { language, t } from "./lib/i18n.svelte";
 import { notify, registerCommand, shell } from "./lib/shell.svelte";
 import { applyTheme, loadTheme, saveTheme, type Theme } from "./lib/theme";
+import { followZoom, setZoom, stepped, zoom } from "./lib/zoom.svelte";
 import ViewWindow from "./ViewWindow.svelte";
 
 applyTheme(loadTheme(localStorage));
+followZoom();
 quietContextMenu();
 refuseStrayFiles();
 
@@ -61,6 +63,34 @@ registerCommand({
   run: () => {
     shell.setup = 0;
   },
+});
+
+for (const [id, step] of [["zoomIn", 1], ["zoomOut", -1], ["zoomReset", 0]] as const) {
+  registerCommand({
+    id,
+    get title() {
+      return t(`command.${id}`);
+    },
+    run: () => setZoom(stepped(zoom.level, step)),
+  });
+}
+
+registerCommand({
+  id: "shortcuts",
+  get title() {
+    return t("command.shortcuts");
+  },
+  run: () => {
+    shell.sheet = "shortcuts";
+  },
+});
+
+registerCommand({
+  id: "help",
+  get title() {
+    return t("command.help");
+  },
+  run: () => openLink(HELP).catch((e) => notify(errorMessage(e))),
 });
 
 registerCommand({

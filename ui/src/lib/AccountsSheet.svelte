@@ -269,6 +269,15 @@
     return inbox ? t("accounts.inbox", { folders, count: inbox.unread }) : folders;
   }
 
+  /** How Dockpost talks to a server. The core insists on encryption, except on this computer. */
+  function connection(server: string): string {
+    const url = new URL(server);
+    const local = /^(localhost|127\..*|\[::1\])$/.test(url.hostname);
+    const open = local && (url.protocol === "http:" || url.protocol === "imap:");
+    const secure = t(open ? "accounts.notEncrypted" : "accounts.encrypted");
+    return url.protocol.startsWith("imap") ? `IMAP, ${secure}` : secure;
+  }
+
   /** A contract's name for people; contracts the shell does not know keep their ID. */
   function offerName(contract: string): string {
     const key = `contract.${contract}`;
@@ -293,7 +302,7 @@
         <li>
           <div class="who">
             <strong>{account.name}</strong>
-            <span>{hostOf(account.server)} · {summary(mailboxes[account.id])}</span>
+            <span>{hostOf(account.server)} · {connection(account.server)} · {summary(mailboxes[account.id])}</span>
             <span class="contracts">
               {#each account.contracts as contract (contract.name)}
                 <label class="contract">
@@ -439,6 +448,10 @@
           {t(service.smtp ? "accounts.password" : "accounts.appPassword")}
           <input bind:value={password} type="password" required autocomplete="current-password" />
         </label>
+        <details>
+          <summary>{t("accounts.appPasswordWhat")}</summary>
+          <p class="muted small">{t("accounts.appPasswordHelp")}</p>
+        </details>
       {/if}
       {#if servesMail(service)}
         <label>
