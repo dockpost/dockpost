@@ -414,6 +414,8 @@ export interface EmailData {
 /** What each kind of action takes. */
 export interface ActionData {
   email: EmailData;
+  /** Someone to write to. Since 1.14. */
+  address: Address;
 }
 
 /** An action another view offers, titled in the user's language. */

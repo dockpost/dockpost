@@ -22,7 +22,7 @@ export interface ActionEntry {
   title: string;
   /** `title` in other languages, by language tag. */
   titles: Record<string, string>;
-  accepts: "email";
+  accepts: "email" | "address";
 }
 
 /** An action as the calling view sees it. */
@@ -70,6 +70,7 @@ const SHAPES: Record<ActionEntry["accepts"], (data: Record<string, unknown>) => 
   email: (data) =>
     ["account", "email", "subject", "receivedAt", "preview"].every((key) => isString(data[key])) &&
     Array.isArray(data.from),
+  address: (data) => isString(data.email) && (data.name === null || isString(data.name)),
 };
 
 /** Checks an `actions.invoke` call against the views: the target, its kind and the data. */

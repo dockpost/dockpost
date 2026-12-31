@@ -426,6 +426,8 @@ pub struct ActionEntry {
 pub enum DataKind {
     /// An email the caller can read: its account, ID, subject, senders, date and preview.
     Email,
+    /// A person to write to: their address, and name if known.
+    Address,
 }
 
 /// Where the core looks for a provider's server behind an address, and the sign-in flows

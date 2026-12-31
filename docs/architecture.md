@@ -327,7 +327,7 @@ run the same way; a faster path into the shell's DOM was measured and declined
 **How views work together.** A view never imports another add-on. Its
 manifest declares what it does with data from others, as
 `[[contributes.actions]]` entries with an `id`, a `title`, `titles` by
-language and the kind it `accepts` (today only `email`). `actions.list`
+language and the kind it `accepts` (`email` or `address`). `actions.list`
 returns the other views' actions for a kind, titled in the user's language;
 `actions.invoke` checks the target, the kind's shape and a 64 KB limit, shows
 the target view and hands it an `action` event, held until its frame

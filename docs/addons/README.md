@@ -236,8 +236,9 @@ dockpost.on("action", ({ id, data }) => {
 });
 ```
 
-`email` is the only kind of data so far. Its fields are in `EmailData`; `emailNote()`
-turns one into a short note.
+There are two kinds of data: `email`, with the fields of `EmailData` (`emailNote()` turns
+one into a short note), and since Dockpost 0.18 `address`, someone to write to with the
+fields of `Address`.
 
 ## Packaging and signing
 

@@ -88,7 +88,7 @@ describe("actions between views", () => {
   });
   const views = [
     view("dockpost.tasks", [{ id: "create-task", title: "Create task", titles: { de: "Aufgabe anlegen" }, accepts: "email" }]),
-    view("dockpost.mail-classic", []),
+    view("dockpost.mail-classic", [{ id: "write", title: "Write", titles: {}, accepts: "address" }]),
   ];
   const email = { account: "a1", email: "m1", subject: "Lunch?", receivedAt: "2026-12-14T09:00:00Z", preview: "", from: [] };
 
@@ -102,6 +102,9 @@ describe("actions between views", () => {
   it("take only the data their kind describes", () => {
     expect(checkedInvocation(views, { addon: "dockpost.tasks", id: "create-task", data: email }).addon).toBe("dockpost.tasks");
     expect(() => checkedInvocation(views, { addon: "dockpost.tasks", id: "create-task", data: { subject: 1 } })).toThrow("takes email");
+    const write = (data: unknown) => checkedInvocation(views, { addon: "dockpost.mail-classic", id: "write", data });
+    expect(write({ name: null, email: "joe@example.com" }).id).toBe("write");
+    expect(() => write({ name: "Joe" })).toThrow("takes address");
     expect(() => checkedInvocation(views, { addon: "dockpost.tasks", id: "delete-all", data: email })).toThrow("no add-on");
     expect(() =>
       checkedInvocation(views, { addon: "dockpost.tasks", id: "create-task", data: { ...email, preview: "x".repeat(70_000) } }),
