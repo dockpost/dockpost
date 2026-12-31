@@ -474,13 +474,13 @@ What other views offer to do with data. See
 
 ### actions.list()
 
-`(kind: "email"): Promise<Action[]>`. Actions of other views that take `kind`, titled in
+`(kind: "email" | "address"): Promise<Action[]>`. Actions of other views that take `kind`, titled in
 the user's language: `{ addon, id, title }`.
 
 ### actions.invoke()
 
-`(action: { addon, id }, data: EmailData): Promise<void>`. Shows the target view and
-hands it the data as an `action` event. The data must have the kind's fields and stay
+`(action: { addon, id }, data): Promise<void>`. Shows the target view and hands it the data,
+an `EmailData` or since 1.14 an `Address`, as an `action` event. The data must have the kind's fields and stay
 under 64 KiB as JSON.
 
 ## Events
