@@ -12,6 +12,7 @@
   import { inOrder, loadOrder } from "./lib/order";
   import Rail from "./lib/Rail.svelte";
   import SettingsSheet from "./lib/SettingsSheet.svelte";
+  import SignInNotice from "./lib/SignInNotice.svelte";
   import Setup from "./lib/Setup.svelte";
   import Store from "./lib/Store.svelte";
   import { storeItems } from "./lib/store";
@@ -69,6 +70,12 @@
       (installed) => (shell.addonUpdates = storeItems(installed, registry).filter((i) => i.update).length),
       () => {},
     );
+  });
+
+  // Installing an add-on or a new sign-in changes what the accounts could bring.
+  $effect(() => {
+    void shell.addonsChanged;
+    if (shell.sheet === null) listAccounts().then((accounts) => (shell.accounts = accounts), () => {});
   });
 
   // The app's icon adds up the views that are still installed.
@@ -145,7 +152,10 @@
   <Rail />
   <main data-dock="main">
     {#each views as view (`${view.id}@${view.version}`)}
-      <div class="view" hidden={shell.store || shell.active !== view.id}><AddonFrame {view} /></div>
+      <div class="view" hidden={shell.store || shell.active !== view.id}>
+        <SignInNotice {view} />
+        <div class="frame"><AddonFrame {view} /></div>
+      </div>
     {:else}
       {#if !shell.store}
         <div class="empty">
@@ -183,6 +193,15 @@
   .view {
     align-self: stretch;
     justify-self: stretch;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .view[hidden] {
+    display: none;
+  }
+  .frame {
+    flex: 1;
     min-height: 0;
   }
   .empty {

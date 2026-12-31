@@ -28,7 +28,8 @@ manifest under `replyUrlsWithType` with `"type": "InstalledClient"`.
 `User.Read` lets the provider read the account's ID and address from `/me`;
 `offline_access` brings a refresh token, so the account keeps syncing without
 signing in again. An account added before a scope joined the list keeps its
-old consent. Under Accounts, Sign in again asks for the new one, to use what the
+old consent. Sign in again, in the view that lacks something or under Accounts,
+asks for the new one, to use what the
 scope brings, such as calendars, tasks, contacts or rules for incoming mail
 (`MailboxSettings.ReadWrite`).
 

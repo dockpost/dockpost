@@ -87,3 +87,36 @@ test("an account at servers named by hand is added, after a wrong server and a w
   const name = await driver.wait(until.elementLocated(By.css('details.identity input[autocomplete="name"]')), 5_000);
   assert.equal(await name.getAttribute("value"), "Jane Doe", "the name asked for while signing in");
 });
+
+test("a view says when an account needs a new sign-in to fill it, starts that, and can hide it", async () => {
+  // As if the account came from before its provider served contacts.
+  await driver.executeScript(`
+    const real = window.fetch;
+    window.fetch = async (url, ...rest) => {
+      const answer = await real(url, ...rest);
+      if (!String(url?.url ?? url).endsWith("list_accounts")) return answer;
+      const accounts = (await answer.json()).map((a) => ({ ...a, signInFor: ["contacts.store"] }));
+      return new Response(JSON.stringify(accounts), { status: answer.status, headers: answer.headers });
+    };
+  `);
+  const sheets = () => driver.findElements(By.css("dialog[open]"));
+  // The test before leaves the accounts open.
+  await driver.findElement(By.css('dialog[open] button[aria-label="Close"]')).click();
+  await driver.wait(async () => !(await sheets()).length, 5_000);
+  await driver.findElement(By.css('nav.rail button[aria-label="Accounts"]')).click();
+  await driver.wait(until.elementLocated(By.css("dialog[open] .again button.primary")), 10_000);
+  await driver.findElement(By.css('dialog[open] button[aria-label="Close"]')).click();
+  await driver.wait(async () => !(await sheets()).length, 5_000);
+
+  assert.equal((await driver.findElements(By.css(".view:not([hidden]) .signin"))).length, 0, "the mail view does not need it");
+  await driver.findElement(By.css('nav.rail button[aria-label="Contacts"]')).click();
+  const notice = await driver.wait(until.elementLocated(By.css(".view:not([hidden]) .signin")), 10_000);
+  assert.match(await notice.getText(), /Contacts from jane@nowhere\.invalid\. Sign in once more/);
+  await notice.findElement(By.css("button.primary")).click();
+  await driver.wait(until.elementLocated(By.css('dialog[open][aria-labelledby="add-account-title"]')), 10_000);
+  assert.equal(await (await input('[autocomplete="email"]')).getAttribute("value"), "jane@nowhere.invalid");
+  await driver.findElement(By.css('dialog[aria-labelledby="add-account-title"] button[aria-label="Close"]')).click();
+  await driver.wait(async () => !(await sheets()).length, 5_000, "back to the view, past the accounts");
+  await notice.findElement(By.css('button[aria-label="Close"]')).click();
+  await driver.wait(async () => !(await driver.findElements(By.css(".signin"))).length, 5_000);
+});

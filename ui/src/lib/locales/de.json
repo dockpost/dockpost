@@ -226,7 +226,7 @@
   "accounts.dav": "Server für Kalender und Kontakte, falls es ein anderer ist",
   "accounts.davFound": "Kalender und Kontakte: {host}",
   "accounts.davRefused": "{name} ist verbunden, aber {host} hat die Anmeldung für Kalender und Kontakte abgelehnt. Bei manchen Anbietern müssen sie erst in den Einstellungen eingeschaltet werden. Füge das Konto danach noch einmal hinzu.",
-  "accounts.signInFor": "Nach einer neuen Anmeldung bringt dieses Konto auch: {what}",
+  "accounts.signInNeeded": "Noch nicht freigegeben: {what} von {account}. Melde dich einmal neu an, um das zu erlauben. Das Konto bleibt, wie es ist.",
   "accounts.signInAgain": "Neu anmelden",
   "store.pick": "Wähle ein Add-on, um zu sehen, was es kann.",
   "search.contacts": "Kontakte"

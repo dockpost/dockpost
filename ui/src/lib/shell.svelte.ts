@@ -2,7 +2,7 @@ import type { ShellMessage } from "@dockpost/sdk/protocol";
 
 import type { AddonView } from "./addons";
 import type { Command } from "./commands";
-import type { AvailableUpdate, RegistryIndex } from "./core";
+import type { AccountView, AvailableUpdate, RegistryIndex } from "./core";
 
 /** An add-on's entry in the rail, the docking point for switching between add-ons. */
 export interface RailEntry {
@@ -18,6 +18,9 @@ export const shell = $state({
   commands: [] as Command[],
   paletteOpen: false,
   sheet: null as "accounts" | "settings" | null,
+  accounts: [] as AccountView[],
+  /** The account the accounts sheet signs in to again as it opens. */
+  signIn: null as string | null,
   /** Whether the add-on store shows in place of the active view. */
   store: false,
   /** The registry's index as last read. */

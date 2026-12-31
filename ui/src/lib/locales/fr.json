@@ -228,7 +228,7 @@
   "accounts.dav": "Serveur des calendriers et contacts, s'il est différent",
   "accounts.davFound": "Calendriers et contacts : {host}",
   "accounts.davRefused": "{name} est connecté, mais {host} a refusé la connexion pour les calendriers et contacts. Certains fournisseurs demandent de les activer d'abord dans leurs paramètres. Ajoutez ensuite le compte une nouvelle fois.",
-  "accounts.signInFor": "Après une nouvelle connexion, ce compte peut aussi apporter : {what}",
+  "accounts.signInNeeded": "Pas encore autorisé : {what} de {account}. Reconnectez-vous une fois pour l’autoriser. Le compte reste tel quel.",
   "accounts.signInAgain": "Se reconnecter",
   "store.pick": "Choisissez un module pour voir ce qu'il fait.",
   "search.contacts": "Contacts"
