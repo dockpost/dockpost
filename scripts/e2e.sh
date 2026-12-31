@@ -65,7 +65,8 @@ echo "a changed update" > "$fixtures/update.bin"
 export DOCKPOST_E2E_APP="$target/debug/dockpost" DOCKPOST_E2E_FIXTURES="$fixtures"
 export LANG=en_US.UTF-8 LANGUAGE=en
 session=$(mktemp -d)
-trap 'rm -rf "$session"' EXIT
+# The portal may still have its folder of documents mounted there; what stays behind fails no test.
+trap 'fusermount3 -uqz "$session/run/doc" 2>/dev/null || true; rm -rf --one-file-system "$session" || true' EXIT
 # Without WAYLAND_DISPLAY and with GDK_BACKEND=x11, GTK draws into Xvfb even in a
 # Wayland session, instead of opening the app's windows on the user's desktop. Without
 # the desktop's name, xdg-desktop-portal falls back to its GTK backend at once instead
