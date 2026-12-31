@@ -7,3 +7,9 @@ useDefault = true
 targetRules = ["generic-api-key"]
 regexTarget = "secret"
 regexes = ['''^RW[A-Za-z0-9+/]{54}$''']
+
+# The password of the throwaway servers that scripts/*-test-server.sh start on localhost.
+[[allowlists]]
+targetRules = ["curl-auth-user"]
+regexTarget = "match"
+regexes = ['''jane:dockpost-test\b''']

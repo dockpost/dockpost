@@ -1988,6 +1988,20 @@ fn graph_server() -> FakeServer {
         .route(&format!("POST {GRAPH}/$batch"), 200, None, &batch.to_string())
         .route(&format!("GET {GRAPH}/me/calendars"), 200, None, r#"{"value":[]}"#)
         .route(&format!("GET {GRAPH}/me/todo/lists"), 200, None, r#"{"value":[]}"#)
+        .route(&format!("GET {GRAPH}/me/contactFolders?$top=100"), 200, None, r#"{"value":[]}"#)
+        .route(&format!("GET {GRAPH}/me/contacts?$select=id&$top=1"), 200, None, r#"{"value":[]}"#)
+        .route(
+            &format!("GET {GRAPH}/me/contacts?$select=id,changeKey&$top=500"),
+            200,
+            None,
+            r#"{"value":[{"id":"C1","changeKey":"1"}]}"#,
+        )
+        .route(
+            &format!("GET {GRAPH}/me/contacts?$top=200"),
+            200,
+            None,
+            r#"{"value":[{"id":"C1","displayName":"Sam Sender"}]}"#,
+        )
         .route(
             &delta("AQMkInbox"),
             200,
@@ -2640,8 +2654,9 @@ async fn signs_in_to_outlook_with_the_registered_app() {
     };
     assert_eq!(token_endpoint, &token[5..]);
     assert_eq!(refresh_token.unwrap().expose(), "M.C5-rt");
-    let (me, authorization) = core.http.requests().pop().unwrap();
-    assert!(me.starts_with(&format!("GET {GRAPH}/me?")));
+    let me = format!("GET {GRAPH}/me?");
+    let requests = core.http.requests();
+    let (_, authorization) = requests.iter().find(|(r, _)| r.starts_with(&me)).unwrap();
     assert_eq!(authorization.as_deref(), Some("Bearer EwBo-at"));
 }
 

@@ -2116,8 +2116,9 @@ mod tests {
     #[test]
     fn a_provider_without_mail_store_signs_in_but_serves_no_mail() {
         let component = Component::new(engine(), JMAP_COMPONENT).unwrap();
-        let manifest =
-            JMAP_MANIFEST.replace(r#"["mail.store", "calendar.store", "tasks.store"]"#, "[]");
+        let provides = |line: &&str| !line.starts_with("provides");
+        let manifest: Vec<_> = JMAP_MANIFEST.lines().filter(provides).collect();
+        let manifest = manifest.join("\n");
 
         let provider =
             Provider::<crate::ReqwestTransport>::load(&manifest, &component, Limits::PROVIDER)
