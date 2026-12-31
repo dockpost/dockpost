@@ -20,7 +20,7 @@ const PINNED = {
   "dockpost.contacts": "0.1.0",
   "dockpost.newsletters": "0.1.0",
   "dockpost.jmap": "0.12.0",
-  "dockpost.graph": "0.11.0",
+  "dockpost.graph": "0.12.0",
   "dockpost.imap": "0.2.0",
 };
 // A local build of one, such as DOCKPOST_LOCAL_ADDONS=../dockcalendar/dist, replaces its package.

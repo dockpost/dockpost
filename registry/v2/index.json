@@ -1130,6 +1130,23 @@
           "changes": [
             "Contacts; accounts from before show them after signing in again"
           ]
+        },
+        {
+          "version": "0.12.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.12.0/dockpost.graph-0.12.0.zip",
+          "sha256": "608aebe99083f117145541785294f1e06253f785684d3a1c96c469f5194475aa",
+          "requires": [
+            "dockpost.provider ^1.12"
+          ],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "New mail shows within seconds; accounts from before have this after signing in again"
+          ]
         }
       ]
     },
