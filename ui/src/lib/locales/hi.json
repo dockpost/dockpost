@@ -91,7 +91,7 @@
   "addons.title": "ऐड-ऑन",
   "addons.fromFile": "फ़ाइल से इंस्टॉल करें…",
   "addons.remove": "हटाएँ",
-  "addons.confirmRemove": "इसे डेटा सहित हटाएँ?",
+  "addons.confirmRemove": "{title} को डेटा सहित हटाएँ?",
   "addons.removed": "{title} हटाया गया",
   "addons.installed": "{title} {version} इंस्टॉल किया गया",
   "addons.consent": "{title} इंस्टॉल करें",
@@ -218,5 +218,15 @@
   "notice.several": "{count} नए संदेश",
   "notice.noSubject": "(कोई विषय नहीं)",
   "notice.noTitle": "(कोई शीर्षक नहीं)",
-  "notice.running": "Dockpost चलता रहता है और आपको नई मेल की सूचना देता है। आप इसे सेटिंग में बंद कर सकते हैं।"
+  "notice.running": "Dockpost चलता रहता है और आपको नई मेल की सूचना देता है। आप इसे सेटिंग में बंद कर सकते हैं।",
+  "permission.contacts:read": "आपके संपर्क पढ़ना",
+  "permission.contacts:write": "आपके संपर्क बदलना",
+  "search.folders": "फ़ोल्डर",
+  "accounts.dav": "कैलेंडर और संपर्कों का सर्वर, यदि वह अलग हो",
+  "accounts.davFound": "कैलेंडर और संपर्क: {host}",
+  "accounts.davRefused": "{name} जुड़ गया है, लेकिन {host} ने कैलेंडर और संपर्कों के लिए साइन-इन अस्वीकार कर दिया। कुछ प्रदाताओं की सेटिंग में इन्हें पहले चालू करना होता है। उसके बाद खाता फिर से जोड़ें।",
+  "accounts.signInFor": "दोबारा साइन इन करने पर इस खाते से यह भी मिलेगा: {what}",
+  "accounts.signInAgain": "फिर से साइन इन करें",
+  "store.pick": "कोई ऐड-ऑन चुनें और देखें कि वह क्या करता है।",
+  "search.contacts": "संपर्क"
 }

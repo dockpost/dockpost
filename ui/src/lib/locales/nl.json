@@ -91,7 +91,7 @@
   "addons.title": "Add-ons",
   "addons.fromFile": "Installeren uit bestand…",
   "addons.remove": "Verwijderen",
-  "addons.confirmRemove": "Verwijderen met alle gegevens?",
+  "addons.confirmRemove": "{title} verwijderen met alle gegevens?",
   "addons.removed": "{title} verwijderd",
   "addons.installed": "{title} {version} geïnstalleerd",
   "addons.consent": "{title} installeren",
@@ -218,5 +218,15 @@
   "notice.several": "{count} nieuwe berichten",
   "notice.noSubject": "(geen onderwerp)",
   "notice.noTitle": "(geen titel)",
-  "notice.running": "Dockpost blijft actief en waarschuwt je bij nieuwe e-mail. Je kunt dat in de instellingen uitschakelen."
+  "notice.running": "Dockpost blijft actief en waarschuwt je bij nieuwe e-mail. Je kunt dat in de instellingen uitschakelen.",
+  "permission.contacts:read": "Je contacten te lezen",
+  "permission.contacts:write": "Je contacten te wijzigen",
+  "search.folders": "Mappen",
+  "accounts.dav": "Server voor agenda's en contacten, als dat een andere is",
+  "accounts.davFound": "Agenda's en contacten: {host}",
+  "accounts.davRefused": "{name} is verbonden, maar {host} weigerde de aanmelding voor agenda's en contacten. Bij sommige providers moet je ze eerst in de instellingen aanzetten. Voeg het account daarna nog een keer toe.",
+  "accounts.signInFor": "Na opnieuw aanmelden biedt dit account ook: {what}",
+  "accounts.signInAgain": "Opnieuw aanmelden",
+  "store.pick": "Kies een add-on om te zien wat die doet.",
+  "search.contacts": "Contacten"
 }

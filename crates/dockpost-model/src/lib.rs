@@ -1,4 +1,4 @@
-//! The provider-neutral model of mail, calendars and tasks.
+//! The provider-neutral model of mail, calendars, tasks and contacts.
 //!
 //! Every provider (JMAP, Microsoft Graph, …) maps its objects to these types, so
 //! modules such as the mail view never see provider differences. Each object
@@ -8,9 +8,10 @@
 
 pub use jiff::Timestamp;
 pub use jiff::tz::TimeZone;
+use serde::{Deserialize, Serialize};
 
 /// The core's own ID for an account, stable across sign-ins.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 pub struct AccountId(pub String);
 
 /// A sign-in, served by a provider add-on; what it offers is up to the provider.
@@ -173,4 +174,82 @@ pub struct Task {
     pub due: Option<Date>,
     pub done: bool,
     pub important: bool,
+}
+
+/// An address book of an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddressBook {
+    pub account: AccountId,
+    #[serde(rename = "id")]
+    pub remote_id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub read_only: bool,
+}
+
+/// A contact, as views get it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Contact {
+    pub account: AccountId,
+    #[serde(rename = "id")]
+    pub remote_id: String,
+    pub book: String,
+    #[serde(flatten)]
+    pub person: Person,
+    /// The server keeps more about them than `person` can say.
+    pub more: bool,
+}
+
+/// What a contact says; what it does not say is empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct Person {
+    pub name: String,
+    pub given: String,
+    pub surname: String,
+    pub company: String,
+    pub job_title: String,
+    pub emails: Vec<Entry>,
+    pub phones: Vec<Entry>,
+    pub addresses: Vec<Postal>,
+    /// ISO 8601: `1980-02-29`, or `--02-29` without the year.
+    pub birthday: String,
+    pub notes: String,
+}
+
+/// What an address or number is for. `Mobile` is for phone numbers only.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Label {
+    Home,
+    Work,
+    Mobile,
+    #[default]
+    Other,
+}
+
+/// An email address or a phone number.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    /// The provider's own name for it within the contact; empty for a new one.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub label: Label,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Postal {
+    /// As in `Entry`.
+    pub id: String,
+    pub label: Label,
+    pub street: String,
+    pub postcode: String,
+    pub town: String,
+    pub region: String,
+    pub country: String,
 }

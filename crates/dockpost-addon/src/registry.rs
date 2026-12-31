@@ -547,7 +547,7 @@ mod tests {
         };
         let fits = ("1.0.0", r#""requires": ["mail.store ^1"]"#);
         let newer_contract = ("1.1.0", r#""requires": ["mail.store ^1.99"]"#);
-        let unknown_contract = ("1.2.0", r#""requires": ["contacts.store ^1"]"#);
+        let unknown_contract = ("1.2.0", r#""requires": ["notes.store ^1"]"#);
         let unknown_permission = ("1.3.0", r#""permissions": ["mail:everything"]"#);
         assert_eq!(
             listed(&[fits, newer_contract, unknown_contract, unknown_permission]),

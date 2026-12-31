@@ -75,9 +75,12 @@ impl Credentials {
         }
     }
 
-    /// Whether they are for servers a provider reaches over `connections`.
-    pub(crate) fn has_servers(&self) -> bool {
-        matches!(self, Self::Basic { servers, .. } if !servers.is_empty())
+    /// The services they are for besides the account's own server, and their URLs.
+    pub(crate) fn servers(&self) -> &[(String, Url)] {
+        match self {
+            Self::Basic { servers, .. } => servers,
+            Self::OAuth { .. } => &[],
+        }
     }
 
     /// True for OAuth credentials that expire within a minute and can be refreshed.

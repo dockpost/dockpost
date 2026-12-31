@@ -93,7 +93,7 @@
   "addons.title": "Дополнения",
   "addons.fromFile": "Установить из файла…",
   "addons.remove": "Удалить",
-  "addons.confirmRemove": "Удалить вместе с данными?",
+  "addons.confirmRemove": "Удалить {title} вместе с данными?",
   "addons.removed": "Дополнение {title} удалено",
   "addons.installed": "Дополнение {title} {version} установлено",
   "addons.consent": "Установить {title}",
@@ -225,5 +225,15 @@
   "notice.several.other": "{count} нового сообщения",
   "notice.noSubject": "(без темы)",
   "notice.noTitle": "(без названия)",
-  "notice.running": "Dockpost продолжает работать и сообщает о новой почте. Это можно отключить в настройках."
+  "notice.running": "Dockpost продолжает работать и сообщает о новой почте. Это можно отключить в настройках.",
+  "permission.contacts:read": "Читать ваши контакты",
+  "permission.contacts:write": "Изменять ваши контакты",
+  "search.folders": "Папки",
+  "accounts.dav": "Сервер календарей и контактов, если он другой",
+  "accounts.davFound": "Календари и контакты: {host}",
+  "accounts.davRefused": "Учётная запись {name} подключена, но {host} отклонил вход для календарей и контактов. У некоторых провайдеров их нужно сначала включить в настройках. Затем добавьте учётную запись ещё раз.",
+  "accounts.signInFor": "После повторного входа эта учётная запись предложит также: {what}",
+  "accounts.signInAgain": "Войти снова",
+  "store.pick": "Выберите дополнение, чтобы узнать, что оно делает.",
+  "search.contacts": "Контакты"
 }

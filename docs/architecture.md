@@ -73,7 +73,7 @@ flowchart TB
         modules["Modules<br/>calendar, tasks, contacts"]
         providers["Providers<br/>JMAP, Microsoft Graph"]
     end
-    contracts["Contracts (versioned)<br/>mail.store · calendar.store · tasks.store · events · docking points"]
+    contracts["Contracts (versioned)<br/>mail.store · calendar.store · tasks.store · contacts.store · events · docking points"]
     subgraph core["Core (Rust, trusted)"]
         shell[Shell]
         host[Add-on host]
@@ -139,7 +139,8 @@ the public API, so whatever they can do, a third-party add-on can do too.
 ### Contracts and slots
 
 - A **contract** is a versioned interface (semver), for example
-  `mail.store ^1`, `calendar.store ^1`, `tasks.store ^1`.
+  `mail.store ^1`, `calendar.store ^1`, `tasks.store ^1`,
+  `contacts.store ^1`.
 - **Providers** implement data contracts (`mail.store`, `calendar.store`, …)
   for one backend.
 - **Modules** consume data contracts and contribute UI (mail, calendar,
@@ -313,8 +314,9 @@ number on a view's rail icon; the app's icon shows their sum where the system ha
 badges (not on Windows). The top bar's
 search also asks the core, which looks through the cache of every account that
 uses the kind (subject, addresses and text of emails; title, place and notes
-of events; title and notes of tasks), then has the mail servers search. Picking a result shows the view that
-provides `mail.view`, `calendar.view` or `tasks.view` and sends it a `show`
+of events; title and notes of tasks; everything a contact says) and the names of mail
+folders, then has the mail servers search. Picking a result shows the view that
+provides `mail.view`, `calendar.view`, `tasks.view` or `contacts.view` and sends it a `show`
 event with the item. A view has
 no `localStorage` of its own (its origin is opaque), so the core keeps its
 settings: `storage.get` and `storage.set` need no permission and see only
@@ -448,6 +450,8 @@ to, so modules never see provider differences:
   providers serve them through `calendar-store` in `wit/provider.wit`
 - `TaskList`, `Task` (title, notes, due day, done, important), served
   through `tasks-store` in `wit/provider.wit`
+- `AddressBook`, `Contact` ([ADR 25](decisions/0025-contacts-are-a-contract-of-their-own.md)),
+  served through `contacts-store` in `wit/provider.wit`
 - Every object carries its provider ID and a sync state, so changes map back
   to the right backend.
 
@@ -490,7 +494,8 @@ The app cancels the navigation a click on it starts, so the frame stays put.
 On Windows Tauri does not report navigations of frames; there the request
 reaches the app, which answers 204. The shell then shows the real target, with
 a warning for internationalised (`xn--`) domains, and opens only `http`,
-`https` and `mailto` links. Remote
+`https` and `mailto` links. In the dark
+theme a message gets a dark page unless it sets colours of its own. Remote
 images are removed unless the sender is trusted, and the view is told so it
 can offer to trust the sender (`mail.allowRemoteContent`, which needs
 `mail:write`). The rendered page is kept under a random token, and the app
@@ -596,12 +601,17 @@ connection. For JMAP it works like this:
    the provider says an event is a change (JMAP: a `StateChange` for the
    account's mail). Events that arrive during a sync are coalesced into one
    follow-up sync.
-4. **Fallback:** a server without EventSource is polled every five minutes.
+4. **Fallback:** a server without EventSource is asked for mail every minute, for the rest
+   every five.
    A failed connection is retried after 15 seconds, doubling up to five
    minutes, and every retry starts with a sync, so no change waits for push.
 
 The window reads only the cache and hears from the watcher when an account
 has synced or failed to.
+
+**Snoozed messages** wait in a folder on the server, and this device keeps the time
+([ADR 26](decisions/0026-snoozed-messages-wait-in-a-folder-the-device-knows-the-time.md)). Every 20 seconds
+the app has the core bring back those that are due.
 
 **Outbox.** Every local change waits in the cache's outbox until the server
 has it. That covers flags, moves, removed drafts and messages to send.

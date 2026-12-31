@@ -10,4 +10,5 @@ publish = false
 [dependencies]
 rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl", "fallible_uint", "functions", "hooks", "limits"] }
 dockpost-model = { path = "../dockpost-model" }
+serde_json = "1.0.157"
 thiserror = "2.0.21"

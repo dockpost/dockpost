@@ -1,11 +1,12 @@
-//! Finding emails, events and tasks by the words they contain, across accounts.
+//! Finding emails, events, tasks and contacts by the words they contain, across accounts.
 
-use dockpost_model::{AccountId, Email, Event, Task, Timestamp};
+use dockpost_model::{AccountId, Contact, Email, Event, Task, Timestamp};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, params_from_iter};
 
 use crate::{
-    Cache, EMAIL_COLUMNS, EVENT_COLUMNS, Error, TASK_COLUMNS, email_row, event_row, task_row,
+    CONTACT_COLUMNS, Cache, EMAIL_COLUMNS, EVENT_COLUMNS, Error, TASK_COLUMNS, contact_row,
+    email_row, event_row, task_row,
 };
 
 /// Text as the search compares it: lower case by Unicode's rules, where SQLite's own
@@ -51,8 +52,9 @@ fn matching(words: &[&str], tests: &[&str], accounts: &[AccountId]) -> (String, 
 }
 
 impl Cache {
-    /// The newest emails of `accounts` whose subject, preview, senders, recipients or stored
-    /// body contain every word.
+    /// The emails of `accounts` whose subject, preview, senders, recipients or stored body
+    /// contain every word: first those whose subject is just that, then those whose subject
+    /// has several words in a row, each the newest first.
     pub fn search_emails(
         &self,
         words: &[&str],
@@ -62,7 +64,7 @@ impl Cache {
         if words.is_empty() || accounts.is_empty() {
             return Ok(Vec::new());
         }
-        let (clause, values) = matching(
+        let (clause, mut values) = matching(
             words,
             &[
                 "fold(subject) LIKE {w}",
@@ -76,9 +78,14 @@ impl Cache {
             ],
             accounts,
         );
+        values.push(fold(&words.join(" ")));
+        let phrase = values.len();
+        let several = words.len() > 1;
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {EMAIL_COLUMNS}, email.account FROM email WHERE {clause}
-             ORDER BY received_at_ms DESC, remote_id LIMIT {limit}"
+             ORDER BY fold(trim(subject)) = ?{phrase} DESC,
+                      ({several} AND instr(fold(subject), ?{phrase}) > 0) DESC,
+                      received_at_ms DESC, remote_id LIMIT {limit}"
         ))?;
         let rows = stmt.query_map(params_from_iter(&values), |row| {
             email_row(&AccountId(row.get(11)?), row)
@@ -177,6 +184,62 @@ impl Cache {
              ORDER BY done, due IS NULL, due, title, remote_id LIMIT {limit}"
         ))?;
         let rows = stmt.query_map(params_from_iter(&values), task_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Contacts of `accounts` that contain every word, by name.
+    pub fn search_contacts(
+        &self,
+        words: &[&str],
+        accounts: &[AccountId],
+        limit: u64,
+    ) -> Result<Vec<Contact>, Error> {
+        if words.is_empty() || accounts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (clause, values) = matching(
+            words,
+            &["EXISTS (SELECT 1 FROM json_tree(person)
+                 WHERE type = 'text' AND key NOT IN ('id', 'label') AND fold(atom) LIKE {w})"],
+            accounts,
+        );
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {CONTACT_COLUMNS} FROM contact WHERE {clause}
+             ORDER BY fold(person ->> 'name'), remote_id LIMIT {limit}"
+        ))?;
+        let rows = stmt.query_map(params_from_iter(&values), contact_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The email addresses of contacts of `accounts` whose name, company or address contains
+    /// every word, as name and address.
+    pub fn people_in_contacts(
+        &self,
+        words: &[&str],
+        accounts: &[AccountId],
+        limit: u64,
+    ) -> Result<Vec<(Option<String>, String)>, Error> {
+        if words.is_empty() || accounts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (clause, values) = matching(
+            words,
+            &[
+                "fold(person ->> 'name') LIKE {w}",
+                "fold(person ->> 'company') LIKE {w}",
+                "fold(e.value ->> 'value') LIKE {w}",
+            ],
+            accounts,
+        );
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT person ->> 'name', e.value ->> 'value'
+             FROM contact, json_each(person, '$.emails') e WHERE {clause}
+             GROUP BY lower(e.value ->> 'value')
+             ORDER BY fold(person ->> 'name'), e.key LIMIT {limit}"
+        ))?;
+        let rows = stmt.query_map(params_from_iter(&values), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 }

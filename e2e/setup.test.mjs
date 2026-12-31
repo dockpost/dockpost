@@ -54,7 +54,7 @@ test("a first start walks through the setup, and the store and the accounts step
   await open("dialog.setup");
   assert.equal(await title(), "Your accounts");
 
-  await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Start using Dockpost"]')).click();
+  await driver.findElement(By.xpath('//dialog[contains(@class,"setup")]//button[normalize-space(.)="Skip setup"]')).click();
   await driver.wait(async () => !(await driver.findElements(By.css("dialog.setup[open]"))).length, 5_000);
   assert.equal(await driver.executeScript('return localStorage.getItem("dockpost.setup")'), "done");
 });

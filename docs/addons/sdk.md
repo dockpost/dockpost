@@ -61,13 +61,15 @@ names what the account can do beyond that: `folders` and `rules`.
 ### mail.mailboxes()
 
 `(account: string): Promise<Mailbox[]>` · `mail:read`. An account's folders with their
-`role` (`inbox`, `archive`, `drafts`, `sent`, `junk`, `trash` or null), counts and order.
+`role` (`inbox`, `archive`, `drafts`, `sent`, `junk`, `trash` or null), counts and order. Since
+`mail.store` 1.11 the folder that [`mail.snooze()`](#mailsnooze) uses has the role `snoozed`.
 
 ### mail.people()
 
 `(query: string): Promise<Address[]>` · `mail:read`. Since `mail.store` 1.6. People from the
 mail on this device whose name or address contains every word of `query`, such as to complete
 an address while the user types it: at most eight, those the user wrote to most often first.
+An add-on that also has `contacts:read` gets matching contacts before them (since 1.11).
 
 ### mail.emails()
 
@@ -87,7 +89,9 @@ unless they are in the mailbox itself.
 `mail:read`. The message rendered and sanitized. Load its `url` into an iframe with
 `sandbox=""`. `remoteBlocked` says that remote images were left out. Null if the server
 no longer has the message. `loadRemote: true` loads its remote images this once, without
-trusting the sender (since `mail.store` 1.1).
+trusting the sender (since `mail.store` 1.1). `dark: true` puts it on a dark page (since 1.11),
+for a view that shows the dark theme; a message that sets colours of its own stays on a white one,
+since nobody can tell whether it would still be readable.
 
 ### mail.content()
 
@@ -151,6 +155,39 @@ Sets flags on many emails of one account, given by ID. The device knows of all o
 so `mail.emails()` and `mail.mailboxes()` answer accordingly while the server is still being
 told. Resolves when that is done, or at once when offline. Rejects if the server refused any;
 those have their old flags again.
+
+### mail.move()
+
+`({ account, emails, from?, to }): Promise<void>` · `mail:write`. Since `mail.store` 1.11. Moves many
+emails of one account at once into the mailbox `to` and out of `from`; they keep the other
+mailboxes they are in, except when they go into the trash or junk. It answers as `mail.mark()` does:
+the device knows at once, and what the server refuses is back where it was.
+
+### mail.snooze()
+
+`({ account, emails, until }): Promise<void>` · `mail:write`. Since `mail.store` 1.11. Moves emails
+into the folder with the role `snoozed`, which it creates on first use, until `until` (RFC 3339) or
+until someone answers in their conversation. Then they are back where they were, unread and at
+the top, and Dockpost notifies the user. It has to run at that time; otherwise they come
+back at its next start, so tell the user that. An email that waits already gets the new time.
+`Email.snoozedUntil` says until when one waits, or when it came back. A message snoozed on another
+device has no time here
+([ADR 26](../decisions/0026-snoozed-messages-wait-in-a-folder-the-device-knows-the-time.md)).
+
+### mail.unsnooze()
+
+`({ account, emails }): Promise<void>` · `mail:write`. Since `mail.store` 1.11. Brings snoozed emails
+back now, as they are.
+
+### mail.newsletters()
+
+`(): Promise<{ newsletters, complete }>` · `mail:read`. Since `mail.store` 1.11. The senders of the
+last year's mail whose newest message can be unsubscribed from, over all accounts, each
+`{ account, address, name, count, last, email }`. The first call knows few of them: unless
+`complete`, Dockpost asks the servers in the background, and
+[`mail.newsletters`](#mailnewsletters-1) events say when to call again. After an event with an
+`error`, call again only when the user asks to. To leave one, pass its `email` to
+[`mail.canUnsubscribe()`](#mailcanunsubscribe) and `mail.unsubscribe()`.
 
 ### mail.remove()
 
@@ -357,6 +394,35 @@ its list.
 
 `({ account, id }): Promise<void>` · `tasks:write`.
 
+## contacts
+
+Since 1.14, with the contract `contacts.store`. Address books and contacts of every account that
+offers them ([ADR 25](../decisions/0025-contacts-are-a-contract-of-their-own.md)).
+
+### contacts.books()
+
+`(): Promise<AddressBook[]>` · `contacts:read`. With `isDefault` and `readOnly`.
+
+### contacts.contacts()
+
+`(): Promise<Contact[]>` · `contacts:read`. All of them, by name. `more` says that the server knows
+something Dockpost does not show, such as a photo; changing the contact leaves it alone.
+
+### contacts.create()
+
+`({ account, book, contact: ContactDetails }): Promise<{ id }>` · `contacts:write`. It needs a name, a
+company or an email address. Without `name`, the full name comes from `given` and `surname`.
+
+### contacts.update()
+
+`({ account, id, contact: ContactDetails }): Promise<void>` · `contacts:write`. Changes only the
+fields that `contact` names. A list such as `emails` replaces the old one: keep the `id` of the
+entries that stay, so that what the server knows about them stays too.
+
+### contacts.remove()
+
+`({ account, id }): Promise<void>` · `contacts:write`. Nothing brings it back, so ask first.
+
 ## storage
 
 This add-on's own settings, kept by the core and seen by no other add-on. No
@@ -439,6 +505,16 @@ succeeded. Load again.
 
 `{ account, error }`. The same for tasks.
 
+### contacts.synced
+
+`{ account, error }`. The same for contacts.
+
+### mail.newsletters
+
+`{ account, error }`. Since `mail.store` 1.11. Follows a
+[`mail.newsletters()`](#mailnewsletters) that was not `complete`: more is known about this account's
+senders, or its server could not be asked and `error` says why.
+
 ### command
 
 `{ id }`. The user ran one of this view's palette commands.
@@ -456,10 +532,12 @@ already shows this view.
 ### show
 
 The user picked a result of the top bar's search, and the shell shows this view.
-A view that provides `mail.view` gets `{ kind: "email", account, email }`, one
-providing `calendar.view` gets `{ kind: "event", event }`, and one providing
-`tasks.view` gets `{ kind: "task", task }`. The items have the shapes the SDK's
-calls return. Show the item, such as by opening its folder and the message.
+A view that provides `mail.view` gets `{ kind: "email", account, email }` or, for a folder,
+`{ kind: "mailbox", account, mailbox }` (since 1.14), one providing `calendar.view` gets
+`{ kind: "event", event }`, one providing `tasks.view` `{ kind: "task", task }`, and one
+providing `contacts.view` `{ kind: "contact", contact }` (since 1.14). The items have the shapes
+the SDK's calls return. Show the item, such as by opening its folder and the message. Do nothing
+for a `kind` you do not know.
 
 ### windowClosed
 

@@ -1,7 +1,7 @@
 # Writing a provider
 
 A provider connects Dockpost to a kind of server. It signs accounts in and serves their
-mail, calendars or tasks. The core caches what it serves, and views read from that
+mail, calendars, tasks or contacts. The core caches what it serves, and views read from that
 cache through the SDK. Views never talk to a provider directly.
 
 A provider is a [WebAssembly component](https://component-model.bytecodealliance.org/)
@@ -27,20 +27,22 @@ matches the contracts the provider serves:
 | `calendar-provider` | `account`, `calendar-store` | `calendar.store` |
 | `calendar-reminders-provider` | `account`, `calendar-store`, `calendar-reminders` | `calendar.store` |
 | `tasks-provider` | `account`, `tasks-store` | `tasks.store` |
+| `contacts-provider` | `account`, `contacts-store` | `contacts.store` |
 | `mail-and-calendar-provider` | `account`, `mail-store`, `calendar-store` | both |
-| `groupware-provider` | all four | all three |
+| `groupware-provider` | `account`, `mail-store`, `calendar-store`, `tasks-store` | all three |
 | `mail-html-provider` | `account`, `mail-store`, `mail-html` | `mail.store` |
 | `mail-attachments-provider` | `account`, `mail-store`, `mail-attachments` | `mail.store` |
 | `mail-files-provider` | `account`, `mail-store`, `mail-files` | `mail.store` |
 | `mail-recipients-provider` | `account`, `mail-store`, `mail-recipients` | `mail.store` |
 | `mail-headers-provider` | `account`, `mail-store`, `mail-headers` | `mail.store` |
+| `mail-headers-many-provider` | `account`, `mail-store`, `mail-headers-many` | `mail.store` |
 | `mail-bodies-provider` | `account`, `mail-store`, `mail-bodies` | `mail.store` |
 | `mail-search-provider` | `account`, `mail-store`, `mail-search` | `mail.store` |
 | `mail-embedded-provider` | `account`, `mail-store`, `mail-embedded` | `mail.store` |
 | `mail-attachment-data-provider` | `account`, `mail-store`, `mail-attachment-data` | `mail.store` |
 | `mail-watch-provider` | `account`, `mail-store`, `mail-watch` | `mail.store` |
 
-Every world imports `http`, `connections` (since 1.9) and `database`, and exports `account`. The stores share
+Every world imports `http`, `connections` (since 1.9), `servers` (since 1.11) and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
 
 A mail provider that can send HTML also exports `mail-html` (since 1.1); one that serves
@@ -54,26 +56,29 @@ its text. Since 1.8, `mail-folders` creates, renames, moves and removes folders,
 has the server sort incoming mail
 ([ADR 20](../decisions/0020-rules-run-on-the-server-and-foreign-ones-stay.md)). Since 1.9, `mail-attachment-data` reads attachments that have no URL, and
 `mail-watch` waits for new mail over the provider's own connection. Since 1.10, `calendar-reminders` reads and writes the
-reminders of events. To add them to a world that serves more, write the world inline:
+reminders of events. Since 1.11, `contacts-store` serves contacts, and `mail-headers-many` returns the
+headers of many emails at once, which Dockpost needs to list newsletters. To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.10.0;
-            export dockpost:provider/mail-html@1.10.0;
-            export dockpost:provider/mail-attachments@1.10.0;
-            export dockpost:provider/mail-files@1.10.0;
-            export dockpost:provider/mail-recipients@1.10.0;
-            export dockpost:provider/mail-headers@1.10.0;
-            export dockpost:provider/mail-bodies@1.10.0;
-            export dockpost:provider/mail-search@1.10.0;
-            export dockpost:provider/mail-embedded@1.10.0;
-            export dockpost:provider/mail-folders@1.10.0;
-            export dockpost:provider/mail-rules@1.10.0;
-            export dockpost:provider/mail-attachment-data@1.10.0;
-            export dockpost:provider/mail-watch@1.10.0;
+            include dockpost:provider/groupware-provider@1.11.0;
+            export dockpost:provider/mail-html@1.11.0;
+            export dockpost:provider/mail-attachments@1.11.0;
+            export dockpost:provider/mail-files@1.11.0;
+            export dockpost:provider/mail-recipients@1.11.0;
+            export dockpost:provider/mail-headers@1.11.0;
+            export dockpost:provider/mail-bodies@1.11.0;
+            export dockpost:provider/mail-search@1.11.0;
+            export dockpost:provider/mail-embedded@1.11.0;
+            export dockpost:provider/mail-folders@1.11.0;
+            export dockpost:provider/mail-rules@1.11.0;
+            export dockpost:provider/mail-attachment-data@1.11.0;
+            export dockpost:provider/mail-watch@1.11.0;
+            export dockpost:provider/mail-headers-many@1.11.0;
+            export dockpost:provider/contacts-store@1.11.0;
         }
     ",
     path: "wit",
@@ -183,6 +188,16 @@ ports 143 and 587. A port in the URL replaces these. For an address, the core tr
 4. `imap.` and `mail.` for receiving, `smtp.` and `mail.` for sending, if they answer with a valid
    certificate
 
+The provider may also serve calendars, tasks and contacts from DAV servers beside the mail servers
+(since 1.11, [ADR 24](../decisions/0024-the-imap-provider-serves-calendars-tasks-and-contacts-over-dav.md)).
+A `servers` entry names them with `caldav` and `carddav`, whole HTTPS URLs without a path. For
+other addresses the core asks the mail domain, the mail server and the hosts `caldav.` and
+`carddav.` for `/.well-known/caldav` and `/.well-known/carddav`, without credentials. If a server spreads one account over several hosts,
+such as `p01-caldav.example.com`, `dav-domain = "example.com"` lets `http` reach those too. In
+`sign-in`, [`servers.url()`](#servers) says which there are: check each, and leave out of `contracts`
+what one refuses. An account whose servers are all DAV has no mail; `sign-in` then gets the DAV
+server's URL.
+
 The user sees both servers before the password is asked for, and can change them. `sign-in` gets the
 IMAP server's URL.
 
@@ -199,6 +214,7 @@ job, and a provider whose server has nothing to check, like Notebook, may skip i
 
 - To the **account's origin**, the core attaches the account's credentials and renews
   expired OAuth tokens on its own.
+- To the account's **DAV servers** too, since 1.11 (see [`servers`](#servers)).
 - To the hosts in `network`, it sends the request without credentials.
 - Anything else fails with `not-permitted`.
 - Any method: `get`, `post`, `put`, `patch`, `delete`, or `other("PROPFIND")`.
@@ -230,6 +246,11 @@ connection and signs in. What you get is ready for the first command, such as `C
 
 A provider that needs `connections` puts `requires = ["dockpost.provider ^1.9"]` into its manifest.
 How the core learns the account's servers is under [Finding mail servers](#finding-mail-servers).
+
+### `servers`
+
+Since 1.11. `servers.url(service)` returns the URL of the account's server for `caldav` or `carddav`, or
+none. `http` reaches these with the account's credentials.
 
 ### `database`
 
@@ -310,7 +331,8 @@ events it has
 ([ADR 23](../decisions/0023-dockpost-reminds-of-events-itself.md)).
 
 The core syncs each account every five minutes, again after each write, and mail at once
-when its `push-url` announces a change or `mail-watch` hears of one. After a failure it retries with a backoff from 15 seconds to five
+when its `push-url` announces a change or `mail-watch` hears of one. Without either, it asks for mail
+every minute. After a failure it retries with a backoff from 15 seconds to five
 minutes. `mail-store` adds `push-url` and `is-change` for servers that announce changes over
 server-sent events.
 
@@ -327,6 +349,10 @@ only what changed.
 return some hundred, set `more`, and keep in `states` where the next page starts. Report
 changes in every round too, so new mail does not wait for old
 ([ADR 17](../decisions/0017-the-device-holds-the-whole-list-and-recent-messages.md)).
+
+After an update of the provider the core runs `sign-in` once more for every account that signed in
+with a password, so an account gets the contracts the new version adds. One that signed in through
+`[contributes.account.oauth]` gets them when the user signs in again; Dockpost says so.
 
 ### Writing
 
@@ -362,6 +388,16 @@ files may be missing from it. Without `mail-files`, users cannot attach files at
 
 `mail-headers.headers` returns the headers asked for as the message has them: raw values,
 still folded, and one entry per occurrence. The core reads them.
+
+`mail-headers-many.headers` does the same for up to 100 emails at once. The core asks it for the
+newest message of each frequent sender, to find the newsletters among them
+([ADR 27](../decisions/0027-the-core-lists-newsletters-from-one-message-per-sender.md)).
+
+`contacts-store.update` names the fields that `changed`. Write those and nothing else: a contact on
+the server usually holds more than Dockpost shows, such as a photo, and `more` in `contact` says so.
+Entries keep the `id` you gave them, so what belongs to an address that stays can stay as well.
+A `birthday` may lack its year (`--02-29`)
+([ADR 25](../decisions/0025-contacts-are-a-contract-of-their-own.md)).
 
 `mail-bodies.bodies` returns the bodies of up to 20 emails, each as `mail-store.body` would.
 `mail-search.search` returns the newest emails that contain all the words, as `sync` would

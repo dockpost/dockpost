@@ -91,7 +91,7 @@
   "addons.title": "Add-ons",
   "addons.fromFile": "Install from file…",
   "addons.remove": "Remove",
-  "addons.confirmRemove": "Remove with its data?",
+  "addons.confirmRemove": "Remove {title} with its data?",
   "addons.removed": "{title} removed",
   "addons.installed": "{title} {version} installed",
   "addons.consent": "Install {title}",
@@ -218,5 +218,15 @@
   "notice.several": "{count} new messages",
   "notice.noSubject": "(no subject)",
   "notice.noTitle": "(no title)",
-  "notice.running": "Dockpost keeps running and tells you about new mail. You can turn that off in the settings."
+  "notice.running": "Dockpost keeps running and tells you about new mail. You can turn that off in the settings.",
+  "permission.contacts:read": "Read your contacts",
+  "permission.contacts:write": "Change your contacts",
+  "search.folders": "Folders",
+  "accounts.dav": "Server for calendars and contacts, if it is another one",
+  "accounts.davFound": "Calendars and contacts: {host}",
+  "accounts.davRefused": "{name} is connected, but {host} refused the sign-in for calendars and contacts. Some providers want them turned on in their settings first. Then add the account once more.",
+  "accounts.signInFor": "After signing in again, this account can also bring: {what}",
+  "accounts.signInAgain": "Sign in again",
+  "store.pick": "Pick an add-on to see what it does.",
+  "search.contacts": "Contacts"
 }

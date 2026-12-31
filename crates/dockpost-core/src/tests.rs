@@ -694,6 +694,7 @@ async fn first_sync_fetches_mailboxes_and_the_newest_emails() {
             emails: 2,
             events: 0,
             tasks: 0,
+            contacts: 0,
         }
     );
     assert_eq!(subject(&core, &id, "e2").as_deref(), Some("Lunch?"));
@@ -750,6 +751,7 @@ async fn later_syncs_apply_only_the_changes() {
             emails: 4,
             events: 0,
             tasks: 0,
+            contacts: 0,
         }
     );
     assert_eq!(subject(&core, &id, "e1").as_deref(), Some("Hello again"));
@@ -1699,6 +1701,8 @@ async fn finds_the_server_behind_an_address_at_its_mail_host() {
             provider: "dockpost.jmap".to_owned(),
             server: "https://mail.example.org/.well-known/jmap".to_owned(),
             smtp: None,
+            caldav: None,
+            carddav: None,
             username: None,
             sign_in: vec![
                 dockpost_addon::SignIn::Browser,
@@ -2568,6 +2572,8 @@ async fn an_outlook_address_leads_to_microsoft_sign_in_without_probing() {
             provider: "dockpost.graph".to_owned(),
             server: GRAPH.to_owned(),
             smtp: None,
+            caldav: None,
+            carddav: None,
             username: None,
             sign_in: vec![dockpost_addon::SignIn::Browser],
             ask_identity_provider: false,
@@ -5024,7 +5030,7 @@ async fn finds_the_servers_the_user_names() {
             .script("mail.example.com:587", MAIL_GREETS)
             .script("smtp.example.com:465", SMTP),
     );
-    let find = async |server, smtp| both(&core.discover_servers(server, smtp).await.unwrap());
+    let find = async |server, smtp| both(&core.discover_servers(server, smtp, "").await.unwrap());
 
     assert_eq!(
         find("IMAP.example.com", "").await,
@@ -5040,4 +5046,424 @@ async fn finds_the_servers_the_user_names() {
             .is_empty()
     );
     assert!(core.account_providers().iter().any(|p| p.mail_servers));
+}
+
+/// A core with the test provider serving all it can, and an account that uses it all.
+fn full_account() -> (Core<FakeServer>, AccountId) {
+    let core = dav_core(FakeServer::default(), "0.1.0");
+    let id = test_account(&core, "me");
+    let mut account = core.account(&id).unwrap();
+    account.contracts.push(Contract {
+        name: "contacts.store".to_owned(),
+        enabled: true,
+    });
+    core.cache().upsert_account(&account).unwrap();
+    (core, id)
+}
+
+#[tokio::test]
+async fn contacts_change_only_where_told_and_need_their_permission() {
+    let (core, id) = full_account();
+    let writer = addon(r#"["contacts:read", "contacts:write", "mail:read"]"#);
+    let call = |method: &'static str, params| core.addon_call(&writer, method, params);
+    let create = serde_json::json!({ "account": id.0, "book": "personal", "contact": {
+        "given": "Ada", "surname": "Bloggs", "company": "Example",
+        "emails": [{ "label": "work", "value": "ada@example.com" }, { "value": " " }]
+    } });
+
+    let created = call("contacts.create", create.clone()).await.unwrap();
+    let change = serde_json::json!({ "account": id.0, "id": created["id"], "contact": {
+        "company": "Other", "emails": [{ "id": "0", "label": "work", "value": "ada@example.com" }]
+    } });
+    call("contacts.update", change).await.unwrap();
+
+    let none = serde_json::json!({});
+    let books = call("contacts.books", none.clone()).await.unwrap();
+    assert_eq!(books[0]["isDefault"], true);
+    assert_eq!(books[1]["readOnly"], true);
+    let contacts = call("contacts.contacts", none.clone()).await.unwrap();
+    let ada = &contacts[0];
+    assert_eq!(ada["name"], "Ada Bloggs", "not touched by the change");
+    assert_eq!(ada["company"], "Other!");
+    assert_eq!(ada["emails"][0]["label"], "work");
+    assert_eq!((&ada["birthday"], &ada["more"]), (&"".into(), &true.into()));
+    let found = serde_json::to_value(core.search("bloggs", false).unwrap()).unwrap();
+    assert_eq!(found["contacts"][0]["id"], ada["id"]);
+
+    let people = serde_json::json!({ "query": "ada" });
+    let suggested = call("mail.people", people.clone()).await.unwrap();
+    assert_eq!(suggested[0]["email"], "ada@example.com");
+    let without = addon(r#"["mail:read"]"#);
+    let suggested = core.addon_call(&without, "mail.people", people).await;
+    assert_eq!(suggested.unwrap(), serde_json::json!([]));
+    let refused = core.addon_call(&without, "contacts.contacts", none).await;
+    assert!(matches!(refused, Err(Error::NotPermitted(_))));
+    let reader = addon(r#"["contacts:read"]"#);
+    let refused = core.addon_call(&reader, "contacts.create", create).await;
+    assert!(matches!(refused, Err(Error::NotPermitted(_))));
+
+    let gone = serde_json::json!({ "account": id.0, "id": ada["id"] });
+    call("contacts.remove", gone).await.unwrap();
+    assert!(core.cache().contacts(&id).unwrap().is_empty());
+}
+
+/// Lets the time of every snoozed email of the account come.
+fn let_time_pass(core: &Core<FakeServer>, id: &AccountId) {
+    let cache = core.cache();
+    for mut snooze in cache.snoozes(id).unwrap() {
+        snooze.until_ms = 1;
+        cache.put_snooze(id, &snooze).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn snoozed_mail_waits_in_its_folder_and_comes_back_unread_at_the_top() {
+    let (core, id) = full_account();
+    for email in ["first", "second"] {
+        cached(&core, &id, email, Role::Inbox);
+    }
+    {
+        // Older than the other, in a conversation of its own.
+        let mut cache = core.cache();
+        let mut first = cache.email(&id, "first").unwrap().unwrap();
+        first.received_at = "2026-01-01T00:00:00Z".parse().unwrap();
+        first.thread = "alone".to_owned();
+        first.flags.seen = true;
+        cache.upsert_emails(&[first]).unwrap();
+    }
+    let writer = addon(r#"["mail:read", "mail:write"]"#);
+    let call = |method: &'static str, mut params: serde_json::Value| {
+        params["account"] = id.0.clone().into();
+        core.addon_call(&writer, method, params)
+    };
+    let listed = async |mailbox: &str| {
+        let emails = call("mail.emails", serde_json::json!({ "mailbox": mailbox }));
+        let emails = emails.await.unwrap();
+        let ids = emails.as_array().unwrap().iter();
+        ids.map(|e| {
+            (
+                e["id"].as_str().unwrap().to_owned(),
+                e["snoozedUntil"].clone(),
+            )
+        })
+        .collect::<Vec<_>>()
+    };
+    let until = "2100-01-01T08:00:00Z";
+    let snooze = serde_json::json!({ "emails": ["first"], "until": until });
+
+    let past = serde_json::json!({ "emails": ["first"], "until": "2026-01-01T08:00:00Z" });
+    assert!(call("mail.snooze", past).await.is_err());
+    call("mail.snooze", snooze.clone()).await.unwrap();
+
+    assert_eq!(
+        listed("id-Snoozed").await,
+        [("first".to_owned(), until.into())]
+    );
+    let folders = call("mail.mailboxes", serde_json::json!({})).await.unwrap();
+    let roles: Vec<_> = (folders.as_array().unwrap().iter())
+        .map(|f| f["role"].as_str())
+        .collect();
+    assert!(roles.contains(&Some("snoozed")), "{roles:?}");
+    assert!(core.wake_snoozed().await.unwrap().is_empty(), "not yet");
+
+    let_time_pass(&core, &id);
+    let woken = core.wake_snoozed().await.unwrap();
+    assert_eq!(woken[0].1[0].remote_id, "first");
+    assert_eq!(
+        listed("inbox").await[0],
+        ("first".to_owned(), serde_json::Value::Null)
+    );
+    assert!(
+        !core
+            .cache()
+            .email(&id, "first")
+            .unwrap()
+            .unwrap()
+            .flags
+            .seen
+    );
+    assert!(core.wake_snoozed().await.unwrap().is_empty(), "only once");
+
+    // Brought back by hand it stays as it was.
+    call("mail.snooze", snooze.clone()).await.unwrap();
+    let read = serde_json::json!({ "emails": ["first"], "seen": true });
+    call("mail.mark", read).await.unwrap();
+    call("mail.unsnooze", serde_json::json!({ "emails": ["first"] }))
+        .await
+        .unwrap();
+    assert_eq!(listed("inbox").await[1].0, "first", "back at its date");
+    assert!(
+        core.cache()
+            .email(&id, "first")
+            .unwrap()
+            .unwrap()
+            .flags
+            .seen
+    );
+}
+
+#[tokio::test]
+async fn a_snooze_ends_when_the_mail_is_moved_or_answered_and_survives_a_new_id() {
+    let (core, id) = full_account();
+    for email in ["moved", "renumbered", "waiting"] {
+        cached(&core, &id, email, Role::Inbox);
+    }
+    {
+        let mut cache = core.cache();
+        for email in ["moved", "renumbered"] {
+            let mut email = cache.email(&id, email).unwrap().unwrap();
+            email.thread = email.remote_id.clone();
+            cache.upsert_emails(&[email]).unwrap();
+        }
+    }
+    let until = "2100-01-01T08:00:00Z".parse().unwrap();
+    let all = ["moved", "renumbered", "waiting"].map(str::to_owned);
+    core.snooze(&id, &all, until).await.unwrap();
+
+    core.queue_moves(&id, vec!["moved".to_owned()], None, "inbox")
+        .await
+        .unwrap();
+    {
+        let mut cache = core.cache();
+        let mut email = cache.email(&id, "renumbered").unwrap().unwrap();
+        cache
+            .remove_emails(&id, &["renumbered".to_owned()])
+            .unwrap();
+        email.remote_id = "new-id".to_owned();
+        cache.upsert_emails(&[email]).unwrap();
+        // Its conversation goes on.
+        let mut answer = cache.email(&id, "waiting").unwrap().unwrap();
+        answer.remote_id = "answer".to_owned();
+        answer.mailboxes = vec!["inbox".to_owned()];
+        answer.received_at = "2100-01-01T00:00:00Z".parse().unwrap();
+        cache.upsert_emails(&[answer]).unwrap();
+    }
+    core.wake_answered(&id).await.unwrap();
+
+    let cache = core.cache();
+    let place = |email: &str| cache.email(&id, email).unwrap().unwrap().mailboxes;
+    assert_eq!(place("waiting"), ["inbox"]);
+    assert_eq!(place("new-id"), ["id-Snoozed"]);
+    assert_eq!(cache.snoozed_until(&id, "new-id").unwrap(), Some(until));
+    assert_eq!(cache.snoozed_until(&id, "moved").unwrap(), None);
+}
+
+#[tokio::test]
+async fn many_emails_move_at_once_and_keep_their_other_folders() {
+    let (core, id) = full_account();
+    for email in ["one", "two"] {
+        cached(&core, &id, email, Role::Inbox);
+    }
+    {
+        let mut cache = core.cache();
+        cache
+            .upsert_mailboxes(&[
+                folder(&id, "label", None, None),
+                folder(&id, "done", None, None),
+                folder(&id, "trash", None, Some(Role::Trash)),
+            ])
+            .unwrap();
+        let mut two = cache.email(&id, "two").unwrap().unwrap();
+        two.mailboxes.push("label".to_owned());
+        cache.upsert_emails(&[two]).unwrap();
+    }
+    let place = |email: &str| core.cache().email(&id, email).unwrap().unwrap().mailboxes;
+    let writer = addon(r#"["mail:write"]"#);
+    let go = |from: &str, to: &str| {
+        let params = serde_json::json!({ "account": id.0, "emails": ["one", "two"], "from": from, "to": to });
+        core.addon_call(&writer, "mail.move", params)
+    };
+
+    go("inbox", "done").await.unwrap();
+    assert_eq!(
+        (place("one"), place("two")),
+        (vec!["done".into()], vec!["done".into(), "label".into()])
+    );
+    go("done", "trash").await.unwrap();
+    assert_eq!(place("two"), ["trash"], "the trash holds a message alone");
+    assert!(go("trash", "nowhere").await.is_err());
+}
+
+#[tokio::test]
+async fn newsletters_are_asked_for_once_per_new_message() {
+    let (core, id) = full_account();
+    for (email, from) in [
+        ("old-1", "news@example.com"),
+        ("list", "news@example.com"),
+        ("old-2", "shop@example.com"),
+        ("plain", "shop@example.com"),
+    ] {
+        cached(&core, &id, email, Role::Inbox);
+        let mut cache = core.cache();
+        let mut email = cache.email(&id, email).unwrap().unwrap();
+        email.from = vec![dockpost_model::Address {
+            name: None,
+            email: from.to_owned(),
+        }];
+        if email.remote_id.starts_with("old") {
+            email.received_at =
+                Timestamp::from_millisecond(email.received_at.as_millisecond() - 86_400_000)
+                    .unwrap();
+        }
+        cache.upsert_emails(&[email]).unwrap();
+    }
+    let reader = addon(r#"["mail:read"]"#);
+    let ask = || core.addon_call(&reader, "mail.newsletters", serde_json::json!({}));
+
+    let first = ask().await.unwrap();
+    assert_eq!(
+        first,
+        serde_json::json!({ "newsletters": [], "complete": false })
+    );
+    let mut steps = 0;
+    core.look_for_newsletters(&mut |_, found| {
+        found.unwrap();
+        steps += 1;
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(steps, 1);
+    let known = ask().await.unwrap();
+    assert_eq!(known["complete"], true);
+    assert_eq!(known["newsletters"].as_array().unwrap().len(), 1);
+    assert_eq!(known["newsletters"][0]["address"], "news@example.com");
+    assert_eq!(known["newsletters"][0]["email"], "list");
+    assert_eq!(known["newsletters"][0]["count"], 2);
+}
+
+const DAV: [&str; 2] = ["caldav", "carddav"];
+
+/// A core whose provider can use DAV servers too, in this version.
+fn dav_core(server: FakeServer, version: &str) -> Core<FakeServer> {
+    let core = core(server);
+    install_dav(&core, version);
+    core
+}
+
+fn install_dav(core: &Core<FakeServer>, version: &str) {
+    let manifest = format!(
+        "id = \"org.example.files\"\nversion = \"{version}\"\n\
+         provides = [\"mail.store\", \"calendar.store\", \"contacts.store\"]\n\
+         requires = [\"dockpost.provider ^1.11\"]\n\
+         [contributes.account]\ndiscovery = [\"mail-servers\"]\nsign-in = [\"password\"]\n\
+         [[contributes.account.servers]]\ndomains = [\"known.example\"]\n\
+         imap = \"imaps://imap.known.example\"\nsmtp = \"smtp://out.known.example\"\n\
+         caldav = \"https://dav.known.example/\"\ndav-domain = \"known.example\""
+    );
+    let package = dockpost_addon::Package {
+        manifest: dockpost_addon::Manifest::parse(&manifest).unwrap(),
+        files: [(dockpost_addon::COMPONENT.to_owned(), TEST_PROVIDER.to_vec())].into(),
+        signed: false,
+    };
+    core.install_provider(&package).unwrap();
+}
+
+#[tokio::test]
+async fn finds_dav_servers_beside_mail_and_without_it() {
+    let known =
+        |service: &str, host: &str| format!("PROPFIND https://{host}/.well-known/{service}");
+    let core = dav_core(
+        FakeServer::default()
+            .script("imap.example.com:993", IMAP_GREETS)
+            .script("mail.example.com:587", MAIL_GREETS)
+            .route(
+                &known("caldav", "example.com"),
+                301,
+                Some("https://dav.example.net/cal/"),
+                "",
+            )
+            .route("PROPFIND https://dav.example.net/cal/", 401, None, "")
+            .route(&known("carddav", "imap.example.com"), 401, None, "")
+            .route(&known("carddav", "cloud.example"), 301, Some("/dav/"), "")
+            .route("PROPFIND https://cloud.example/dav/", 401, None, "")
+            .route(
+                &known("caldav", "plain.example"),
+                301,
+                Some("http://plain.example/dav/"),
+                "",
+            )
+            .route("PROPFIND http://plain.example/dav/", 401, None, ""),
+        "0.1.0",
+    );
+    let servers = |found: &[Service]| -> Vec<_> {
+        let all = |s: &Service| (s.server.clone(), s.caldav.clone(), s.carddav.clone());
+        found.iter().map(all).collect()
+    };
+    let text = |text: &str| Some(text.to_owned());
+
+    let beside = core.discover("jane@example.com").await.unwrap();
+    let listed = core.discover("jane@known.example").await.unwrap();
+    let alone = core.discover("jane@cloud.example").await.unwrap();
+    let typed = core
+        .discover_servers("", "", "cloud.example")
+        .await
+        .unwrap();
+    let unsafe_one = core.discover("jane@plain.example").await.unwrap();
+
+    assert_eq!(
+        servers(&beside),
+        [(
+            "imaps://imap.example.com".to_owned(),
+            text("https://dav.example.net/cal/"),
+            text("https://imap.example.com/.well-known/carddav"),
+        )]
+    );
+    assert_eq!(servers(&listed)[0].1, text("https://dav.known.example/"));
+    let dav = "https://cloud.example/dav/";
+    assert_eq!(servers(&alone), [(dav.to_owned(), None, text(dav))]);
+    assert_eq!(servers(&typed), servers(&alone));
+    assert!(alone[0].smtp.is_none());
+    assert!(unsafe_one.is_empty(), "no redirect away from HTTPS");
+    assert!(core.http.requests().iter().all(|(_, auth)| auth.is_none()));
+}
+
+#[tokio::test]
+async fn an_older_account_gets_its_dav_servers_once_after_the_update() {
+    let dav = DAV.map(|service| format!("PROPFIND https://example.com/.well-known/{service}"));
+    let server = FakeServer::default()
+        .script("imap.example.com:993", IMAP)
+        .script("smtp.example.com:465", SMTP)
+        .route(&dav[0], 401, None, "")
+        .route(&dav[0], 207, None, "")
+        .route(&dav[1], 401, None, "");
+    let (core, account) = mail_account_at(server, &SERVERS).await;
+    let account = account.unwrap();
+    assert!(
+        !core.look_for_more(&account.id).await.unwrap(),
+        "just asked"
+    );
+
+    install_dav(&core, "0.2.0");
+    assert!(core.look_for_more(&account.id).await.unwrap());
+
+    let now = core.account(&account.id).unwrap();
+    let offered: Vec<_> = now.contracts.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        offered,
+        ["calendar.store", "mail.store"],
+        "contacts were refused"
+    );
+    let Credentials::Basic { servers, .. } = secrets::load(&account.id).unwrap() else {
+        panic!("a password");
+    };
+    assert_eq!(servers.len(), 4);
+    let asked = core.http.requests().len();
+    assert!(!core.look_for_more(&account.id).await.unwrap());
+    assert_eq!(core.http.requests().len(), asked, "not again");
+    let sent = core.http.requests();
+    let with_password = sent.iter().filter(|(_, auth)| auth.is_some()).count();
+    assert_eq!(with_password, 2, "once to each server found");
+}
+
+#[tokio::test]
+async fn an_account_whose_provider_asks_for_more_needs_a_new_sign_in() {
+    let (core, mut account) = graph_account(graph_server()).await;
+    assert!(core.needs_sign_in_for(&account).is_empty());
+    account.contracts.retain(|c| c.name != "tasks.store");
+    assert_eq!(core.needs_sign_in_for(&account), ["tasks.store"]);
+    let mail = mail_core(FakeServer::default());
+    let id = test_account(&mail, "me");
+    let account = mail.account(&id).unwrap();
+    assert!(mail.needs_sign_in_for(&account).is_empty());
 }

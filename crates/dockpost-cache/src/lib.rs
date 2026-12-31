@@ -5,15 +5,18 @@
 
 mod addon_db;
 mod search;
+mod snooze;
 
 use std::path::Path;
 
 use dockpost_model::{
-    Account, AccountId, Address, Attachment, Calendar, Contract, Date, Email, Event, EventTime,
-    Flags, Mailbox, Role, Task, TaskList, Thread, TimeZone, Timestamp,
+    Account, AccountId, Address, AddressBook, Attachment, Calendar, Contact, Contract, Date, Email,
+    Event, EventTime, Flags, Mailbox, Role, Task, TaskList, Thread, TimeZone, Timestamp,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use snooze::SORTED_BY;
+pub use snooze::{Sender, Snooze};
 
 pub use addon_db::{AddonDatabase, Rows, Value};
 
@@ -76,6 +79,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_email_by_thread.sql"),
     include_str!("../migrations/0012_email_body.sql"),
     include_str!("../migrations/0013_event_reminder.sql"),
+    include_str!("../migrations/0014_contacts.sql"),
+    include_str!("../migrations/0015_snooze.sql"),
+    include_str!("../migrations/0016_newsletter.sql"),
 ];
 
 /// How the user signs messages from an account; empty where nothing is set.
@@ -952,6 +958,97 @@ impl Cache {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Keeps exactly `books` for the account, dropping the contacts of every other one.
+    pub fn replace_address_books(
+        &mut self,
+        account: &AccountId,
+        books: &[AddressBook],
+    ) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM address_book WHERE account = ?1", [&account.0])?;
+        for b in books {
+            tx.execute(
+                "INSERT INTO address_book (account, remote_id, name, is_default, read_only)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![account.0, b.remote_id, b.name, b.is_default, b.read_only],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM contact WHERE account = ?1 AND book NOT IN
+                (SELECT remote_id FROM address_book WHERE account = ?1)",
+            [&account.0],
+        )?;
+        Ok(tx.commit()?)
+    }
+
+    pub fn address_books(&self, account: &AccountId) -> Result<Vec<AddressBook>, Error> {
+        let mut statement = self.conn.prepare(
+            "SELECT remote_id, name, is_default, read_only FROM address_book
+             WHERE account = ?1 ORDER BY is_default DESC, name",
+        )?;
+        let rows = statement.query_map([&account.0], |row| {
+            Ok(AddressBook {
+                account: account.clone(),
+                remote_id: row.get(0)?,
+                name: row.get(1)?,
+                is_default: row.get(2)?,
+                read_only: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn upsert_contacts(&mut self, contacts: &[Contact]) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for c in contacts {
+            let person = serde_json::to_string(&c.person).expect("a person always serializes");
+            tx.execute(
+                "INSERT OR REPLACE INTO contact (account, remote_id, book, person, more)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![c.account.0, c.remote_id, c.book, person, c.more],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn remove_contacts(&mut self, account: &AccountId, ids: &[String]) -> Result<(), Error> {
+        self.remove(
+            account,
+            "DELETE FROM contact WHERE account = ?1 AND remote_id = ?2",
+            ids,
+        )
+    }
+
+    /// Removes every cached contact of an account, before a full resync.
+    pub fn remove_all_contacts(&self, account: &AccountId) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM contact WHERE account = ?1", [&account.0])?;
+        Ok(())
+    }
+
+    pub fn contact(&self, account: &AccountId, id: &str) -> Result<Option<Contact>, Error> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {CONTACT_COLUMNS} FROM contact WHERE account = ?1 AND remote_id = ?2"
+                ),
+                params![account.0, id],
+                contact_row,
+            )
+            .optional()?)
+    }
+
+    /// An account's contacts by name.
+    pub fn contacts(&self, account: &AccountId) -> Result<Vec<Contact>, Error> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {CONTACT_COLUMNS} FROM contact WHERE account = ?1
+             ORDER BY fold(person ->> 'name'), remote_id"
+        ))?;
+        let rows = statement.query_map([&account.0], contact_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn upsert_emails(&mut self, emails: &[Email]) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
         for e in emails {
@@ -1133,7 +1230,7 @@ impl Cache {
             "SELECT {EMAIL_COLUMNS} FROM email
              JOIN email_mailbox m ON m.account = email.account AND m.email = email.remote_id
              WHERE email.account = ?1 AND m.mailbox = ?2
-             ORDER BY received_at_ms DESC, remote_id LIMIT ?3 OFFSET ?4"
+             ORDER BY {SORTED_BY} DESC, remote_id LIMIT ?3 OFFSET ?4"
         ))?;
         let rows = stmt.query_map(params![account.0, mailbox, limit, offset], |row| {
             email_row(account, row)
@@ -1155,8 +1252,8 @@ impl Cache {
             "WITH here AS (
                  SELECT email AS id FROM email_mailbox WHERE account = ?1 AND mailbox = ?2
              ), page AS (
-                 SELECT thread AS conversation, MAX(received_at_ms) AS newest
-                 FROM here JOIN email ON account = ?1 AND remote_id = here.id
+                 SELECT thread AS conversation, MAX({SORTED_BY}) AS newest
+                 FROM here JOIN email ON email.account = ?1 AND remote_id = here.id
                  GROUP BY thread ORDER BY newest DESC, thread LIMIT ?3 OFFSET ?4
              )
              SELECT {EMAIL_COLUMNS} FROM page JOIN email ON account = ?1 AND thread = conversation
@@ -1544,5 +1641,20 @@ fn task_row(row: &Row) -> rusqlite::Result<Task> {
         due,
         done: row.get(6)?,
         important: row.get(7)?,
+    })
+}
+
+const CONTACT_COLUMNS: &str = "account, remote_id, book, person, more";
+
+fn contact_row(row: &Row) -> rusqlite::Result<Contact> {
+    let person: String = row.get(3)?;
+    let person = serde_json::from_str(&person)
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, Type::Text, Box::new(e)))?;
+    Ok(Contact {
+        account: AccountId(row.get(0)?),
+        remote_id: row.get(1)?,
+        book: row.get(2)?,
+        person,
+        more: row.get(4)?,
     })
 }

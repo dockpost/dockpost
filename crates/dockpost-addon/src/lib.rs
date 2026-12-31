@@ -78,7 +78,19 @@ impl Manifest {
                     .is_some_and(|host| !host.is_empty())
             };
             if !account.servers.iter().all(|s| {
-                !s.domains.is_empty() && speaks(&s.imap, "imap") && speaks(&s.smtp, "smtp")
+                let mut dav = [&s.caldav, &s.carddav].into_iter().flatten();
+                !s.domains.is_empty()
+                    && speaks(&s.imap, "imap")
+                    && speaks(&s.smtp, "smtp")
+                    && dav.all(|url| {
+                        let host = url
+                            .strip_prefix("https://")
+                            .and_then(|r| r.split('/').next());
+                        let domain = s.dav_domain.as_ref().map(Host::as_str);
+                        // The domain cannot be one its servers have nothing to do with.
+                        let within = |h: &str, d: &str| h == d || h.ends_with(&format!(".{d}"));
+                        host.is_some_and(|h| !h.is_empty() && domain.is_none_or(|d| within(h, d)))
+                    })
             }) {
                 return Err(Error::InvalidMailServers);
             }
@@ -124,7 +136,7 @@ pub enum Error {
     #[error("discovery by domains needs `domains` and the `server` that serves them")]
     IncompleteDomains,
     #[error(
-        "`servers` needs discovery by `mail-servers`, and each entry `domains`, an `imap` and an `smtp` URL"
+        "`servers` needs discovery by `mail-servers`, and each entry `domains`, an `imap` and an `smtp` URL, and `https` ones for `caldav` and `carddav`"
     )]
     InvalidMailServers,
     #[error("two actions share the ID {0}")]
@@ -143,11 +155,12 @@ pub enum Error {
 
 /// The contracts this Dockpost serves to add-ons, and their versions; see docs/addons/versioning.md.
 pub const CONTRACTS: &[(&str, &str)] = &[
-    ("mail.store", "1.10.0"),
+    ("mail.store", "1.11.0"),
     ("calendar.store", "1.1.0"),
     ("tasks.store", "1.0.0"),
+    ("contacts.store", "1.0.0"),
     // The provider interface itself (`wit/provider.wit`), since 0.15.
-    ("dockpost.provider", "1.10.0"),
+    ("dockpost.provider", "1.11.0"),
 ];
 
 fn contract_version(version: &str) -> Version {
@@ -336,6 +349,10 @@ pub enum Permission {
     TasksRead,
     #[serde(rename = "tasks:write")]
     TasksWrite,
+    #[serde(rename = "contacts:read")]
+    ContactsRead,
+    #[serde(rename = "contacts:write")]
+    ContactsWrite,
 }
 
 impl Permission {
@@ -349,6 +366,8 @@ impl Permission {
             Self::CalendarWrite => "calendar:write",
             Self::TasksRead => "tasks:read",
             Self::TasksWrite => "tasks:write",
+            Self::ContactsRead => "contacts:read",
+            Self::ContactsWrite => "contacts:write",
         }
     }
 }
@@ -431,11 +450,17 @@ pub struct AccountEntry {
 
 /// The IMAP and SMTP servers of the addresses at `domains`, such as `imaps://imap.example.com`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct MailServers {
     pub domains: Vec<String>,
     pub imap: String,
     pub smtp: String,
+    /// Their CalDAV and CardDAV servers, such as `https://dav.example.com`.
+    pub caldav: Option<String>,
+    pub carddav: Option<String>,
+    /// The domain of both, if they send each user on to a host of their own below it: those
+    /// hosts get the credentials too.
+    pub dav_domain: Option<Host>,
 }
 
 /// A fixed OAuth identity provider and the client registered there for Dockpost.
@@ -672,6 +697,8 @@ rail = { icon = "inbox.svg", title = "Inbox Zero" }
             "calendar:write",
             "tasks:read",
             "tasks:write",
+            "contacts:read",
+            "contacts:write",
         ];
         let manifest =
             format!("id = \"org.example.all\"\nversion = \"1.0.0\"\npermissions = {names:?}");

@@ -207,14 +207,58 @@ pub fn print(app: &AppHandle, title: &str, url: &str) -> Result<(), ErrorInfo> {
                 return;
             }
             if load.event() == PageLoadEvent::Finished
-                && let Err(e) = window.print()
+                && let Err(e) = show_print_dialog(&window)
             {
                 eprintln!("cannot print: {e}");
             }
         })
         .build()
-        .map(drop)
+        .and_then(|window| {
+            #[cfg(target_os = "linux")]
+            close_on_escape(&window)?;
+            let _ = window;
+            Ok(())
+        })
         .map_err(|e| cannot_open(&e))
+}
+
+// ponytail: elsewhere the window stays until the user closes it; needs native code per system.
+#[cfg(not(target_os = "linux"))]
+fn show_print_dialog(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.print()
+}
+
+/// The system's dialog, and the end of the window once the user is done with it.
+#[cfg(target_os = "linux")]
+fn show_print_dialog(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use webkit2gtk::{PrintOperation, PrintOperationExt, PrintOperationResponse};
+    let shown = window.clone();
+    window.with_webview(move |webview| {
+        let print = PrintOperation::new(&webview.inner());
+        let printed = shown.clone();
+        print.connect_finished(move |_| drop(printed.close()));
+        if print.run_dialog(shown.gtk_window().ok().as_ref()) == PrintOperationResponse::Cancel {
+            let _ = shown.close();
+        }
+    })
+}
+
+/// Its page runs no scripts, so the window itself listens for the key.
+#[cfg(target_os = "linux")]
+fn close_on_escape(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let shown = window.clone();
+    window.run_on_main_thread(move || {
+        use gtk::prelude::WidgetExt;
+        let Ok(gtk_window) = shown.gtk_window() else {
+            return;
+        };
+        gtk_window.connect_key_press_event(move |_, key| {
+            if key.keyval() == gtk::gdk::keys::constants::Escape {
+                let _ = shown.close();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    })
 }
 
 fn caption(title: &str) -> String {

@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use dockpost_addon::{AccountEntry, Discovery, SignIn};
+use dockpost_addon::{AccountEntry, Discovery, MailServers, SignIn};
 use dockpost_jmap::Session;
 use serde::Serialize;
 use url::Url;
 
 use crate::autoconfig::{self, Found};
 use crate::http::{HttpRequest, HttpResponse, Method, Transport};
-use crate::{Core, Error, MAX_REDIRECTS, connections, oauth, server_url};
+use crate::{Core, Error, MAX_REDIRECTS, connections, ensure_secure, oauth, server_url};
 
 /// How long to wait for a web server that may not exist.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -20,6 +20,10 @@ pub struct Service {
     pub server: String,
     /// The server for sending, where `server` speaks IMAP and only receives.
     pub smtp: Option<String>,
+    /// Its servers for calendars and tasks, and for contacts. Without mail, `server` is one of
+    /// them.
+    pub caldav: Option<String>,
+    pub carddav: Option<String>,
     /// The username the server wants, where it is known.
     pub username: Option<String>,
     pub sign_in: Vec<SignIn>,
@@ -36,6 +40,30 @@ pub struct AccountProvider {
     pub ask_identity_provider: bool,
     /// It speaks IMAP and SMTP, so an account takes two servers.
     pub mail_servers: bool,
+}
+
+/// The servers for calendars and tasks, and for contacts.
+#[derive(Debug, Default)]
+pub(crate) struct Dav {
+    pub(crate) caldav: Option<Url>,
+    pub(crate) carddav: Option<Url>,
+}
+
+impl Dav {
+    fn listed(entry: &MailServers) -> Self {
+        let url = |url: &Option<String>| Url::parse(url.as_deref()?).ok();
+        Self {
+            caldav: url(&entry.caldav),
+            carddav: url(&entry.carddav),
+        }
+    }
+
+    /// Each as the service an account keeps it under.
+    pub(crate) fn services(self) -> impl Iterator<Item = (String, Url)> {
+        [("caldav", self.caldav), ("carddav", self.carddav)]
+            .into_iter()
+            .filter_map(|(service, url)| Some((service.to_owned(), url?)))
+    }
 }
 
 impl<T: Transport> Core<T> {
@@ -59,7 +87,7 @@ impl<T: Transport> Core<T> {
     /// domain and its usual mail hosts are tried, or a server's own address.
     pub async fn discover(&self, address: &str) -> Result<Vec<Service>, Error> {
         let Some((_, domain)) = address.trim().rsplit_once('@') else {
-            return self.discover_servers(address, "").await;
+            return self.discover_servers(address, "", "").await;
         };
         let known = self.known_domain(address);
         if !known.is_empty() {
@@ -79,9 +107,19 @@ impl<T: Transport> Core<T> {
     }
 
     /// The same for servers the user names: a host name or a URL. `smtp` is the one for
-    /// sending; if it is empty, a likely one is looked for next to `server`.
-    pub async fn discover_servers(&self, server: &str, smtp: &str) -> Result<Vec<Service>, Error> {
-        let (server, smtp) = (server.trim(), smtp.trim());
+    /// sending; if it is empty, a likely one is looked for next to `server`. `dav` is the one for
+    /// calendars and contacts, which may be the only one.
+    pub async fn discover_servers(
+        &self,
+        server: &str,
+        smtp: &str,
+        dav: &str,
+    ) -> Result<Vec<Service>, Error> {
+        let (server, smtp, dav) = (server.trim(), smtp.trim(), dav.trim());
+        if server.is_empty() && !dav.is_empty() {
+            let found = self.dav_at(dav).await?;
+            return Ok(self.mail_services(None, found));
+        }
         if smtp.is_empty() && !server.starts_with("imap:") && !server.starts_with("imaps:") {
             let found = self.find_jmap(vec![jmap_url(server)?]).await;
             if !found.is_empty() {
@@ -96,7 +134,18 @@ impl<T: Transport> Core<T> {
             _ => vec![smtp.to_owned()],
         };
         let servers = self.answering(&[server.to_owned()], &sending).await;
-        Ok(self.mail_services(servers))
+        let Some(servers) = servers else {
+            return Ok(Vec::new());
+        };
+        let found = if dav.is_empty() {
+            let host = servers.imap.host_str().unwrap_or_default();
+            let domain = host.strip_prefix("imap.").or(host.strip_prefix("mail."));
+            let hosts = [domain, Some(host)].into_iter().flatten();
+            Box::pin(self.find_dav(domain, &hosts.map(str::to_owned).collect::<Vec<_>>())).await
+        } else {
+            self.dav_at(dav).await?
+        };
+        Ok(self.mail_services(Some(servers), found))
     }
 
     /// The first of these URLs that serves JMAP, for each provider that speaks it.
@@ -142,15 +191,10 @@ impl<T: Transport> Core<T> {
         if !self.account_providers().iter().any(speaks) {
             return Vec::new();
         }
-        let listed = self.providers().iter().find_map(|p| {
-            let servers = &p.account.as_ref()?.servers;
-            let entry = servers
-                .iter()
-                .find(|s| s.domains.iter().any(|d| d.eq_ignore_ascii_case(&domain)))?;
-            Found::new(&entry.imap, &entry.smtp)
-        });
-        if listed.is_some() {
-            return self.mail_services(listed);
+        if let Some(entry) = self.listed(&domain)
+            && let Some(found) = Found::new(&entry.imap, &entry.smtp)
+        {
+            return self.mail_services(Some(found), Dav::listed(&entry));
         }
         let published = [
             format!("https://autoconfig.{domain}/mail/config-v1.1.xml"),
@@ -163,7 +207,124 @@ impl<T: Transport> Core<T> {
         );
         let receiving = [format!("imap.{domain}"), format!("mail.{domain}")];
         let sending = [format!("smtp.{domain}"), format!("mail.{domain}")];
-        self.mail_services(prefer(published, self.answering(&receiving, &sending)).await)
+        let (found, mut dav) = tokio::join!(
+            prefer(published, self.answering(&receiving, &sending)),
+            Box::pin(self.find_dav(Some(&domain), std::slice::from_ref(&domain))),
+        );
+        if let Some(host) = found.as_ref().and_then(|f| f.imap.host_str()) {
+            let beside = Box::pin(self.find_dav(None, &[host.to_owned()])).await;
+            dav = Dav {
+                caldav: dav.caldav.or(beside.caldav),
+                carddav: dav.carddav.or(beside.carddav),
+            };
+        }
+        self.mail_services(found, dav)
+    }
+
+    /// What a provider's list says of `domain`.
+    fn listed(&self, domain: &str) -> Option<MailServers> {
+        self.providers().iter().find_map(|p| {
+            let servers = &p.account.as_ref()?.servers;
+            let serves =
+                |s: &&MailServers| s.domains.iter().any(|d| d.eq_ignore_ascii_case(domain));
+            servers.iter().find(serves).cloned()
+        })
+    }
+
+    /// The DAV servers for an address at `domain`, for an account added before its provider
+    /// could use them.
+    pub(crate) async fn dav_for(&self, domain: &str, imap: Option<&str>) -> Dav {
+        let Some(domain) = ascii_host(domain) else {
+            return Dav::default();
+        };
+        if let Some(entry) = self.listed(&domain) {
+            return Dav::listed(&entry);
+        }
+        let hosts = [Some(domain.clone()), imap.map(str::to_owned)];
+        let hosts: Vec<String> = hosts.into_iter().flatten().collect();
+        self.find_dav(Some(&domain), &hosts).await
+    }
+
+    /// The services an installed provider of mail servers can use: CalDAV and CardDAV.
+    fn dav_wanted(&self) -> (bool, bool) {
+        let providers = self.providers();
+        let serves = |contracts: &[&str]| {
+            (providers.iter().filter(|p| p.speaks_mail()))
+                .any(|p| p.provides.iter().any(|c| contracts.contains(&c.as_str())))
+        };
+        (
+            serves(&["calendar.store", "tasks.store"]),
+            serves(&["contacts.store"]),
+        )
+    }
+
+    /// Looks for DAV servers at `hosts` and at the usual ones of `domain`, without credentials
+    /// (RFC 6764). No DNS records are asked: anyone on the network could answer those.
+    async fn find_dav(&self, domain: Option<&str>, hosts: &[String]) -> Dav {
+        let find = async |service: &str, wanted: bool| {
+            if !wanted {
+                return None;
+            }
+            let usual = domain.map(|d| format!("{service}.{d}"));
+            let urls = hosts.iter().cloned().chain(usual).filter_map(|host| {
+                Url::parse(&format!("https://{host}/.well-known/{service}")).ok()
+            });
+            self.first_dav(urls.collect()).await
+        };
+        let (caldav, carddav) = self.dav_wanted();
+        let (caldav, carddav) = tokio::join!(find("caldav", caldav), find("carddav", carddav));
+        Dav { caldav, carddav }
+    }
+
+    /// The DAV servers behind what the user typed: a URL as it is, or a host.
+    async fn dav_at(&self, typed: &str) -> Result<Dav, Error> {
+        let url = server_url(typed)?;
+        let find = async |service: &str, wanted: bool| {
+            if !wanted {
+                return None;
+            }
+            let known = url.join(&format!("/.well-known/{service}")).ok();
+            let exact = (url.path() != "/").then(|| url.clone());
+            self.first_dav(exact.into_iter().chain(known).collect())
+                .await
+        };
+        let (caldav, carddav) = self.dav_wanted();
+        let (caldav, carddav) = tokio::join!(
+            Box::pin(find("caldav", caldav)),
+            Box::pin(find("carddav", carddav))
+        );
+        Ok(Dav { caldav, carddav })
+    }
+
+    /// The first of these that serves DAV, where the redirects from it end; all are asked at once.
+    async fn first_dav(&self, urls: Vec<Url>) -> Option<Url> {
+        let mut urls = urls.into_iter().map(|url| self.serves_dav(url));
+        let (first, second, third) = (urls.next(), urls.next(), urls.next());
+        let ask = async |asked: Option<_>| match asked {
+            Some(asked) => tokio::time::timeout(PATIENCE, asked).await.ok().flatten(),
+            None => None,
+        };
+        prefer(ask(first), prefer(ask(second), ask(third))).await
+    }
+
+    /// Asks as a DAV client does; a server that wants credentials, or answers, is one. A
+    /// redirect may lead to another host: the one asked says so over a verified connection.
+    async fn serves_dav(&self, mut url: Url) -> Option<Url> {
+        for _ in 0..=MAX_REDIRECTS {
+            let request = HttpRequest {
+                method: Method::Other("PROPFIND".to_owned()),
+                headers: vec![("depth".to_owned(), "0".to_owned())],
+                ..get(url.clone())
+            };
+            let response = self.http.send(request).await.ok()?;
+            match response.status {
+                207 | 401 => return Some(url),
+                301 | 302 | 303 | 307 | 308 => url = url.join(&response.location?).ok()?,
+                _ => return None,
+            }
+            ensure_secure(&url).ok()?;
+        }
+        None
     }
 
     /// The servers a domain publishes for mail clients in the file at `url`.
@@ -213,9 +374,13 @@ impl<T: Transport> Core<T> {
         })
     }
 
-    /// These servers for each provider that speaks IMAP and SMTP.
-    fn mail_services(&self, found: Option<Found>) -> Vec<Service> {
-        let Some(found) = found else {
+    /// These servers for each provider that speaks IMAP and SMTP. Without mail, a server for
+    /// calendars or contacts makes an account too.
+    fn mail_services(&self, found: Option<Found>, dav: Dav) -> Vec<Service> {
+        let text = |url: &Option<Url>| url.as_ref().map(Url::to_string);
+        let (caldav, carddav) = (text(&dav.caldav), text(&dav.carddav));
+        let imap = found.as_ref().map(|f| f.imap.to_string());
+        let Some(server) = imap.or(caldav.clone()).or(carddav.clone()) else {
             return Vec::new();
         };
         self.providers()
@@ -223,9 +388,11 @@ impl<T: Transport> Core<T> {
             .filter_map(|p| Some((p, p.account.as_ref()?)))
             .filter(|(_, entry)| entry.discovery.contains(&Discovery::MailServers))
             .map(|(provider, entry)| Service {
-                smtp: Some(found.smtp.to_string()),
-                username: found.username.clone(),
-                ..service(&provider.id, entry, found.imap.to_string())
+                smtp: found.as_ref().map(|f| f.smtp.to_string()),
+                username: found.as_ref().and_then(|f| f.username.clone()),
+                caldav: caldav.clone(),
+                carddav: carddav.clone(),
+                ..service(&provider.id, entry, server.clone())
             })
             .collect()
     }
@@ -316,6 +483,8 @@ fn service(provider: &str, entry: &AccountEntry, server: String) -> Service {
         provider: provider.to_owned(),
         server,
         smtp: None,
+        caldav: None,
+        carddav: None,
         username: None,
         sign_in: entry.sign_in.clone(),
         ask_identity_provider: entry.oauth.is_none(),

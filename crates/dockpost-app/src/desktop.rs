@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use dockpost_core::Reminder;
+use dockpost_core::{Reminder, Synced};
 use dockpost_model::{AccountId, Email, EventTime, TimeZone, Timestamp};
 use jiff::ZonedDateTime;
 use jiff::fmt::strtime;
@@ -11,12 +11,12 @@ use serde_json::{Value, json};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
-use crate::AppCore;
 use crate::windows::{Listeners, MAIN};
+use crate::{AppCore, Watchers};
 
 /// More new messages than this at once make one notification.
 const MAX_SINGLE: usize = 3;
-/// How long a reminder may come late.
+/// How long a reminder or a snoozed message may come late.
 const REMINDER_CHECK: std::time::Duration = std::time::Duration::from_secs(20);
 #[cfg(not(target_os = "linux"))]
 const TRAY: &str = "main";
@@ -184,16 +184,23 @@ pub fn tell_of_mail(app: &AppHandle, account: &AccountId) {
         return;
     };
     let new = match app.state::<AppCore>().new_mail(account) {
-        Ok(new) if !new.is_empty() && settings.notify => new,
+        Ok(new) if !new.is_empty() => new,
         _ => return,
     };
+    tell(app, account, &new, &settings);
+}
+
+fn tell(app: &AppHandle, account: &AccountId, emails: &[Email], settings: &Settings) {
+    if !settings.notify {
+        return;
+    }
     // Without a window manager to say otherwise, a hidden window still counts as focused.
     let looking = (app.webview_windows().values())
         .any(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
     if looking {
         return;
     }
-    for (title, body, email) in notices(&new, &settings) {
+    for (title, body, email) in notices(emails, settings) {
         let opens = email.map(|email| Opens::Email(account.clone(), email));
         notify(title, body, app.clone(), opens);
     }
@@ -223,6 +230,24 @@ pub async fn remind(app: AppHandle) {
             Ok(_) => {}
             Err(e) => eprintln!("cannot look for reminders: {e}"),
         }
+    }
+}
+
+/// Brings snoozed messages back when their time comes, for as long as the app runs.
+pub async fn wake(app: AppHandle) {
+    loop {
+        match app.state::<AppCore>().wake_snoozed().await {
+            Ok(woken) => {
+                for (account, emails) in woken {
+                    (app.state::<Watchers>()).changed(&account, Some(Synced::Mail));
+                    if let Some(settings) = app.state::<Desktop>().chosen() {
+                        tell(&app, &account, &emails, &settings);
+                    }
+                }
+            }
+            Err(e) => eprintln!("cannot bring back snoozed messages: {e}"),
+        }
+        tokio::time::sleep(REMINDER_CHECK).await;
     }
 }
 

@@ -31,25 +31,32 @@
 //! An account at an `imap` server signs in at that and the `smtp` one. Its attachments have no
 //! URL: they are what the server sends after `FETCH <id>` until it closes. A message with files
 //! goes out as `DATA `, the first file and a line's end. It waits for news after `IDLE`.
+//! It offers calendars if its `caldav` server answers a PROPFIND, and contacts if its `carddav`
+//! server does.
+//!
+//! Its contacts are in its own database, in the address books `personal` and `team`, which is
+//! read-only. An update changes the fields it names only.
 
 wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.10.0;
-            export dockpost:provider/calendar-reminders@1.10.0;
-            export dockpost:provider/mail-html@1.10.0;
-            export dockpost:provider/mail-attachments@1.10.0;
-            export dockpost:provider/mail-files@1.10.0;
-            export dockpost:provider/mail-recipients@1.10.0;
-            export dockpost:provider/mail-headers@1.10.0;
-            export dockpost:provider/mail-bodies@1.10.0;
-            export dockpost:provider/mail-search@1.10.0;
-            export dockpost:provider/mail-embedded@1.10.0;
-            export dockpost:provider/mail-folders@1.10.0;
-            export dockpost:provider/mail-rules@1.10.0;
-            export dockpost:provider/mail-attachment-data@1.10.0;
-            export dockpost:provider/mail-watch@1.10.0;
+            include dockpost:provider/mail-and-calendar-provider@1.11.0;
+            export dockpost:provider/calendar-reminders@1.11.0;
+            export dockpost:provider/mail-html@1.11.0;
+            export dockpost:provider/mail-attachments@1.11.0;
+            export dockpost:provider/mail-files@1.11.0;
+            export dockpost:provider/mail-recipients@1.11.0;
+            export dockpost:provider/mail-headers@1.11.0;
+            export dockpost:provider/mail-headers-many@1.11.0;
+            export dockpost:provider/contacts-store@1.11.0;
+            export dockpost:provider/mail-bodies@1.11.0;
+            export dockpost:provider/mail-search@1.11.0;
+            export dockpost:provider/mail-embedded@1.11.0;
+            export dockpost:provider/mail-folders@1.11.0;
+            export dockpost:provider/mail-rules@1.11.0;
+            export dockpost:provider/mail-attachment-data@1.11.0;
+            export dockpost:provider/mail-watch@1.11.0;
         }
     ",
     path: "../../wit",
@@ -58,10 +65,11 @@ wit_bindgen::generate!({
 });
 
 use dockpost::provider::connections::{self, Connection};
-use dockpost::provider::{database, http};
+use dockpost::provider::{database, http, servers};
 use exports::dockpost::provider::account::{self, SignedIn};
 use exports::dockpost::provider::calendar_reminders as reminders;
 use exports::dockpost::provider::calendar_store as calendar;
+use exports::dockpost::provider::contacts_store as contacts;
 use exports::dockpost::provider::mail_attachment_data as data;
 use exports::dockpost::provider::mail_attachments::Attachment;
 use exports::dockpost::provider::mail_files as sending;
@@ -86,7 +94,11 @@ impl account::Guest for Test {
                 remote_id: "jane".to_owned(),
                 name: connections::address(),
                 server,
-                contracts: vec!["mail.store".to_owned()],
+                contracts: std::iter::once("mail.store")
+                    .chain(answers("caldav").then_some("calendar.store"))
+                    .chain(answers("carddav").then_some("contacts.store"))
+                    .map(str::to_owned)
+                    .collect(),
             });
         }
         let mut request = http::Request {
@@ -114,6 +126,20 @@ impl account::Guest for Test {
             status => Err(account::Error::Failed(format!("HTTP {status}"))),
         }
     }
+}
+
+/// Whether the account's server for `service` lets it in.
+fn answers(service: &str) -> bool {
+    let Some(url) = servers::url(service) else {
+        return false;
+    };
+    let request = http::Request {
+        method: http::Method::Other("PROPFIND".to_owned()),
+        url,
+        headers: Vec::new(),
+        body: None,
+    };
+    http::send(&request).is_ok_and(|response| response.status == 207)
 }
 
 impl store::Guest for Test {
@@ -429,6 +455,126 @@ impl exports::dockpost::provider::mail_headers::Guest for Test {
             .filter(|(name, _)| names.iter().any(|n| n.eq_ignore_ascii_case(name)))
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .collect())
+    }
+}
+
+impl exports::dockpost::provider::mail_headers_many::Guest for Test {
+    fn headers(
+        account: Account,
+        emails: Vec<String>,
+        names: Vec<String>,
+    ) -> Result<Vec<(String, Vec<(String, String)>)>, Error> {
+        let one = |email: String| {
+            let headers = <Test as exports::dockpost::provider::mail_headers::Guest>::headers(
+                account.clone(),
+                email.clone(),
+                names.clone(),
+            )?;
+            Ok((email, headers))
+        };
+        emails.into_iter().map(one).collect()
+    }
+}
+
+/// Runs a statement once the contacts' table exists.
+fn contacts_query(
+    sql: &str,
+    params: &[database::Value],
+) -> Result<Vec<Vec<database::Value>>, contacts::Error> {
+    let table = "CREATE TABLE IF NOT EXISTS contact \
+                 (id INTEGER PRIMARY KEY, book TEXT, name TEXT, company TEXT, email TEXT)";
+    database::execute(table, &[]).map_err(contacts::Error::Failed)?;
+    let rows = database::query(sql, params).map_err(contacts::Error::Failed)?;
+    Ok(rows.rows)
+}
+
+impl contacts::Guest for Test {
+    fn sync(_: contacts::Account, _: Option<String>) -> Result<contacts::Changes, contacts::Error> {
+        let book = |id: &str, read_only: bool| contacts::AddressBook {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            is_default: !read_only,
+            read_only,
+        };
+        let rows = contacts_query("SELECT id, book, name, company, email FROM contact", &[])?;
+        let contact = |row: &Vec<database::Value>| contacts::Contact {
+            id: int(&row[0]).to_string(),
+            book: text(&row[1]),
+            person: contacts::Person {
+                name: text(&row[2]),
+                given: String::new(),
+                surname: String::new(),
+                company: text(&row[3]),
+                job_title: String::new(),
+                emails: vec![contacts::Entry {
+                    id: "0".to_owned(),
+                    label: contacts::Label::Work,
+                    value: text(&row[4]),
+                }],
+                phones: Vec::new(),
+                addresses: Vec::new(),
+                birthday: "someday".to_owned(),
+                notes: String::new(),
+            },
+            more: false,
+        };
+        Ok(contacts::Changes {
+            books: vec![book("personal", false), book("team", true)],
+            contacts_reset: true,
+            contacts: rows.iter().map(contact).collect(),
+            removed_contacts: Vec::new(),
+            state: None,
+            more: false,
+        })
+    }
+
+    fn create(
+        _: contacts::Account,
+        book: String,
+        person: contacts::Person,
+    ) -> Result<String, contacts::Error> {
+        let email = person.emails.into_iter().next().map(|e| e.value);
+        let values = [book, person.name, person.company, email.unwrap_or_default()];
+        let rows = contacts_query(
+            "INSERT INTO contact (book, name, company, email) VALUES (?1, ?2, ?3, ?4) RETURNING id",
+            &values.map(database::Value::Text),
+        )?;
+        Ok(int(&rows[0][0]).to_string())
+    }
+
+    fn update(
+        _: contacts::Account,
+        contact: String,
+        person: contacts::Person,
+        changed: contacts::Fields,
+    ) -> Result<(), contacts::Error> {
+        for (field, column, value) in [
+            (contacts::Fields::NAME, "name", person.name),
+            (contacts::Fields::COMPANY, "company", person.company),
+        ] {
+            // What is not named must not be overwritten: this shows if the core names too much.
+            let value = if changed.contains(field) {
+                value
+            } else {
+                continue;
+            };
+            contacts_query(
+                &format!("UPDATE contact SET {column} = ?1 || '!' WHERE id = ?2"),
+                &[
+                    database::Value::Text(value),
+                    database::Value::Text(contact.clone()),
+                ],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn remove(_: contacts::Account, contact: String) -> Result<(), contacts::Error> {
+        contacts_query(
+            "DELETE FROM contact WHERE id = ?1",
+            &[database::Value::Text(contact)],
+        )
+        .map(drop)
     }
 }
 

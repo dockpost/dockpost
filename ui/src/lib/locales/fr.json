@@ -92,7 +92,7 @@
   "addons.title": "Modules complémentaires",
   "addons.fromFile": "Installer depuis un fichier…",
   "addons.remove": "Supprimer",
-  "addons.confirmRemove": "Supprimer avec ses données ?",
+  "addons.confirmRemove": "Supprimer {title} avec ses données ?",
   "addons.removed": "{title} supprimé",
   "addons.installed": "{title} {version} installé",
   "addons.consent": "Installer {title}",
@@ -220,5 +220,15 @@
   "notice.several": "{count} nouveaux messages",
   "notice.noSubject": "(sans objet)",
   "notice.noTitle": "(sans titre)",
-  "notice.running": "Dockpost continue de fonctionner et vous avertit des nouveaux messages. Vous pouvez désactiver cela dans les paramètres."
+  "notice.running": "Dockpost continue de fonctionner et vous avertit des nouveaux messages. Vous pouvez désactiver cela dans les paramètres.",
+  "permission.contacts:read": "Lire vos contacts",
+  "permission.contacts:write": "Modifier vos contacts",
+  "search.folders": "Dossiers",
+  "accounts.dav": "Serveur des calendriers et contacts, s'il est différent",
+  "accounts.davFound": "Calendriers et contacts : {host}",
+  "accounts.davRefused": "{name} est connecté, mais {host} a refusé la connexion pour les calendriers et contacts. Certains fournisseurs demandent de les activer d'abord dans leurs paramètres. Ajoutez ensuite le compte une nouvelle fois.",
+  "accounts.signInFor": "Après une nouvelle connexion, ce compte peut aussi apporter : {what}",
+  "accounts.signInAgain": "Se reconnecter",
+  "store.pick": "Choisissez un module pour voir ce qu'il fait.",
+  "search.contacts": "Contacts"
 }

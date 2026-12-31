@@ -90,7 +90,7 @@
   "addons.title": "アドオン",
   "addons.fromFile": "ファイルからインストール…",
   "addons.remove": "削除",
-  "addons.confirmRemove": "データと一緒に削除しますか？",
+  "addons.confirmRemove": "{title} をデータと一緒に削除しますか？",
   "addons.removed": "{title} を削除しました",
   "addons.installed": "{title} {version} をインストールしました",
   "addons.consent": "{title} をインストール",
@@ -216,5 +216,15 @@
   "notice.several": "{count} 件の新着メッセージ",
   "notice.noSubject": "(件名なし)",
   "notice.noTitle": "(タイトルなし)",
-  "notice.running": "Dockpost は実行を続け、新着メールをお知らせします。設定でオフにできます。"
+  "notice.running": "Dockpost は実行を続け、新着メールをお知らせします。設定でオフにできます。",
+  "permission.contacts:read": "連絡先の読み取り",
+  "permission.contacts:write": "連絡先の変更",
+  "search.folders": "フォルダー",
+  "accounts.dav": "カレンダーと連絡先のサーバー (異なる場合)",
+  "accounts.davFound": "カレンダーと連絡先: {host}",
+  "accounts.davRefused": "{name} は接続されましたが、{host} がカレンダーと連絡先へのサインインを拒否しました。先にプロバイダーの設定で有効にする必要がある場合があります。その後、アカウントをもう一度追加してください。",
+  "accounts.signInFor": "もう一度サインインすると、このアカウントで次も使えます: {what}",
+  "accounts.signInAgain": "もう一度サインイン",
+  "store.pick": "アドオンを選ぶと、できることが表示されます。",
+  "search.contacts": "連絡先"
 }

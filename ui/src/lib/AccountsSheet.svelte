@@ -43,6 +43,9 @@
   let method: "browser" | "password" = $state("browser");
   let server = $state("");
   let smtp = $state("");
+  let dav = $state("");
+  /** The user's name on their messages, which no server tells. */
+  let senderName = $state("");
   let issuer = $state("");
   let clientId = $state("");
   let username = $state("");
@@ -51,6 +54,8 @@
   /** Counts the attempts to find or sign in to a server; what one given up brings is ignored. */
   let attempt = 0;
   let error: string | null = $state(null);
+  /** What an account just added could not get, though the rest of it works. */
+  let refused: string | null = $state(null);
   /** The add-account steps are showing instead of the list. */
   let adding = $state(false);
 
@@ -102,8 +107,8 @@
     }
   }
 
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
+  async function submit(event?: SubmitEvent) {
+    event?.preventDefault();
     const mine = ++attempt;
     busy = true;
     error = null;
@@ -113,8 +118,8 @@
     } catch (e) {
       if (mine !== attempt) return;
       // A right password is refused too where the provider wants another one, or IMAP is off.
-      const refused = service?.smtp && (e as { code?: string } | null)?.code === "unauthorized";
-      error = refused ? t("accounts.mailRejected") : errorMessage(e);
+      const rejected = service?.smtp && (e as { code?: string } | null)?.code === "unauthorized";
+      error = rejected ? t("accounts.mailRejected") : errorMessage(e);
     } finally {
       if (mine === attempt) {
         password = "";
@@ -133,14 +138,14 @@
 
   /** Looks for the address's server; a web address typed by hand is tried even if it hides. */
   async function find(mine: number) {
-    const typed = byHand && server.trim();
+    const typed = byHand && (server.trim() || dav.trim());
     const providers = await accountProviders();
-    const [found] = typed ? await discoverServers(server, smtp) : await discoverAccount(address);
+    const [found] = typed ? await discoverServers(server, smtp, dav) : await discoverAccount(address);
     if (mine !== attempt) return;
     mailServers = providers.some((p) => p.mailServers);
     const maybe = typed && (!mailServers || typed.startsWith("https://"));
     const provider = maybe ? providers.find((p) => !p.mailServers) : undefined;
-    const chosen = found ?? (provider ? { ...provider, provider: provider.id, server, smtp: null, username: null } : null);
+    const chosen = found ?? (provider ? { ...provider, provider: provider.id, server, smtp: null, caldav: null, carddav: null, username: null } : null);
     notFound = !chosen;
     tried = !!typed;
     byHand ||= notFound;
@@ -148,14 +153,32 @@
     service = chosen;
     method = chosen.signIn[0] ?? "password";
     username = chosen.username ?? (address.includes("@") ? address.trim() : "");
+    // Most people have one name, so the one they gave for another account is offered.
+    for (const { id } of accounts) senderName ||= (await accountIdentity(id).catch(() => null))?.name ?? "";
+  }
+
+  /** The host for calendars and contacts beside the mail servers, if the service has one. */
+  const davHost = (service: Service) => {
+    const url = service.caldav ?? service.carddav;
+    return url ? hostOf(url) : null;
+  };
+  const servesMail = (service: Service) => !!service.smtp || !davHost(service);
+
+  /** Signs in to the account's server once more, for what its add-on can do by now. */
+  function signInAgain(account: AccountView) {
+    adding = true;
+    error = null;
+    address = account.name;
+    void submit();
   }
 
   /** Mail servers go back into the form to be corrected; for others, the address decides. */
   function change() {
-    const { server: imap, smtp: sending } = service!;
+    const { server: imap, smtp: sending, caldav, carddav } = service!;
     startOver();
-    if (!sending) return;
-    [server, smtp, byHand] = [imap, sending, true];
+    const other = caldav ?? carddav ?? "";
+    if (sending) [server, smtp, dav, byHand] = [imap, sending, other, true];
+    else if (other) [dav, byHand] = [other, true];
   }
 
   async function signIn(service: Service, mine: number) {
@@ -164,6 +187,13 @@
         ? await addAccountOAuth(service, issuer, clientId, address)
         : await addAccount(service, address, username, password);
     accounts = [...accounts.filter((a) => a.id !== account.id), account];
+    const offers = (contract: string) => account.contracts.some((c) => c.name === contract);
+    const lacks = (service.caldav && !offers("calendar.store")) || (service.carddav && !offers("contacts.store"));
+    refused = lacks ? t("accounts.davRefused", { name: account.name, host: davHost(service)! }) : null;
+    if (senderName.trim() && offers("mail.store")) {
+      const identity = await accountIdentity(account.id);
+      if (!identity.name) await setAccountIdentity(account.id, { ...identity, name: senderName });
+    }
     if (mine === attempt) addDialog?.close();
     void showMailboxes(account.id);
   }
@@ -189,7 +219,7 @@
     service = null;
     byHand = notFound = false;
     error = null;
-    server = smtp = username = password = issuer = clientId = "";
+    server = smtp = dav = senderName = username = password = issuer = clientId = "";
   }
 
   async function showIdentity(id: string) {
@@ -263,6 +293,12 @@
                 </label>
               {/each}
             </span>
+            {#if account.signInFor.length}
+              <span class="again">
+                {t("accounts.signInFor", { what: account.signInFor.map(offerName).join(", ") })}
+                <button class="ghost" onclick={() => signInAgain(account)}>{t("accounts.signInAgain")}</button>
+              </span>
+            {/if}
             {#if account.contracts.some((c) => c.name === "mail.store" && c.enabled)}
               {@const identity = identities[account.id]}
               <details class="identity" ontoggle={(event) => event.currentTarget.open && showIdentity(account.id)}>
@@ -296,8 +332,9 @@
   {:else}
     <p class="muted">{t("accounts.none")}</p>
   {/if}
+  {#if refused}<p class="note" role="status">{refused}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <button class="primary add" onclick={() => ((adding = true), (error = null))}>{t("accounts.add")}</button>
+  <button class="primary add" onclick={() => ((adding = true), (error = refused = null))}>{t("accounts.add")}</button>
 </dialog>
 
 <dialog use:lightDismiss bind:this={addDialog} onclose={addClosed} aria-labelledby="add-account-title">
@@ -324,6 +361,10 @@
             {t("accounts.smtp")}
             <input name="smtp" bind:value={smtp} placeholder="smtp.example.com" autocomplete="off" />
           </label>
+          <label>
+            {t("accounts.dav")}
+            <input name="dav" bind:value={dav} placeholder="dav.example.com" autocomplete="off" />
+          </label>
         {/if}
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -339,7 +380,10 @@
           <span>
             {t("accounts.receiving", { host: hostOf(service.server) })}<br />
             {t("accounts.sending", { host: hostOf(service.smtp) })}
+            {#if davHost(service)}<br />{t("accounts.davFound", { host: davHost(service)! })}{/if}
           </span>
+        {:else if davHost(service)}
+          {t("accounts.davFound", { host: davHost(service)! })}
         {:else}
           {t("accounts.found", { host: hostOf(service.server) })}
         {/if}
@@ -378,6 +422,12 @@
         <label>
           {t(service.smtp ? "accounts.password" : "accounts.appPassword")}
           <input bind:value={password} type="password" required autocomplete="current-password" />
+        </label>
+      {/if}
+      {#if servesMail(service)}
+        <label>
+          {t("accounts.senderName")}
+          <input name="sender" bind:value={senderName} placeholder="Jane Doe" autocomplete="name" />
         </label>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -453,6 +503,17 @@
     flex-direction: row;
     align-items: center;
     gap: 4px;
+  }
+  .again button {
+    padding: 2px 8px;
+    color: var(--accent);
+  }
+  .note {
+    margin: 12px 0 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--hover);
+    font-size: 13px;
   }
   .confirm {
     display: flex;

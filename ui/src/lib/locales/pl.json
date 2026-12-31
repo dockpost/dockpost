@@ -93,7 +93,7 @@
   "addons.title": "Dodatki",
   "addons.fromFile": "Zainstaluj z pliku…",
   "addons.remove": "Usuń",
-  "addons.confirmRemove": "Usunąć razem z danymi?",
+  "addons.confirmRemove": "Usunąć {title} razem z danymi?",
   "addons.removed": "Usunięto {title}",
   "addons.installed": "Zainstalowano {title} {version}",
   "addons.consent": "Zainstaluj {title}",
@@ -225,5 +225,15 @@
   "notice.several.other": "{count} nowej wiadomości",
   "notice.noSubject": "(brak tematu)",
   "notice.noTitle": "(bez tytułu)",
-  "notice.running": "Dockpost działa dalej i powiadamia o nowej poczcie. Możesz to wyłączyć w ustawieniach."
+  "notice.running": "Dockpost działa dalej i powiadamia o nowej poczcie. Możesz to wyłączyć w ustawieniach.",
+  "permission.contacts:read": "Czytanie Twoich kontaktów",
+  "permission.contacts:write": "Zmienianie Twoich kontaktów",
+  "search.folders": "Foldery",
+  "accounts.dav": "Serwer kalendarzy i kontaktów, jeśli jest inny",
+  "accounts.davFound": "Kalendarze i kontakty: {host}",
+  "accounts.davRefused": "Konto {name} jest połączone, ale {host} odrzucił logowanie do kalendarzy i kontaktów. U niektórych dostawców trzeba je najpierw włączyć w ustawieniach. Potem dodaj konto jeszcze raz.",
+  "accounts.signInFor": "Po ponownym zalogowaniu to konto udostępni też: {what}",
+  "accounts.signInAgain": "Zaloguj się ponownie",
+  "store.pick": "Wybierz dodatek, aby zobaczyć, co robi.",
+  "search.contacts": "Kontakty"
 }

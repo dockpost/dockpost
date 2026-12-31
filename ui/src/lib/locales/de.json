@@ -91,7 +91,7 @@
   "addons.title": "Add-ons",
   "addons.fromFile": "Aus Datei installieren…",
   "addons.remove": "Entfernen",
-  "addons.confirmRemove": "Samt Daten entfernen?",
+  "addons.confirmRemove": "{title} samt Daten entfernen?",
   "addons.removed": "{title} entfernt",
   "addons.installed": "{title} {version} installiert",
   "addons.consent": "{title} installieren",
@@ -218,5 +218,15 @@
   "notice.several": "{count} neue Nachrichten",
   "notice.noSubject": "(kein Betreff)",
   "notice.noTitle": "(ohne Titel)",
-  "notice.running": "Dockpost läuft weiter und meldet neue Mails. Das lässt sich in den Einstellungen abschalten."
+  "notice.running": "Dockpost läuft weiter und meldet neue Mails. Das lässt sich in den Einstellungen abschalten.",
+  "permission.contacts:read": "Deine Kontakte lesen",
+  "permission.contacts:write": "Deine Kontakte ändern",
+  "search.folders": "Ordner",
+  "accounts.dav": "Server für Kalender und Kontakte, falls es ein anderer ist",
+  "accounts.davFound": "Kalender und Kontakte: {host}",
+  "accounts.davRefused": "{name} ist verbunden, aber {host} hat die Anmeldung für Kalender und Kontakte abgelehnt. Bei manchen Anbietern müssen sie erst in den Einstellungen eingeschaltet werden. Füge das Konto danach noch einmal hinzu.",
+  "accounts.signInFor": "Nach einer neuen Anmeldung bringt dieses Konto auch: {what}",
+  "accounts.signInAgain": "Neu anmelden",
+  "store.pick": "Wähle ein Add-on, um zu sehen, was es kann.",
+  "search.contacts": "Kontakte"
 }

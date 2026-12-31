@@ -5,7 +5,7 @@
   import { permissionText, t } from "./i18n.svelte";
   import Logo from "./Logo.svelte";
   import Preferences from "./Preferences.svelte";
-  import { notify, shell } from "./shell.svelte";
+  import { notify, shell, show } from "./shell.svelte";
   import { finishSetup, markAddonsChosen, missing, type Offer, offers, STEPS } from "./setup";
   import { setUpdatesEnabled, updatesEnabled } from "./updates";
 
@@ -34,6 +34,8 @@
 
   const step = $derived(STEPS[shell.setup ?? 0]!);
   const last = $derived(shell.setup === STEPS.length - 1);
+  /** An account can be added and none is there: that comes first, and Skip is the way past it. */
+  const lacksAccount = $derived(step === "accounts" && !accounts && !lacking.provider);
 
   // Each step reads what it shows when it comes up, also after a sheet it opened.
   $effect(() => {
@@ -85,6 +87,8 @@
     finishSetup(localStorage);
     markAddonsChosen(localStorage);
     shell.setup = null;
+    const mail = shell.views.find((v) => v.slot === "mail.view");
+    if (mail) show(mail.id);
   }
 
   /** Escape skips the setup, as Skip does; it never just hides it. */
@@ -112,8 +116,10 @@
   {:else if step === "accounts"}
     {#if lacking.provider}<p class="note" role="status">{t("setup.accounts.noProvider")}</p>{/if}
     {#if lacking.mailView}<p class="note" role="status">{t("setup.accounts.noMailView")}</p>{/if}
-    {#if accounts}<p class="muted" role="status">{t("setup.accounts.added", { count: accounts })}</p>{/if}
-    <button class="secondary" onclick={() => (shell.sheet = "accounts")}>{t(accounts ? "setup.accounts.more" : "accounts.add")}</button>
+    {#if accounts}
+      <p class="muted" role="status">{t("setup.accounts.added", { count: accounts })}</p>
+      <button class="secondary" onclick={() => (shell.sheet = "accounts")}>{t("setup.accounts.more")}</button>
+    {/if}
   {:else if step === "addons"}
     {#if offlineError}
       <p class="note" role="alert" title={offlineError}>{t("setup.addons.offline")}</p>
@@ -146,7 +152,9 @@
     <button class="ghost skip" onclick={finish}>{t("setup.skip")}</button>
     <span>
       {#if shell.setup}<button class="ghost" disabled={installing} onclick={() => shell.setup !== null && shell.setup--}>{t("accounts.back")}</button>{/if}
-      {#if last}
+      {#if lacksAccount}
+        <button class="primary" onclick={() => (shell.sheet = "accounts")}>{t("accounts.add")}</button>
+      {:else if last}
         <button class="primary" onclick={finish}>{t("setup.finish")}</button>
       {:else}
         <button class="primary next" disabled={installing} onclick={next}>{t(installing ? "setup.addons.installing" : "accounts.continue")}</button>
