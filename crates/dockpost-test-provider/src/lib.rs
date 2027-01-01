@@ -34,6 +34,10 @@
 //! It offers calendars if its `caldav` server answers a PROPFIND, and contacts if its `carddav`
 //! server does.
 //!
+//! The invitation in an email is what the server has at `<server>/invitations/<email>`; for the
+//! email `served` the server does everything. Answers go to `<server>/answers`, and iCalendar
+//! objects into its own database, except into a calendar that refuses: UID `refused`.
+//!
 //! Its contacts are in its own database, in the address books `personal` and `team`, which is
 //! read-only. An update changes the fields it names only.
 
@@ -41,24 +45,27 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.13.0;
-            export dockpost:provider/calendar-reminders@1.13.0;
-            export dockpost:provider/mail-html@1.13.0;
-            export dockpost:provider/mail-attachments@1.13.0;
-            export dockpost:provider/mail-files@1.13.0;
-            export dockpost:provider/mail-recipients@1.13.0;
-            export dockpost:provider/mail-headers@1.13.0;
-            export dockpost:provider/mail-headers-many@1.13.0;
-            export dockpost:provider/contacts-store@1.13.0;
-            export dockpost:provider/mail-bodies@1.13.0;
-            export dockpost:provider/mail-search@1.13.0;
-            export dockpost:provider/mail-embedded@1.13.0;
-            export dockpost:provider/mail-folders@1.13.0;
-            export dockpost:provider/mail-rules@1.13.0;
-            export dockpost:provider/mail-attachment-data@1.13.0;
-            export dockpost:provider/mail-watch@1.13.0;
-            export dockpost:provider/mail-find@1.13.0;
-            export dockpost:provider/mail-source@1.13.0;
+            include dockpost:provider/mail-and-calendar-provider@1.14.0;
+            export dockpost:provider/calendar-reminders@1.14.0;
+            export dockpost:provider/mail-html@1.14.0;
+            export dockpost:provider/mail-attachments@1.14.0;
+            export dockpost:provider/mail-files@1.14.0;
+            export dockpost:provider/mail-recipients@1.14.0;
+            export dockpost:provider/mail-headers@1.14.0;
+            export dockpost:provider/mail-headers-many@1.14.0;
+            export dockpost:provider/contacts-store@1.14.0;
+            export dockpost:provider/mail-bodies@1.14.0;
+            export dockpost:provider/mail-search@1.14.0;
+            export dockpost:provider/mail-embedded@1.14.0;
+            export dockpost:provider/mail-folders@1.14.0;
+            export dockpost:provider/mail-rules@1.14.0;
+            export dockpost:provider/mail-attachment-data@1.14.0;
+            export dockpost:provider/mail-watch@1.14.0;
+            export dockpost:provider/mail-find@1.14.0;
+            export dockpost:provider/mail-source@1.14.0;
+            export dockpost:provider/mail-invitations@1.14.0;
+            export dockpost:provider/mail-answers@1.14.0;
+            export dockpost:provider/calendar-files@1.14.0;
         }
     ",
     path: "../../wit",
@@ -69,6 +76,7 @@ wit_bindgen::generate!({
 use dockpost::provider::connections::{self, Connection};
 use dockpost::provider::{database, http, servers};
 use exports::dockpost::provider::account::{self, SignedIn};
+use exports::dockpost::provider::calendar_files as objects;
 use exports::dockpost::provider::calendar_reminders as reminders;
 use exports::dockpost::provider::calendar_store as calendar;
 use exports::dockpost::provider::contacts_store as contacts;
@@ -76,6 +84,7 @@ use exports::dockpost::provider::mail_attachment_data as data;
 use exports::dockpost::provider::mail_attachments::Attachment;
 use exports::dockpost::provider::mail_files as sending;
 use exports::dockpost::provider::mail_find::Query;
+use exports::dockpost::provider::mail_invitations as invitations;
 use exports::dockpost::provider::mail_rules::{Rule, Rules};
 use exports::dockpost::provider::mail_source::Location;
 use exports::dockpost::provider::mail_store::{self as store, Account, Changes, Error, States};
@@ -333,6 +342,84 @@ impl exports::dockpost::provider::mail_source::Guest for Test {
                 Some(Location::Url(format!("{server}/source/{email}")))
             }
         })
+    }
+}
+
+fn ask(method: http::Method, url: String, body: Option<String>) -> Result<http::Response, Error> {
+    let headers = vec![("content-type".to_owned(), "text/plain".to_owned())];
+    let request = http::Request {
+        method,
+        url,
+        headers,
+        body,
+    };
+    http::send(&request).map_err(|e| Error::Failed(format!("{e:?}")))
+}
+
+impl invitations::Guest for Test {
+    fn find(account: Account, email: String) -> Result<Option<invitations::Invitation>, Error> {
+        let url = format!("{}invitations/{email}", account.server);
+        let response = ask(http::Method::Get, url, None)?;
+        Ok((response.status == 200).then(|| invitations::Invitation {
+            data: response.body,
+            aliases: vec!["Alias@example.com".to_owned()],
+            served: (email == "served").then_some(invitations::Served {
+                answer: None,
+                news: invitations::News::Changed,
+            }),
+        }))
+    }
+}
+
+impl exports::dockpost::provider::mail_answers::Guest for Test {
+    fn send(
+        account: Account,
+        email: String,
+        answer: invitations::Answer,
+        message: store::Outgoing,
+        reply: String,
+    ) -> Result<(), Error> {
+        let address = |a: &store::Address| a.email.clone();
+        let from = message.from.as_ref().map(address).unwrap_or_default();
+        let to: Vec<String> = message.to.iter().map(address).collect();
+        let (id, to) = (message.message_id, to.join(","));
+        let body = format!(
+            "{email} {answer:?}\n{id}\n{from} > {to}\n{}\n{reply}",
+            message.subject
+        );
+        let url = format!("{}answers", account.server);
+        ask(http::Method::Post, url, Some(body)).map(drop)
+    }
+}
+
+const OBJECTS: &str = "CREATE TABLE IF NOT EXISTS object (uid TEXT PRIMARY KEY, data TEXT)";
+
+impl objects::Guest for Test {
+    fn get(_: calendar::Account, uid: String) -> Result<Option<String>, calendar::Error> {
+        execute(OBJECTS, &[])?;
+        let uid = [database::Value::Text(uid)];
+        let rows = query("SELECT data FROM object WHERE uid = ?1", &uid)?;
+        Ok(rows.rows.first().map(|row| text(&row[0])))
+    }
+
+    fn put(
+        _: calendar::Account,
+        calendar: String,
+        uid: String,
+        data: String,
+    ) -> Result<(), calendar::Error> {
+        execute(OBJECTS, &[])?;
+        if uid == "refused" || calendar != "personal" {
+            return Err(calendar::Error::Failed("refused".to_owned()));
+        }
+        let row = [database::Value::Text(uid), database::Value::Text(data)];
+        execute("INSERT OR REPLACE INTO object VALUES (?1, ?2)", &row)
+    }
+
+    fn remove(_: calendar::Account, uid: String) -> Result<(), calendar::Error> {
+        execute(OBJECTS, &[])?;
+        let uid = [database::Value::Text(uid)];
+        execute("DELETE FROM object WHERE uid = ?1", &uid)
     }
 }
 

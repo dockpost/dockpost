@@ -909,8 +909,7 @@ test("a message clicked while another is being discarded opens, and no draft sta
     await driver.findElement(folder("Drafts")).click();
     // The draft goes with the notice that offers to undo it.
     await waitFor(async () => (await driver.findElements(By.xpath('//*[@role="status"][contains(., "Draft discarded")]'))).length === 0);
-    await driver.sleep(1000);
-    assert.equal((await driver.findElements(row("never mind this"))).length, 0, "the discarded draft stays");
+    await driver.wait(async () => (await driver.findElements(row("never mind this"))).length === 0, 10_000, "the discarded draft stays");
     await driver.findElement(folder("Inbox")).click();
   });
 });

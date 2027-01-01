@@ -131,6 +131,25 @@ saving it to the downloads folder. Only for an attachment that `opens`: text, im
 documents, sound and video. All others, such as programs, scripts and web pages, reject
 with `not-permitted` and can only be saved. Call it when the user asks, never by itself.
 
+### mail.invitation()
+
+`(ref: EmailRef): Promise<Invitation | null>` · `mail:read`. Since `mail.store` 1.13. The meeting a
+message invites to ([ADR 31](../decisions/0031-invitations-are-answered-in-the-message-and-only-on-a-click.md)):
+`title`, `location`, `organizer`, `start`, `end`, `allDay` and `recurrence`. `kind` is `request`, `event`
+(nothing to answer, such as a ticket) or `cancelled`, and `state` is `new`, `changed` or `outdated`.
+`answer` is what the user answered last, `inCalendar` whether it is in their calendar, and `busy`
+whether something else is there at that time. `actions` lists what they can do now: show a button for
+each. Null if the message has no invitation or the account's provider cannot tell. If the `organizer`
+is not who sent the message, show their address, as that is where the answer goes.
+
+### mail.answerInvitation()
+
+`(ref: EmailRef, answer): Promise<{ calendarError }>` · `mail:send`. Since `mail.store` 1.13. Does one of
+the invitation's `actions`: `accepted`, `tentative` and `declined` tell the organizer and change the
+calendar, `added` and `removed` change the calendar only. Any other rejects with `invalid-params`.
+If only the calendar failed, `calendarError` says why, and the same call again tries the calendar
+alone. Call it when the user asks, never by itself.
+
 ### mail.source()
 
 `(ref: EmailRef): Promise<{ text, complete } | null>` · `mail:read`. Since `mail.store` 1.12.
