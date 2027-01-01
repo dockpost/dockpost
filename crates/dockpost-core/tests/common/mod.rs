@@ -542,3 +542,201 @@ pub async fn keeps_contacts(client: Client) {
         .await;
     assert!(find().await.is_none());
 }
+
+/// Someone else on a Stalwart who invites the user to meetings.
+pub struct Organizer {
+    /// Such as `http://localhost:8080`.
+    pub server: &'static str,
+}
+
+impl Organizer {
+    const USER: &str = "sam@example.com";
+
+    async fn request(&self, path: &str, kind: &str, body: Option<String>) -> String {
+        let password = std::env::var("DOCKPOST_STALWART_PASSWORD");
+        let password = password.unwrap_or("dockpost-test".into());
+        let (http, url) = (reqwest::Client::new(), format!("{}{path}", self.server));
+        let request = match body {
+            Some(body) => http.post(url).header("Content-Type", kind).body(body),
+            None => http.get(url),
+        };
+        let answer = request.basic_auth(Self::USER, Some(password)).send().await;
+        answer.unwrap().text().await.unwrap()
+    }
+
+    async fn account(&self) -> String {
+        let session = self.request("/jmap/session", "", None).await;
+        let session: Value = serde_json::from_str(&session).unwrap();
+        let account = &session["primaryAccounts"]["urn:ietf:params:jmap:mail"];
+        account.as_str().unwrap().to_owned()
+    }
+
+    async fn call(&self, calls: Value) -> Value {
+        let using = ["core", "mail", "submission"].map(|c| format!("urn:ietf:params:jmap:{c}"));
+        let body = json!({ "using": using, "methodCalls": calls }).to_string();
+        let answer = self.request("/jmap/", "application/json", Some(body)).await;
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        answer["methodResponses"].clone()
+    }
+
+    /// Sends a message with this iCalendar object, as calendars do.
+    async fn send(&self, to: &str, subject: &str, method: &str, calendar: &str) {
+        let account = self.account().await;
+        let raw = format!(
+            "From: {from}\r\nTo: {to}\r\nSubject: {subject}\r\nMessage-ID: <{subject}@example.com>\r\n\
+             MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n\
+             --b\r\nContent-Type: text/plain\r\n\r\nCome!\r\n\
+             --b\r\nContent-Type: text/calendar; method={method}; charset=utf-8\r\n\r\n{calendar}\r\n--b--\r\n",
+            from = Self::USER
+        );
+        let upload = format!("/jmap/upload/{account}/");
+        let blob = self.request(&upload, "message/rfc822", Some(raw)).await;
+        let blob: Value = serde_json::from_str(&blob).unwrap();
+        let about = self.call(json!([
+            ["Mailbox/query", { "accountId": account, "filter": { "role": "sent" } }, "a"],
+            ["Identity/get", { "accountId": account }, "b"]
+        ]));
+        let about = about.await;
+        let sent = about[0][1]["ids"][0].as_str().unwrap();
+        let done = self.call(json!([
+            ["Email/import", { "accountId": account, "emails": { "e": {
+                "blobId": blob["blobId"], "mailboxIds": { sent: true } } } }, "a"],
+            ["EmailSubmission/set", { "accountId": account, "create": { "s": {
+                "emailId": "#e", "identityId": about[1][1]["list"][0]["id"],
+                "envelope": { "mailFrom": { "email": Self::USER }, "rcptTo": [{ "email": to }] }
+            } } }, "b"]
+        ]));
+        let done = done.await;
+        assert!(done[1][1]["created"]["s"].is_object(), "{done}");
+    }
+
+    /// The messages about a meeting that came in: subject and source, the oldest first.
+    async fn heard(&self, title: &str) -> Vec<(String, String)> {
+        let account = self.account().await;
+        let found = self.call(json!([
+            ["Email/query", { "accountId": account, "filter": { "from": "jane@example.com" },
+                "sort": [{ "property": "receivedAt", "isAscending": true }] }, "q"],
+            ["Email/get", { "accountId": account, "properties": ["subject", "blobId"],
+                "#ids": { "resultOf": "q", "name": "Email/query", "path": "/ids" } }, "g"]
+        ]));
+        let mut heard = Vec::new();
+        for email in found.await[1][1]["list"].as_array().unwrap() {
+            let (subject, blob) = (email["subject"].as_str().unwrap(), email["blobId"].as_str());
+            if subject.contains(title) {
+                let path = format!(
+                    "/jmap/download/{account}/{}/m?accept=text/plain",
+                    blob.unwrap()
+                );
+                heard.push((subject.to_owned(), self.request(&path, "", None).await));
+            }
+        }
+        heard
+    }
+}
+
+/// Answers an invitation, follows its changes, and has the organizer hear of each answer once.
+pub async fn answers_invitations(client: Client, sam: Organizer) {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let title = format!("Meeting{stamp}");
+    let soon = dockpost_model::Timestamp::now().as_second() / 86_400 * 86_400 + 3 * 86_400;
+    let time = |hour: i64| dockpost_model::Timestamp::from_second(soon + hour * 3600).unwrap();
+    let object = |method: &str, sequence: u32, hour: i64| {
+        let compact = |t: dockpost_model::Timestamp| t.strftime("%Y%m%dT%H%M%SZ").to_string();
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//t//EN\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\n\
+             UID:{title}@example.com\r\nSEQUENCE:{sequence}\r\nDTSTAMP:2027010{}T000000Z\r\n\
+             DTSTART:{}\r\nDTEND:{}\r\nSUMMARY:{title}\r\nORGANIZER;CN=Sam:mailto:sam@example.com\r\n\
+             ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+            sequence + 1,
+            compact(time(hour)),
+            compact(time(hour + 1)),
+            client.user
+        )
+    };
+    let starts = async || -> Vec<String> {
+        let range = json!({ "from": time(0), "to": time(24) });
+        let events = client.across("calendar.events", range).await;
+        let events = events.as_array().unwrap().clone().into_iter();
+        let ours = events.filter(|e| e["title"] == title.as_str());
+        ours.map(|e| e["start"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let arrived = async |subject: &str| -> Value {
+        let inbox = client.folder("inbox").await;
+        client.arrival(&inbox, subject).await["id"].clone()
+    };
+    let show = async |email: &Value| {
+        client
+            .call("mail.invitation", json!({ "email": email }))
+            .await
+    };
+    let answer = async |email: &Value, answer: &str| {
+        let params = json!({ "email": email, "answer": answer });
+        let done = client.call("mail.answerInvitation", params).await;
+        assert!(done["calendarError"].is_null(), "{done}");
+    };
+
+    client.sync().await;
+    let first = format!("{title}-1");
+    sam.send(&client.user, &first, "REQUEST", &object("REQUEST", 0, 9))
+        .await;
+    let first = arrived(&first).await;
+    let shown = show(&first).await;
+    // Some servers put it into the calendar as soon as it comes, unanswered.
+    assert_eq!(
+        (&shown["kind"], &shown["answer"]),
+        (&json!("request"), &json!(null)),
+        "{shown}"
+    );
+    answer(&first, "accepted").await;
+    answer(&first, "accepted").await;
+    let shown = show(&first).await;
+    assert_eq!(
+        (&shown["answer"], &shown["inCalendar"]),
+        (&json!("accepted"), &json!(true))
+    );
+    assert_eq!(starts().await, [time(9).to_string()]);
+
+    let moved = format!("{title}-2");
+    sam.send(&client.user, &moved, "REQUEST", &object("REQUEST", 1, 14))
+        .await;
+    let moved = arrived(&moved).await;
+    assert_eq!(show(&moved).await["state"], "changed");
+    answer(&moved, "tentative").await;
+    assert_eq!(starts().await, [time(14).to_string()]);
+    assert_eq!(show(&first).await["state"], "outdated");
+
+    let off = format!("{title}-3");
+    sam.send(&client.user, &off, "CANCEL", &object("CANCEL", 2, 14))
+        .await;
+    let off = arrived(&off).await;
+    let shown = show(&off).await;
+    assert_eq!(shown["kind"], "cancelled");
+    // Unless the server took it out already.
+    if shown["inCalendar"] == true {
+        answer(&off, "removed").await;
+    }
+    client.sync().await;
+    assert!(starts().await.is_empty());
+
+    // Long enough for a server that answers by itself.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let heard = sam.heard(&title).await;
+    let subjects: Vec<_> = heard.iter().map(|(subject, _)| subject.clone()).collect();
+    assert_eq!(
+        subjects,
+        [format!("Accepted: {title}"), format!("Maybe: {title}")]
+    );
+    let source = heard[0].1.to_lowercase();
+    assert!(
+        source.contains("multipart/alternative") && source.contains("text/calendar"),
+        "{source}"
+    );
+    assert!(
+        source.contains("method=\"reply\"") || source.contains("method=reply"),
+        "{source}"
+    );
+}
