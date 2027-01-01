@@ -433,8 +433,8 @@ test("the source of a message shows, and can be saved as a file", { skip }, asyn
     assert.match(await source.getText(), new RegExp(`^Subject: ${SUBJECT}`, "m"));
     await snap("source");
     await driver.findElement(By.xpath('//dialog//button[normalize-space(.)="Save as file"]')).click();
-    const saved = await driver.wait(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Saved to Downloads as")]')), 10_000, "not saved");
-    assert.match(await saved.getText(), /\.eml/);
+    // Not by its visible text: it has none while it fades in.
+    await driver.wait(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Saved to Downloads as") and contains(., ".eml")]')), 10_000, "not saved");
   });
 });
 
