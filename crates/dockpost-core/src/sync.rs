@@ -12,6 +12,7 @@ use tokio::sync::Notify;
 
 use crate::addons::{Changes, Instance, MessageBody, News as Heard, States, calendar};
 use crate::contacts::CONTACTS;
+use crate::guests::{self, INVITES};
 use crate::http::{HttpRequest, Method, Transport};
 use crate::outbox::{keep_queued, settled};
 use crate::{Core, Error, render};
@@ -233,7 +234,8 @@ impl<T: Transport> Core<T> {
         let mut changed = 0;
         for _ in 0..MAX_ROUNDS {
             let state = self.cache().sync_state(id, CALENDAR_EVENT)?;
-            let (changes, reminders) = provider.sync(state.as_deref(), window).await?;
+            let synced = provider.sync(state.as_deref(), window).await?;
+            let changes = synced.changes;
             let calendars: Vec<_> = changes
                 .calendars
                 .into_iter()
@@ -251,7 +253,12 @@ impl<T: Transport> Core<T> {
             }
             cache.remove_events(id, &changes.removed_events)?;
             cache.upsert_events(&events)?;
-            cache.set_reminders(id, &reminders)?;
+            cache.set_reminders(id, &synced.reminders)?;
+            cache.set_event_meetings(id, &guests::stored(synced.meetings))?;
+            match synced.invites {
+                Some(invites) => cache.set_sync_state(id, INVITES, &invites.to_string())?,
+                None => cache.remove_sync_state(id, INVITES)?,
+            }
             match &changes.state {
                 Some(state) => cache.set_sync_state(id, CALENDAR_EVENT, state)?,
                 None => cache.remove_sync_state(id, CALENDAR_EVENT)?,

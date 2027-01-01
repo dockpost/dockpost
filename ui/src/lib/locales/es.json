@@ -112,6 +112,7 @@
   "permission.mail:send": "Enviar correo",
   "permission.calendar:read": "Leer tus calendarios",
   "permission.calendar:write": "Modificar tus calendarios",
+  "permission.calendar:invite": "Invitar a personas a tus eventos en tu nombre",
   "permission.tasks:read": "Leer tus tareas",
   "permission.tasks:write": "Modificar tus tareas",
   "error.invalid-package": "Esto no es un paquete de complemento de Dockpost ({detail})",

@@ -183,6 +183,24 @@ export interface Invitation {
   busy: boolean | null;
 }
 
+/** What a guest answered to an invitation of the user's. Since `mail.store` 1.14. */
+export interface GuestAnswer {
+  kind: "answer";
+  guest: Address;
+  answer: "accepted" | "tentative" | "declined";
+  /**
+   * `noted` on the event; `outdated` if the event or a newer answer came after it; `doubtful` if
+   * someone else sent it than the guest it names, or that is no guest of the event; `unknown` if
+   * the server takes care of it, or the event is not here.
+   */
+  state: "noted" | "outdated" | "doubtful" | "unknown";
+  title: string;
+  allDay: boolean;
+  /** As in `Invitation`; null if neither the message nor the calendar says. */
+  start: string | null;
+  end: string | null;
+}
+
 /** What a message says, such as to quote it. Since `mail.store` 1.4. */
 export interface MessageContent {
   /** Its formatting, lists, quotes and links, sanitized: safe to put into an editor. */
@@ -290,6 +308,13 @@ export interface Calendar {
   readOnly: boolean;
   /** Whether its events can have reminders. Since `calendar.store` 1.1. */
   reminders?: boolean;
+  /** Whether its events can have guests. Since `calendar.store` 1.2. */
+  guests?: boolean;
+}
+
+/** Someone invited to an event. Since `calendar.store` 1.2. */
+export interface Guest extends Address {
+  response: "none" | "accepted" | "tentative" | "declined";
 }
 
 /**
@@ -316,6 +341,15 @@ export interface CalendarEvent {
    * event starts at midnight. Since `calendar.store` 1.1.
    */
   reminders?: number[];
+  /** Who invited to it; null for an event without guests. Since `calendar.store` 1.2. */
+  organizer?: Address | null;
+  /**
+   * False for a meeting of someone else: offer no changes but to its reminders, and removing it.
+   * Since `calendar.store` 1.2.
+   */
+  isOrganizer?: boolean;
+  /** Without the organizer. Since `calendar.store` 1.2. */
+  guests?: Guest[];
 }
 
 export interface Recurrence {
@@ -346,6 +380,13 @@ export interface EventDetails {
    * new one gets the server's defaults. Since `calendar.store` 1.1.
    */
   reminders?: number[];
+  /**
+   * Everyone to invite, for a calendar with `guests`; the user's own address is left out. They get
+   * an invitation, those no longer in the list a cancellation, so tell the user before. Left out,
+   * the guests stay. A series has the same ones each time. Since `calendar.store` 1.2. Needs
+   * `calendar:invite`, unless it is empty.
+   */
+  guests?: Address[];
 }
 
 export interface TaskList {
@@ -458,6 +499,14 @@ export interface ActionData {
   email: EmailData;
   /** Someone to write to. Since 1.14. */
   address: Address;
+  /** A day to show. Since 1.17. */
+  date: DateData;
+}
+
+/** A day handed to another add-on's action. */
+export interface DateData {
+  /** Such as `2026-12-24`. */
+  date: string;
 }
 
 /** An action another view offers, titled in the user's language. */
@@ -566,6 +615,11 @@ export interface Dockpost {
      * attachment `opens`. Since `mail.store` 1.10. Needs `mail:read`.
      */
     openAttachment(ref: EmailRef, attachment: string): Promise<void>;
+    /**
+     * With `answers`, also what a guest answered to an invitation of the user's. Where the server
+     * does not do it, that puts the answer onto the event. Since `mail.store` 1.14.
+     */
+    invitation(ref: EmailRef & { answers: true }): Promise<Invitation | GuestAnswer | null>;
     /**
      * The invitation to a meeting in the email; null if it has none or its provider cannot tell.
      * Since `mail.store` 1.13. Needs `mail:read`.
@@ -727,7 +781,10 @@ export interface Dockpost {
     calendars(): Promise<Calendar[]>;
     /** The occurrences overlapping `from` to `to` (RFC 3339, at most 62 days). Needs `calendar:read`. */
     events(range: { from: string; to: string }): Promise<CalendarEvent[]>;
-    /** Needs `calendar:write`, as do update and remove. */
+    /**
+     * Needs `calendar:write`, as do update and remove. All three write to the guests of an event the
+     * user organizes, or have the server do it, if it changes for them.
+     */
     create(params: { account: string; event: EventDetails }): Promise<{ id: string }>;
     update(params: { account: string; id: string; event: EventDetails; scope?: Scope }): Promise<void>;
     remove(params: { account: string; id: string; scope?: Scope }): Promise<void>;
@@ -946,7 +1003,7 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       attachments: (ref) => call("mail.attachments", ref),
       saveAttachment: (ref, attachment) => call("mail.saveAttachment", { ...ref, attachment }),
       openAttachment: (ref, attachment) => call("mail.openAttachment", { ...ref, attachment }),
-      invitation: (ref) => call("mail.invitation", ref),
+      invitation: (ref: EmailRef) => call<any>("mail.invitation", ref),
       answerInvitation: (ref, answer) => call("mail.answerInvitation", { ...ref, answer }),
       source: (ref) => call("mail.source", ref),
       saveMessage: (ref) => call("mail.saveMessage", ref),

@@ -14,6 +14,7 @@ mod contacts;
 mod discovery;
 mod error_info;
 mod folders;
+mod guests;
 mod http;
 mod ical;
 mod invitations;

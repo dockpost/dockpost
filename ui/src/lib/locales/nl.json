@@ -111,6 +111,7 @@
   "permission.mail:send": "E-mail te verzenden",
   "permission.calendar:read": "Je agenda's te lezen",
   "permission.calendar:write": "Je agenda's te wijzigen",
+  "permission.calendar:invite": "In jouw naam gasten uit te nodigen voor afspraken",
   "permission.tasks:read": "Je taken te lezen",
   "permission.tasks:write": "Je taken te wijzigen",
   "error.invalid-package": "Dit is geen Dockpost-add-onpakket ({detail})",

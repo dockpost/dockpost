@@ -6,9 +6,11 @@ use dockpost_model::{Account, AccountId, Calendar, Date, Event, EventTime, TimeZ
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::addons::calendar;
+use crate::addons::{CalendarInstance, calendar};
+use crate::guests::{Guest, Inviter, People};
 use crate::http::Transport;
-use crate::invitations::instants;
+use crate::invitations::{Object, instants};
+use crate::outbox::Recipient;
 use crate::{Core, Error};
 
 const CALENDARS: &str = "calendar.store";
@@ -34,11 +36,12 @@ impl<T: Transport> Core<T> {
                 let mut views = Vec::new();
                 for account in self.calendar_accounts()? {
                     let reminders = self.provider(&account.provider)?.reminds();
+                    let guests = self.inviter(&account)?.is_some();
                     let calendars = self.cache().calendars(&account.id)?;
                     views.extend(
                         calendars
                             .into_iter()
-                            .map(|c| CalendarView::of(c, reminders)),
+                            .map(|c| CalendarView::of(c, reminders, guests)),
                     );
                 }
                 Ok(to_value(views))
@@ -61,12 +64,20 @@ impl<T: Transport> Core<T> {
                 let mut params: Create = serde_json::from_value(params).map_err(invalid)?;
                 let account = self.calendar_account(&params.account)?;
                 let reminders = params.event.reminders.take();
+                let guests = params.event.guests.take().filter(|g| !g.is_empty());
+                let invited = (guests.map(|g| self.invited(&account, g))).transpose()?;
                 let details = params.event.into_wit()?;
                 let mut provider = self
                     .provider(&account.provider)?
                     .start_calendar(self.http.clone(), &account)
                     .await?;
-                let id = provider.create(&details, reminders.as_deref()).await?;
+                let id = provider
+                    .create(&details, reminders.as_deref(), invited.as_ref())
+                    .await?;
+                if invited.is_some() && self.inviter(&account)? == Some(Inviter::Core) {
+                    let after = provider.object_of(&id).await?;
+                    self.tell_guests(&account, None, after.as_deref()).await?;
+                }
                 self.sync_calendars(&account).await?;
                 Ok(serde_json::json!({ "id": id }))
             }
@@ -74,19 +85,44 @@ impl<T: Transport> Core<T> {
                 let mut params: Update = serde_json::from_value(params).map_err(invalid)?;
                 let account = self.calendar_account(&params.account)?;
                 let reminders = params.event.reminders.take();
+                let guests = params.event.guests.take();
+                let invited = (guests.map(|g| self.invited(&account, g))).transpose()?;
+                let scope = params.scope.into();
+                if invited.is_some() {
+                    let people = self.people(&account.id, &params.id)?;
+                    if people.is_some_and(|p| !p.own) {
+                        return Err(Error::InvalidParams(
+                            "only its organizer can invite guests to a meeting".into(),
+                        ));
+                    }
+                    let event = self.cache().event(&account.id, &params.id)?;
+                    if scope == calendar::Scope::Occurrence
+                        && event.is_some_and(|e| e.series.is_some())
+                    {
+                        return Err(Error::InvalidParams(
+                            "a series has the same guests each time: change them with its scope"
+                                .into(),
+                        ));
+                    }
+                }
                 let details = params.event.into_wit()?;
                 let mut provider = self
                     .provider(&account.provider)?
                     .start_calendar(self.http.clone(), &account)
+                    .await?;
+                let before = self
+                    .told_of(&account, &mut provider, &params.id, invited.is_some())
                     .await?;
                 provider
                     .update(
                         &params.id,
                         &details,
                         reminders.as_deref(),
-                        params.scope.into(),
+                        invited.as_ref(),
+                        scope,
                     )
                     .await?;
+                self.tell_change(&account, &mut provider, before).await?;
                 self.sync_calendars(&account).await?;
                 Ok(Value::Null)
             }
@@ -97,12 +133,49 @@ impl<T: Transport> Core<T> {
                     .provider(&account.provider)?
                     .start_calendar(self.http.clone(), &account)
                     .await?;
+                let before = self
+                    .told_of(&account, &mut provider, &params.id, false)
+                    .await?;
                 provider.remove(&params.id, params.scope.into()).await?;
+                self.tell_change(&account, &mut provider, before).await?;
                 self.sync_calendars(&account).await?;
                 Ok(Value::Null)
             }
             _ => Err(Error::UnknownMethod(method.to_owned())),
         }
+    }
+
+    /// The object of an event whose guests the core has to tell of a change, before it happens.
+    async fn told_of(
+        &self,
+        account: &Account,
+        provider: &mut CalendarInstance<T>,
+        event: &str,
+        invites: bool,
+    ) -> Result<Option<String>, Error> {
+        let has_guests = || Ok::<_, Error>(self.people(&account.id, event)?.is_some_and(|p| p.own));
+        if self.inviter(account)? != Some(Inviter::Core) || !(invites || has_guests()?) {
+            return Ok(None);
+        }
+        provider.object_of(event).await
+    }
+
+    async fn tell_change(
+        &self,
+        account: &Account,
+        provider: &mut CalendarInstance<T>,
+        before: Option<String>,
+    ) -> Result<(), Error> {
+        let Some(before) = before else {
+            return Ok(());
+        };
+        let uid = Object::read(&before).map(|o| o.main().text("UID"));
+        let Some(uid) = uid.filter(|uid| !uid.is_empty()) else {
+            return Ok(());
+        };
+        let after = provider.object(&uid).await?;
+        self.tell_guests(account, Some(&before), after.as_deref())
+            .await
     }
 
     /// The events with a reminder that came since the last call, unless they are over; all-day
@@ -197,10 +270,12 @@ struct CalendarView {
     read_only: bool,
     /// Whether its events can have reminders.
     reminders: bool,
+    /// Whether its events can have guests.
+    guests: bool,
 }
 
 impl CalendarView {
-    fn of(c: Calendar, reminders: bool) -> Self {
+    fn of(c: Calendar, reminders: bool, guests: bool) -> Self {
         Self {
             account: c.account.0,
             id: c.remote_id,
@@ -209,6 +284,7 @@ impl CalendarView {
             is_default: c.is_default,
             read_only: c.read_only,
             reminders,
+            guests,
         }
     }
 }
@@ -231,11 +307,20 @@ pub(crate) struct EventView {
     busy: bool,
     /// Minutes before the start.
     reminders: Vec<u32>,
+    organizer: Option<Recipient>,
+    /// Whether the user may change it for everybody: false for a meeting of someone else.
+    is_organizer: bool,
+    guests: Vec<Guest>,
 }
 
 impl EventView {
     pub(crate) fn of(e: Event, cache: &Cache) -> Result<Self, Error> {
         let reminders = cache.reminders(&e.account, &e.remote_id)?;
+        let people: Option<People> = cache
+            .event_meeting(&e.account, &e.remote_id)?
+            .and_then(|stored| serde_json::from_str(&stored).ok());
+        let is_organizer = people.as_ref().is_none_or(|p| p.own);
+        let (organizer, guests) = people.map(|p| (p.organizer, p.guests)).unwrap_or_default();
         let (all_day, start, end) = match e.time {
             EventTime::AllDay { start, end } => (true, start.to_string(), end.to_string()),
             EventTime::Timed { start, end } => (false, start.to_string(), end.to_string()),
@@ -254,6 +339,9 @@ impl EventView {
             time_zone: e.time_zone,
             busy: e.busy,
             reminders,
+            organizer,
+            is_organizer,
+            guests,
         })
     }
 }
@@ -301,6 +389,8 @@ struct Details {
     recurrence: Option<Recurrence>,
     /// Left out, they stay as they are, or as the server would have them.
     reminders: Option<Vec<u32>>,
+    /// Left out, they stay as they are.
+    guests: Option<Vec<Recipient>>,
 }
 
 fn busy() -> bool {

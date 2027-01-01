@@ -110,6 +110,7 @@
   "permission.mail:send": "メールの送信",
   "permission.calendar:read": "カレンダーの読み取り",
   "permission.calendar:write": "カレンダーの変更",
+  "permission.calendar:invite": "あなたの名前で予定にゲストを招待",
   "permission.tasks:read": "タスクの読み取り",
   "permission.tasks:write": "タスクの変更",
   "error.invalid-package": "Dockpost のアドオンパッケージではありません ({detail})",

@@ -84,6 +84,10 @@ struct Sending {
     /// When it may go out, in milliseconds since the Unix epoch; at once without one.
     #[serde(default)]
     send_at: Option<i64>,
+    /// The iCalendar object that goes along to the guests of a meeting.
+    // ponytail: turned into a draft to edit, the message goes on without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    calendar: Option<String>,
 }
 
 impl Sending {
@@ -533,15 +537,12 @@ impl<T: Transport> Core<T> {
                     "mail.send: the message has no recipient".into(),
                 ));
             }
-            let domain = account
-                .name
-                .rsplit_once('@')
-                .map_or("dockpost.invalid", |(_, d)| d);
             let sending = Sending {
-                message_id: format!("{}@{domain}", oauth::random_token()?),
+                message_id: new_message_id(&account)?,
                 message,
                 draft: stored.remote_id,
                 send_at,
+                calendar: None,
             };
             let entry = cache.enqueue(id, SEND, &to_json(&sending))?;
             cache.move_files(Holder::Draft(id, draft), Holder::Outbox(entry))?;
@@ -555,6 +556,24 @@ impl<T: Transport> Core<T> {
         self.flush_now(id).await?;
         let waits = self.cache().outbox(id)?.iter().any(|q| q.id == entry);
         Ok(waits.then_some(entry))
+    }
+
+    /// Puts a message to the guests of a meeting into the outbox.
+    pub(crate) fn enqueue_meeting(
+        &self,
+        account: &Account,
+        message: Message,
+        calendar: String,
+    ) -> Result<(), Error> {
+        let sending = Sending {
+            message_id: new_message_id(account)?,
+            message,
+            draft: None,
+            send_at: None,
+            calendar: Some(calendar),
+        };
+        (self.cache()).enqueue(&account.id, SEND, &to_json(&sending))?;
+        Ok(())
     }
 
     /// Waits until a message held back becomes due, and returns the accounts whose turn it
@@ -838,6 +857,9 @@ impl<T: Transport> Core<T> {
         let html = sending.message.html.clone();
         let mut message = outgoing(&sending.message_id, sending.message, sending.draft);
         message.from = self.named_sender(account)?;
+        if let Some(calendar) = &sending.calendar {
+            return provider.submit_meeting(&message, calendar).await;
+        }
         let held = self.cache().files(Holder::Outbox(entry))?;
         if held.is_empty() {
             return provider.submit(&message, html.as_deref()).await;
@@ -894,6 +916,11 @@ fn draft_message_id(draft: &Draft, account_name: &str) -> String {
         .rsplit_once('@')
         .map_or("dockpost.invalid", |(_, d)| d);
     format!("draft-{}@{domain}", draft.id)
+}
+
+fn new_message_id(account: &Account) -> Result<String, Error> {
+    let domain = (account.name.rsplit_once('@')).map_or("dockpost.invalid", |(_, d)| d);
+    Ok(format!("{}@{domain}", oauth::random_token()?))
 }
 
 fn outgoing(message_id: &str, message: Message, draft: Option<String>) -> Outgoing {

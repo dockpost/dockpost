@@ -591,13 +591,16 @@ async fn dav_keeps_contacts() {
     }
 }
 
-#[tokio::test]
-#[ignore = "needs mail and DAV servers"]
-async fn answers_invitations() {
-    let (dav, user) = DAV[0];
+/// The keychain keeps one account per mail server and user: these take turns with theirs.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// An account with its mail at Stalwart and its calendar there or elsewhere.
+async fn with_mail(dav: &str, permissions: &str) -> Client {
+    let user = DAV[0].1;
     let core = common::imap_core();
     let servers = [
-        ("imap", "imap://localhost:1143"),
+        // Another name for it than in the other tests, for an account of its own.
+        ("imap", "imap://127.0.0.1:1143"),
         ("smtp", "smtp://localhost:1587"),
         ("caldav", dav),
     ];
@@ -606,9 +609,32 @@ async fn answers_invitations() {
         .add_account_with_servers("dockpost.imap", &servers, user, user, password)
         .await
         .expect("sign-in");
+    Client::new(core, account.id.0, user, permissions)
+}
+
+const SAM: common::Organizer = common::Organizer { server: DAV[0].0 };
+
+#[tokio::test]
+#[ignore = "needs mail and DAV servers"]
+async fn answers_invitations() {
     let all = r#"["mail:read", "mail:write", "mail:send", "calendar:read"]"#;
-    let client = Client::new(core, account.id.0, user, all);
-    common::answers_invitations(client, common::Organizer { server: dav }).await;
+    let _turn = TURN.lock().await;
+    common::answers_invitations(with_mail(DAV[0].0, all).await, SAM).await;
+}
+
+/// The server writes to them as soon as the event is stored.
+#[tokio::test]
+#[ignore = "needs mail and DAV servers"]
+async fn guests_are_invited_by_the_server() {
+    let _turn = TURN.lock().await;
+    common::invites_guests(with_mail(DAV[0].0, common::GUESTS).await, SAM).await;
+}
+
+#[tokio::test]
+#[ignore = "needs mail and DAV servers"]
+async fn guests_are_invited_by_mail() {
+    let _turn = TURN.lock().await;
+    common::invites_guests(with_mail(DAV[1].0, common::GUESTS).await, SAM).await;
 }
 
 /// What another program writes shows, and stays when Dockpost changes something else.
@@ -669,7 +695,7 @@ async fn mail_works_without_dav() {
             ("caldav", url),
             ("carddav", url),
         ];
-        let user = "jane@example.com";
+        let user = "sam@example.com";
         let password = Secret::new(PASSWORD);
         let account = core
             .add_account_with_servers("dockpost.imap", &servers, user, user, password)

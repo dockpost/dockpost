@@ -111,6 +111,7 @@
   "permission.mail:send": "मेल भेजना",
   "permission.calendar:read": "आपके कैलेंडर पढ़ना",
   "permission.calendar:write": "आपके कैलेंडर बदलना",
+  "permission.calendar:invite": "आपके नाम से आपके कार्यक्रमों में मेहमानों को आमंत्रित करना",
   "permission.tasks:read": "आपके कार्य पढ़ना",
   "permission.tasks:write": "आपके कार्य बदलना",
   "error.invalid-package": "यह Dockpost ऐड-ऑन पैकेज नहीं है ({detail})",
