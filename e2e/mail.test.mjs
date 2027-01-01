@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-import { Key } from "selenium-webdriver";
+import { Key, Origin } from "selenium-webdriver";
 
 import { By, closeWindow, launch, notifications, panel, pressEscape, until } from "./app.mjs";
 
@@ -1609,6 +1609,22 @@ test("an invitation is answered in the message, and the answer stays", { skip },
     await snap("invitation-accepted");
     assert.equal((await driver.findElements(By.css('article section[aria-label="Invitation"] [role="alert"]'))).length, 0);
 
+    await choice("Show in calendar").click();
+  });
+  // A meeting of someone else: only the reminder can be changed.
+  await inView("Calendar", async () => {
+    const event = By.xpath(`//button[contains(@class, "event")][.//strong[normalize-space(.)="${title}"]]`);
+    await driver.executeScript("arguments[0].click()", await driver.wait(until.elementLocated(event), 10_000, "the day does not show"));
+    assert.equal(await driver.wait(until.elementLocated(By.css("form input.title")), 5_000).isEnabled(), false);
+    await waitFor(until.elementLocated(By.xpath('//form//p[contains(., "can change this event")]')));
+    assert.ok(await driver.findElement(By.xpath('//form//label[span[normalize-space(.)="Reminder"]]/select')).isEnabled());
+    await snap("meeting-of-others");
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Cancel"]')).click();
+  });
+  await inView("Mail", async () => {
+    const card = By.css('article section[aria-label="Invitation"]');
+    const choice = (label) => driver.findElement(card).findElement(By.xpath(`.//button[normalize-space(.)="${label}"]`));
+    const chosen = `article section[aria-label="Invitation"] button[aria-pressed="true"]`;
     await openMessage(SUBJECT);
     assert.equal((await driver.findElements(card)).length, 0);
     await openMessage(subject);
@@ -1620,6 +1636,115 @@ test("an invitation is answered in the message, and the answer stays", { skip },
     await reaches(`Declined: ${title}`, "sent");
     assert.equal(await driver.findElement(By.css(chosen)).getText(), "Decline");
   });
+});
+
+test("a guest is invited from the calendar, answers, and is told when the event is deleted", { skip }, async () => {
+  // In small letters: typing a capital first sometimes loses its Shift.
+  const title = `tasting ${Date.now()}`;
+  const guest = { name: `Sam Guest ${Date.now()}`, email: "sam@example.com" };
+  const contacts = (args) => jmap([["ContactCard/set", args]], ["contacts"]).then(([result]) => result);
+  const [{ list: books }] = await jmap([["AddressBook/get", { ids: null }]], ["contacts"]);
+  const card = { "@type": "Card", version: "1.0", addressBookIds: { [books[0].id]: true }, name: { full: guest.name }, emails: { e: { address: guest.email } } };
+  const contact = (await contacts({ create: { new: card } })).created.new.id;
+  const calendars = (name, args) => jmap([[`CalendarEvent/${name}`, args]], ["calendars"]).then(([result]) => result);
+  const ours = async () => (await calendars("get", { ids: null })).list.find((e) => e.title === title);
+  const event = By.xpath(`//button[contains(@class, "event")][.//strong[normalize-space(.)="${title}"]]`);
+  const open = async () => driver.executeScript("arguments[0].click()", await driver.wait(until.elementLocated(event), 10_000, "no event"));
+  const synced = async () => {
+    await driver.switchTo().defaultContent();
+    const search = await driver.findElement(By.css('header.top-bar input[role="combobox"]'));
+    await search.click();
+    await search.sendKeys("sync now", Key.ENTER);
+    // It shows the mail.
+    await driver.wait(until.elementIsVisible(await driver.findElement(By.css('iframe[title="Mail"]'))), 5_000);
+    await driver.findElement(By.css('nav.rail button[aria-label="Calendar"]')).click();
+    await driver.switchTo().frame(await driver.findElement(By.css('iframe[title="Calendar"]')));
+  };
+  // The contact comes with a sync.
+  await driver.findElement(By.css('header.top-bar input[role="combobox"]')).sendKeys("sync now", Key.ENTER);
+  await inView("Contacts", async () => waitFor(until.elementLocated(By.xpath(`//*[contains(text(), "${guest.name}")]`)), 15_000));
+  await inView("Calendar", async () => {
+    await driver.findElement(By.xpath('//header//button[normalize-space(.)="New event"]')).click();
+    await driver.wait(until.elementLocated(By.css("form input.title")), 5_000).sendKeys(title);
+    assert.equal(await driver.findElement(By.css('form button[type="submit"]')).getText(), "Save");
+    const field = await driver.findElement(By.css('form input[aria-label="Add a name or address"]'));
+    await field.click();
+    await field.sendKeys(`sam ${guest.name.split(" ").at(-1)}`);
+    await waitFor(async () => (await driver.findElements(By.css('[role="listbox"] [role="option"]'))).length === 1);
+    await snap("guest-suggested");
+    await field.sendKeys(Key.ENTER);
+    await field.sendKeys("nobody", Key.ENTER);
+    await driver.findElement(By.css('form button[type="submit"]')).click();
+    await waitFor(until.elementLocated(By.xpath('//form//p[@role="alert"][contains(., "nobody")]')));
+    await field.sendKeys(Key.chord(Key.CONTROL, "a"), Key.BACK_SPACE);
+    await snap("guest-added");
+    assert.equal(await driver.findElement(By.css('form button[type="submit"]')).getText(), "Send");
+    await driver.findElement(By.css('form button[type="submit"]')).click();
+    await waitFor(until.elementLocated(By.xpath('//*[contains(text(), "sent to the guests")]')));
+    const invited = Object.entries((await ours()).participants ?? {}).find(([, p]) => JSON.stringify(p).includes(guest.email));
+    assert.ok(invited, "the server knows no guest");
+
+    // As the server takes in an answer.
+    const { updated } = await calendars("set", { update: { [(await ours()).id]: { [`participants/${invited[0]}/participationStatus`]: "accepted" } } });
+    assert.ok(updated, "the answer was not taken");
+    await synced();
+    await waitFor(async () => {
+      await open();
+      const accepted = await driver.findElements(By.xpath('//form//span[contains(@class, "answer")][normalize-space(.)="Accepted"]'));
+      if (!accepted.length) await driver.findElement(By.xpath('//form//button[normalize-space(.)="Cancel"]')).click();
+      return accepted.length === 1;
+    }, 20_000);
+    assert.equal(await driver.findElement(By.css('form button[type="submit"]')).getText(), "Save");
+    await snap("guest-accepted");
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Cancel"]')).click();
+  });
+
+  // Dragged: the guests hear of it only after a question.
+  const { start: planned } = await ours();
+  await inView("Calendar", async () => {
+    const drag = async () => {
+      const origin = await driver.wait(until.elementLocated(event), 10_000);
+      await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", origin);
+      await hoverOver(event);
+      await driver.actions().press().move({ origin: Origin.POINTER, y: -20 }).move({ origin: Origin.POINTER, y: -28 }).release().perform();
+    };
+    const answer = async (label) => {
+      await (await driver.wait(until.elementLocated(By.xpath(`//dialog[starts-with(@aria-label, "Move")]//button[normalize-space(.)="${label}"]`)), 5_000, "moved without a question")).click();
+      await waitFor(async () => (await driver.findElements(By.css("dialog[open]"))).length === 0);
+    };
+    await drag();
+    await snap("guest-move");
+    await answer("Cancel");
+    assert.equal((await ours()).start, planned);
+    await drag();
+    await answer("Send");
+    await waitFor(async () => (await ours()).start !== planned);
+  });
+
+  const { uid, start } = await ours();
+  const compact = (time) => time.replace(/[-:]|\.\d+/g, "");
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Example//EN", "METHOD:REPLY", "BEGIN:VEVENT", `UID:${uid}`, `DTSTAMP:${compact(new Date().toISOString())}`,
+    `DTSTART:${compact(start)}`, `SUMMARY:${title}`, `ORGANIZER:mailto:${USER}`, `ATTENDEE;CN=Sam Guest;PARTSTAT=ACCEPTED:mailto:${guest.email}`, "END:VEVENT", "END:VCALENDAR", "",
+  ];
+  const subject = `Accepted ${Date.now()}`;
+  await deliver({ subject, text: "Yes", from: guest, attachment: { text: lines.join("\r\n"), type: "text/calendar", name: "reply.ics" } });
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await waitFor(until.elementLocated(By.xpath('//article//section[@aria-label="Answer to your invitation"]//p[contains(., "accepted your invitation")]')));
+    await snap("guest-answer");
+  });
+
+  await inView("Calendar", async () => {
+    await open();
+    await driver.findElement(By.xpath('//form//button[normalize-space(.)="Delete"]')).click();
+    const question = await driver.wait(until.elementLocated(By.css(`dialog[aria-label*="${title}"]`)), 5_000, "deleted without a question");
+    await snap("guest-delete");
+    await question.findElement(By.xpath('.//button[normalize-space(.)="Delete"]')).click();
+    await waitFor(async () => !(await ours()), 15_000);
+  });
+  await contacts({ destroy: [contact] });
 });
 
 test("a forwarded message takes its text and attachments along, and Sent lists whom it went to", { skip }, async () => {
