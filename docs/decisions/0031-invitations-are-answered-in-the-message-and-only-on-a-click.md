@@ -17,6 +17,8 @@ The accounts differ in who does the work:
   The permission for that, `Calendars.ReadWrite`, is one that accounts already have.
 - **JMAP and IMAP** accounts get only the mail. The answer is a mail as well, and the event goes into the
   calendar over CalDAV, if the account has one.
+- **Some servers**, such as Stalwart, also put an invitation into the calendar when it arrives, unanswered.
+  They may refuse later changes to that copy.
 - **Some CalDAV servers** mail the organizer themselves once an event with an answer is stored
   ([RFC 6638](https://www.rfc-editor.org/rfc/rfc6638.html)). With an answer from Dockpost too, the
   organizer would get two.
@@ -34,7 +36,7 @@ organizer, how often it repeats, and whether something else is in the calendar t
 "Maybe" and "Decline".
 
 Reading it answers nothing and stores nothing. A changed or cancelled meeting says so and offers to update
-the calendar or to remove the event. What Outlook does on its server by itself stays as it is.
+the calendar or to remove the event. What Outlook and other servers do by themselves stays as it is.
 
 ### The core reads invitations, the providers hand them over
 
@@ -60,6 +62,8 @@ other addresses into an answer.
 - If the organizer is not who sent the message, the address that gets the answer is shown.
 - The mail goes out first, then the calendar follows. If the calendar fails, the message says so and offers to
   try again. The mail is not sent a second time.
+- If a server refuses to change the copy it made, the provider deletes that without telling anyone and stores
+  the answered event instead.
 - Events are stored with `SCHEDULE-AGENT=CLIENT` at the organizer, which tells a CalDAV server to leave the
   answer to Dockpost.
 - The core keeps the last answer per meeting. An older invitation to a meeting that changed since says so and
@@ -73,8 +77,9 @@ message.
 
 `mail.invitation` says whether something else is in the calendar then, without a title. Titles would need
 `calendar:read` for the mail view. An update that asks for a new permission does not install on its own
-([ADR 28](0028-add-ons-update-on-their-own-at-start.md)), so everyone would have to agree first. A link opens
-that day in the calendar, where the titles are.
+([ADR 28](0028-add-ons-update-on-their-own-at-start.md)), so everyone would have to agree first. A link is
+to open that day in the calendar, where the titles are; it needs an action that takes a day, which 0.21 does
+not have yet.
 
 ## Consequences
 

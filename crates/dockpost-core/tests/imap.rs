@@ -591,6 +591,26 @@ async fn dav_keeps_contacts() {
     }
 }
 
+#[tokio::test]
+#[ignore = "needs mail and DAV servers"]
+async fn answers_invitations() {
+    let (dav, user) = DAV[0];
+    let core = common::imap_core();
+    let servers = [
+        ("imap", "imap://localhost:1143"),
+        ("smtp", "smtp://localhost:1587"),
+        ("caldav", dav),
+    ];
+    let password = Secret::new(PASSWORD);
+    let account = core
+        .add_account_with_servers("dockpost.imap", &servers, user, user, password)
+        .await
+        .expect("sign-in");
+    let all = r#"["mail:read", "mail:write", "mail:send", "calendar:read"]"#;
+    let client = Client::new(core, account.id.0, user, all);
+    common::answers_invitations(client, common::Organizer { server: dav }).await;
+}
+
 /// What another program writes shows, and stays when Dockpost changes something else.
 #[tokio::test]
 #[ignore = "needs DAV servers"]

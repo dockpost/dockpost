@@ -67,6 +67,14 @@ async fn keeps_contacts_on_a_real_server() {
     common::keeps_contacts(connect(r#"["contacts:read", "contacts:write"]"#).await).await;
 }
 
+#[tokio::test]
+#[ignore = "needs a JMAP server: scripts/stalwart-test-server.sh"]
+async fn answers_invitations_through_a_real_server() {
+    let all = r#"["mail:read", "mail:write", "mail:send", "calendar:read"]"#;
+    let sam = common::Organizer { server: SERVER };
+    common::answers_invitations(connect(all).await, sam).await;
+}
+
 /// One request to the server itself, as another mail app would make it.
 async fn elsewhere(method: &str, mut arguments: Value) -> Value {
     let password = std::env::var("DOCKPOST_STALWART_PASSWORD").unwrap_or("dockpost-test".into());

@@ -467,6 +467,26 @@
             "Show a message's source, or save it as a file",
             "Standard folders have names in your language"
           ]
+        },
+        {
+          "version": "0.18.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.18.0/dockpost.mail-classic-0.18.0.zip",
+          "sha256": "bc5ff2ed93233729de7d93a983366841bd4a04ba77fe56680ce4ee5b62df4f57",
+          "requires": [
+            "mail.store ^1.13"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send",
+            "contacts:read"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Invitations to meetings show in the message: accept, maybe or decline",
+            "Events in a message can be added to the calendar"
+          ]
         }
       ]
     },
@@ -1065,6 +1085,20 @@
             "Search by sender, folder, date and attachments",
             "Shows a message's source and saves it as a file"
           ]
+        },
+        {
+          "version": "0.14.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.14.0/dockpost.jmap-0.14.0.zip",
+          "sha256": "1b4793cc03fced46ba722c7b0503530698dd8a2d79ca74f9f77ec9d0d1275918",
+          "requires": [
+            "dockpost.provider ^1.14"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Answers invitations to meetings and keeps them in the calendar"
+          ]
         }
       ]
     },
@@ -1277,6 +1311,23 @@
             "Search by sender, folder, date and attachments",
             "Shows a message's source and saves it as a file"
           ]
+        },
+        {
+          "version": "0.14.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.14.0/dockpost.graph-0.14.0.zip",
+          "sha256": "b8f8c3e25e8a135210e8a972cdbd7525334ec2e06a8cb2fa6afecc478ad20943",
+          "requires": [
+            "dockpost.provider ^1.14"
+          ],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Shows invitations to meetings and answers them through Outlook"
+          ]
         }
       ]
     },
@@ -1339,6 +1390,20 @@
           "changes": [
             "Search by sender, folder, date and attachments",
             "Shows a message's source and saves it as a file"
+          ]
+        },
+        {
+          "version": "0.4.0",
+          "url": "https://github.com/dockpost/dockimap/releases/download/v0.4.0/dockpost.imap-0.4.0.zip",
+          "sha256": "bf3e045674dd8f6af8cc7cbe7349ccc46f38aafd0f3c8baf4d5548235bda3c39",
+          "requires": [
+            "dockpost.provider ^1.14"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Answers invitations to meetings and keeps them in the calendar"
           ]
         }
       ]
