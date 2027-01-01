@@ -167,12 +167,12 @@ pub enum Error {
 
 /// The contracts this Dockpost serves to add-ons, and their versions; see docs/addons/versioning.md.
 pub const CONTRACTS: &[(&str, &str)] = &[
-    ("mail.store", "1.13.0"),
-    ("calendar.store", "1.1.0"),
+    ("mail.store", "1.14.0"),
+    ("calendar.store", "1.2.0"),
     ("tasks.store", "1.0.0"),
     ("contacts.store", "1.0.0"),
     // The provider interface itself (`wit/provider.wit`), since 0.15.
-    ("dockpost.provider", "1.14.0"),
+    ("dockpost.provider", "1.15.0"),
 ];
 
 fn contract_version(version: &str) -> Version {
@@ -357,6 +357,9 @@ pub enum Permission {
     CalendarRead,
     #[serde(rename = "calendar:write")]
     CalendarWrite,
+    /// Having Dockpost or the server write to people the add-on names as guests (ADR 32).
+    #[serde(rename = "calendar:invite")]
+    CalendarInvite,
     #[serde(rename = "tasks:read")]
     TasksRead,
     #[serde(rename = "tasks:write")]
@@ -376,6 +379,7 @@ impl Permission {
             Self::MailSend => "mail:send",
             Self::CalendarRead => "calendar:read",
             Self::CalendarWrite => "calendar:write",
+            Self::CalendarInvite => "calendar:invite",
             Self::TasksRead => "tasks:read",
             Self::TasksWrite => "tasks:write",
             Self::ContactsRead => "contacts:read",
@@ -440,6 +444,8 @@ pub enum DataKind {
     Email,
     /// A person to write to: their address, and name if known.
     Address,
+    /// A day, such as `2026-12-24`.
+    Date,
 }
 
 /// Where the core looks for a provider's server behind an address, and the sign-in flows

@@ -86,6 +86,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0015_snooze.sql"),
     include_str!("../migrations/0016_newsletter.sql"),
     include_str!("../migrations/0017_invitation.sql"),
+    include_str!("../migrations/0018_event_meeting.sql"),
 ];
 
 /// How the user signs messages from an account; empty where nothing is set.
@@ -785,6 +786,32 @@ impl Cache {
         )?;
         let rows = statement.query_map(params![account.0, event], |row| row.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Keeps the organizer and the guests of events that have just been stored.
+    pub fn set_event_meetings(
+        &mut self,
+        account: &AccountId,
+        meetings: &[(String, String)],
+    ) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        for (event, meeting) in meetings {
+            // A provider may name an event it did not send.
+            tx.execute(
+                "INSERT OR REPLACE INTO event_meeting (account, event, meeting)
+                 SELECT account, remote_id, ?3 FROM event WHERE account = ?1 AND remote_id = ?2",
+                params![account.0, event, meeting],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn event_meeting(&self, account: &AccountId, event: &str) -> Result<Option<String>, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT meeting FROM event_meeting WHERE account = ?1 AND event = ?2",
+        )?;
+        let found = statement.query_row(params![account.0, event], |row| row.get(0));
+        Ok(found.optional()?)
     }
 
     /// The events with a reminder that may come between `from` and `to`, with a day's margin

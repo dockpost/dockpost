@@ -63,6 +63,15 @@ impl<T: Transport> Core<T> {
         method: &str,
         params: Value,
     ) -> Result<Value, Error> {
+        // Whom a guest list reaches is the add-on's choice, which takes a permission of its own.
+        let invites = matches!(method, "calendar.create" | "calendar.update")
+            && (params["event"]["guests"].as_array()).is_some_and(|guests| !guests.is_empty());
+        if invites && !manifest.permissions.contains(&Permission::CalendarInvite) {
+            return Err(Error::NotPermitted(format!(
+                "{} needs the calendar:invite permission to invite guests",
+                manifest.id.as_str()
+            )));
+        }
         let needed = required_permission(method)?;
         if let Some(needed) = needed.filter(|p| !manifest.permissions.contains(p)) {
             return Err(Error::NotPermitted(format!(
@@ -272,9 +281,9 @@ impl<T: Transport> Core<T> {
                 Ok(serde_json::json!({ "path": path }))
             }
             "mail.invitation" => {
-                let params: EmailParams = parse(method, params)?;
-                self.invitation(&AccountId(params.account), &params.email)
-                    .await
+                let params: InvitationParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                self.invitation(&id, &params.email, params.answers).await
             }
             "mail.answerInvitation" => {
                 let params: AnswerParams = parse(method, params)?;
@@ -1053,6 +1062,16 @@ fn to_json<V: Serialize>(views: impl Iterator<Item = V>) -> Result<Value, Error>
 #[serde(deny_unknown_fields)]
 struct AccountParams {
     account: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InvitationParams {
+    account: String,
+    email: String,
+    /// Older views know invitations only.
+    #[serde(default)]
+    answers: bool,
 }
 
 #[derive(Deserialize)]

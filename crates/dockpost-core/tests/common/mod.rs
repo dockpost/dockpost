@@ -610,6 +610,23 @@ impl Organizer {
         assert!(done[1][1]["created"]["s"].is_object(), "{done}");
     }
 
+    /// The meeting a message invited to, unfolded.
+    async fn object_of(&self, title: &str) -> String {
+        let account = self.account().await;
+        let found = self.call(json!([
+            ["Email/query", { "accountId": account, "filter": { "subject": title } }, "q"],
+            ["Email/get", { "accountId": account, "properties": ["bodyValues"],
+                "fetchAllBodyValues": true,
+                "#ids": { "resultOf": "q", "name": "Email/query", "path": "/ids" } }, "g"]
+        ]));
+        let found = found.await;
+        let parts = found[1][1]["list"][0]["bodyValues"].as_object().unwrap();
+        let mut texts = parts.values().filter_map(|part| part["value"].as_str());
+        let object = texts.find(|text| text.contains("BEGIN:VCALENDAR"));
+        let object = object.expect("an invitation").replace("\r\n", "\n");
+        object.replace("\n ", "")
+    }
+
     /// The messages about a meeting that came in: subject and source, the oldest first.
     async fn heard(&self, title: &str) -> Vec<(String, String)> {
         let account = self.account().await;
@@ -739,4 +756,143 @@ pub async fn answers_invitations(client: Client, sam: Organizer) {
         source.contains("method=\"reply\"") || source.contains("method=reply"),
         "{source}"
     );
+}
+
+/// For an add-on that invites guests and reads what they answer.
+pub const GUESTS: &str = r#"["mail:read", "calendar:read", "calendar:write", "calendar:invite"]"#;
+
+/// Invites sam, follows the answer, and has sam hear of each change exactly once.
+pub async fn invites_guests(client: Client, sam: Organizer) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let title = format!("Lunch{}", now.as_millis());
+    let day = dockpost_model::Timestamp::now().as_second() / 86_400 * 86_400 + 4 * 86_400;
+    let time = |hour: i64| dockpost_model::Timestamp::from_second(day + hour * 3600).unwrap();
+    let event = async || {
+        let range = json!({ "from": time(0), "to": time(24) });
+        let events = client.across("calendar.events", range).await;
+        let mut events = events.as_array().unwrap().clone().into_iter();
+        events.find(|e| e["title"] == title.as_str())
+    };
+    // Each way sends by itself what it has to, so a message too many would show here.
+    let heard = async |count: usize| {
+        for _ in 0..40 {
+            if sam.heard(&title).await.len() >= count {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let heard = sam.heard(&title).await;
+        let subjects: Vec<_> = heard.iter().map(|(subject, _)| subject).collect();
+        assert_eq!(heard.len(), count, "{subjects:?}");
+        heard.last().unwrap().1.to_lowercase()
+    };
+
+    client.sync().await;
+    let calendars = client.across("calendar.calendars", Value::Null).await;
+    let calendars = calendars.as_array().unwrap();
+    let own = |c: &&Value| c["isDefault"] == true && c["account"] == client.account.as_str();
+    let calendar = calendars.iter().find(own).unwrap();
+    assert_eq!(calendar["guests"], true, "{calendar}");
+    let details = |hour: i64, reminders: Value| {
+        json!({ "calendar": calendar["id"], "title": title, "start": time(hour),
+            "end": time(hour + 1), "timeZone": "Europe/Berlin", "reminders": reminders })
+    };
+    let mut new = details(11, json!([10]));
+    new["guests"] = json!([{ "name": "Sam", "email": Organizer::USER }]);
+    client
+        .call("calendar.create", json!({ "event": new }))
+        .await;
+    let invitation = heard(1).await;
+    assert!(invitation.contains("method=\"request\"") || invitation.contains("method=request"));
+    let planned = event().await.unwrap();
+    assert_eq!(planned["isOrganizer"], true);
+    assert_eq!(planned["guests"][0]["email"], Organizer::USER);
+    assert_eq!(planned["guests"][0]["response"], "none");
+
+    let object = sam.object_of(&title).await;
+    let uid = object.split_once("\nUID:").unwrap().1;
+    let uid = uid.lines().next().unwrap();
+    let compact = |t: dockpost_model::Timestamp| t.strftime("%Y%m%dT%H%M%SZ").to_string();
+    let reply = format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//t//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\n\
+         UID:{uid}\r\nSEQUENCE:0\r\nDTSTAMP:{}\r\nDTSTART:{}\r\nSUMMARY:{title}\r\n\
+         ORGANIZER:mailto:{}\r\nATTENDEE;PARTSTAT=ACCEPTED:mailto:{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        compact(dockpost_model::Timestamp::now()),
+        compact(time(11)),
+        client.user,
+        Organizer::USER,
+    );
+    let subject = format!("{title}-yes");
+    sam.send(&client.user, &subject, "REPLY", &reply).await;
+    let inbox = client.folder("inbox").await;
+    let answer = client.arrival(&inbox, &subject).await["id"].clone();
+    let params = json!({ "email": answer, "answers": true });
+    let shown = client.call("mail.invitation", params).await;
+    assert_eq!(
+        (&shown["kind"], &shown["answer"]),
+        (&json!("answer"), &json!("accepted")),
+        "{shown}"
+    );
+    client.sync().await;
+    assert_eq!(event().await.unwrap()["guests"][0]["response"], "accepted");
+
+    // A reminder is the user's alone. What a server makes of that is its own affair.
+    let change = async |event: Value| {
+        let id = self::find_id(&client, &title, time(0), time(24)).await;
+        let params = json!({ "id": id, "event": event, "scope": "series" });
+        client.call("calendar.update", params).await;
+    };
+    change(details(11, json!([30]))).await;
+    heard(1).await;
+    assert_eq!(event().await.unwrap()["guests"][0]["response"], "accepted");
+
+    change(details(14, json!([30]))).await;
+    heard(2).await;
+    let moved = event().await.unwrap();
+    assert_eq!(moved["start"], time(14).to_string());
+    assert_eq!(moved["guests"][0]["response"], "none", "{moved}");
+
+    let id = self::find_id(&client, &title, time(0), time(24)).await;
+    client.call("calendar.remove", json!({ "id": id })).await;
+    let cancelled = heard(3).await;
+    assert!(cancelled.contains("method=\"cancel\"") || cancelled.contains("method=cancel"));
+    assert!(event().await.is_none());
+
+    // A series is one invitation that says how it repeats.
+    let weekly = format!("Weekly{}", now.as_millis());
+    let mut series = details(16, json!([10]));
+    series["title"] = json!(weekly);
+    series["recurrence"] = json!({ "frequency": "weekly" });
+    series["guests"] = json!([{ "name": null, "email": Organizer::USER }]);
+    client
+        .call("calendar.create", json!({ "event": series }))
+        .await;
+    for _ in 0..40 {
+        if !sam.heard(&weekly).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let object = sam.object_of(&weekly).await;
+    assert!(object.contains("RRULE:FREQ=WEEKLY"), "{object}");
+    let range = json!({ "from": time(0), "to": time(15 * 24) });
+    let events = client.across("calendar.events", range).await;
+    let found = events.as_array().unwrap().iter();
+    let found: Vec<_> = found.filter(|e| e["title"] == weekly.as_str()).collect();
+    assert_eq!(found.len(), 3, "{events}");
+    let all = json!({ "id": found[0]["id"], "scope": "series" });
+    client.call("calendar.remove", all).await;
+}
+
+async fn find_id(
+    client: &Client,
+    title: &str,
+    from: dockpost_model::Timestamp,
+    to: dockpost_model::Timestamp,
+) -> Value {
+    let events = client.across("calendar.events", json!({ "from": from, "to": to }));
+    let events = events.await;
+    let mut events = events.as_array().unwrap().iter();
+    events.find(|e| e["title"] == title).unwrap()["id"].clone()
 }

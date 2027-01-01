@@ -97,6 +97,7 @@ installing, and again when an update asks for more.
 | `mail:send` | `mail.send`, `retrySend`, `unsubscribe` |
 | `calendar:read` | `calendar.calendars`, `events` |
 | `calendar:write` | `calendar.create`, `update`, `remove` |
+| `calendar:invite` | `guests` in `calendar.create` and `update`; `calendar:write` as well |
 | `tasks:read` | `tasks.lists`, `tasks` |
 | `tasks:write` | `tasks.create`, `update`, `remove` |
 | `contacts:read` | `contacts.books`, `contacts`, and contacts in `mail.people` |

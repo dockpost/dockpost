@@ -110,6 +110,7 @@
   "permission.mail:send": "发送邮件",
   "permission.calendar:read": "读取你的日历",
   "permission.calendar:write": "更改你的日历",
+  "permission.calendar:invite": "以你的名义邀请他人参加日程",
   "permission.tasks:read": "读取你的任务",
   "permission.tasks:write": "更改你的任务",
   "error.invalid-package": "这不是 Dockpost 附加组件包 ({detail})",

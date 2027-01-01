@@ -6103,3 +6103,211 @@ async fn only_guests_answer_and_a_failing_calendar_is_told() {
         .addon_call(&reader, "mail.answerInvitation", serde_json::json!({}));
     assert!(matches!(refused.await, Err(Error::NotPermitted(_))));
 }
+
+/// Jane's calendar, where she plans a lunch with Sam.
+struct Host {
+    core: Core<FakeServer>,
+    account: Account,
+}
+
+impl Host {
+    async fn new(server: &str) -> Self {
+        let (core, mut account) = calendar_account().await;
+        account.remote_id = server.to_owned();
+        account.contracts.push(Contract {
+            name: "mail.store".to_owned(),
+            enabled: true,
+        });
+        core.cache().upsert_account(&account).unwrap();
+        core.http.answer(&format!("POST {MEETINGS}meetings"), &[""]);
+        core.sync_calendars(&account).await.unwrap();
+        Self { core, account }
+    }
+
+    async fn plan(
+        &self,
+        method: &str,
+        id: Option<&str>,
+        title: &str,
+        guests: Option<&[&str]>,
+    ) -> Result<serde_json::Value, Error> {
+        let start = Timestamp::now().as_millisecond() + 86_400_000;
+        let at = |ms: i64| Timestamp::from_millisecond(start + ms).unwrap().to_string();
+        let mut event = serde_json::json!({ "calendar": "personal", "title": title,
+            "start": at(0), "end": at(3_600_000) });
+        if let Some(guests) = guests {
+            let people = guests.iter().map(|g| serde_json::json!({ "email": g }));
+            event["guests"] = people.collect();
+        }
+        let mut params = serde_json::json!({ "account": self.account.id.0, "event": event });
+        if let Some(id) = id {
+            params["id"] = id.into();
+        }
+        let view = addon(r#"["calendar:read", "calendar:write", "calendar:invite"]"#);
+        self.core.addon_call(&view, method, params).await
+    }
+
+    async fn event(&self) -> serde_json::Value {
+        let now = Timestamp::now().as_millisecond();
+        let at = |ms: i64| Timestamp::from_millisecond(now + ms).unwrap().to_string();
+        let range = serde_json::json!({ "from": at(0), "to": at(3 * 86_400_000) });
+        let view = addon(r#"["calendar:read"]"#);
+        let events = self.core.addon_call(&view, "calendar.events", range).await;
+        events.unwrap()[0].clone()
+    }
+
+    /// The subjects of the mails to guests, and who got them.
+    fn mails(&self) -> Vec<String> {
+        let bodies = self.core.http.bodies.lock().unwrap().clone();
+        let mails = bodies.iter().filter(|b| b.contains("METHOD:"));
+        mails
+            .map(|m| m.lines().next().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn guests_are_told_by_mail_where_the_server_tells_nobody() {
+    let jane = Host::new("calendar").await;
+    let guests: &[&str] = &["Sam@example.org", "sam@example.org", "jane@example.com"];
+    let created = jane
+        .plan("calendar.create", None, "Lunch", Some(guests))
+        .await;
+    let id = created.unwrap()["id"].as_str().unwrap().to_owned();
+    let mut expected = vec!["Invitation: Lunch > sam@example.org"];
+    assert_eq!(jane.mails(), expected);
+    let event = jane.event().await;
+    assert_eq!(event["isOrganizer"], true);
+    assert_eq!(event["organizer"]["email"], "jane@example.com");
+    let sam = serde_json::json!([{ "name": null, "email": "Sam@example.org", "response": "none" }]);
+    assert_eq!(event["guests"], sam);
+
+    // Nothing that a guest sees changed.
+    let again = jane.plan("calendar.update", Some(&id), "Lunch", None).await;
+    again.unwrap();
+    assert_eq!(jane.mails(), expected);
+
+    let both: &[&str] = &["sam@example.org", "alex@example.org"];
+    let more = jane
+        .plan("calendar.update", Some(&id), "Lunch", Some(both))
+        .await;
+    more.unwrap();
+    expected.push("Invitation: Lunch > alex@example.org");
+    let renamed = jane
+        .plan("calendar.update", Some(&id), "Dinner", None)
+        .await;
+    renamed.unwrap();
+    expected.push("Changed: Dinner > sam@example.org,alex@example.org");
+    assert_eq!(jane.mails(), expected);
+
+    let params = serde_json::json!({ "account": jane.account.id.0, "id": id });
+    let view = addon(r#"["calendar:write"]"#);
+    let removed = jane.core.addon_call(&view, "calendar.remove", params).await;
+    removed.unwrap();
+    expected.push("Cancelled: Dinner > sam@example.org,alex@example.org");
+    assert_eq!(jane.mails(), expected);
+}
+
+#[tokio::test]
+async fn a_server_that_invites_is_left_to_it() {
+    let jane = Host::new("invites").await;
+    let sam: &[&str] = &["sam@example.org"];
+    let created = jane.plan("calendar.create", None, "Lunch", Some(sam)).await;
+    let id = created.unwrap()["id"].as_str().unwrap().to_owned();
+    jane.plan("calendar.update", Some(&id), "Dinner", None)
+        .await
+        .unwrap();
+    assert_eq!(jane.event().await["guests"][0]["email"], "sam@example.org");
+    assert!(jane.mails().is_empty());
+}
+
+#[tokio::test]
+async fn inviting_takes_a_permission_and_real_addresses() {
+    let jane = Host::new("calendar").await;
+    let bad: &[&str] = &["sam@example.org\r\nBcc: eve@example.org"];
+    let refused = jane.plan("calendar.create", None, "Lunch", Some(bad)).await;
+    assert!(matches!(refused, Err(Error::InvalidParams(_))));
+
+    let now = Timestamp::now().to_string();
+    let event = serde_json::json!({ "calendar": "personal", "title": "Lunch", "start": now,
+        "end": now, "guests": [{ "email": "sam@example.org" }] });
+    let params = serde_json::json!({ "account": jane.account.id.0, "event": event });
+    let view = addon(r#"["calendar:read", "calendar:write"]"#);
+    let refused = jane.core.addon_call(&view, "calendar.create", params).await;
+    assert!(matches!(refused, Err(Error::NotPermitted(_))));
+    assert!(jane.mails().is_empty());
+
+    // An older provider has none, and says so.
+    let (core, _) = calendar_account_at(true).await;
+    let calendars = core.addon_call(&view, "calendar.calendars", serde_json::json!(null));
+    assert!(
+        calendars
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["guests"] == false)
+    );
+}
+
+#[tokio::test]
+async fn a_guests_answer_goes_onto_the_event_when_its_message_is_opened() {
+    let jane = Host::new("calendar").await;
+    let sam: &[&str] = &["sam@example.org"];
+    let created = jane.plan("calendar.create", None, "Lunch", Some(sam)).await;
+    let id = created.unwrap()["id"].as_str().unwrap().to_owned();
+    let reply = format!(
+        "BEGIN:VCALENDAR\nMETHOD:REPLY\nBEGIN:VEVENT\nUID:{id}\nDTSTAMP:20270102T100000Z\n\
+         ATTENDEE;CN=Sam;PARTSTAT=ACCEPTED:mailto:sam@example.org\nEND:VEVENT\nEND:VCALENDAR\n"
+    );
+    let url = format!("GET {MEETINGS}invitations/r1");
+    jane.core.http.answer(&url, &[&reply]);
+    let open = async |answers: bool| {
+        let params = serde_json::json!({ "account": jane.account.id.0, "email": "r1",
+            "answers": answers });
+        let view = addon(r#"["mail:read"]"#);
+        let shown = jane.core.addon_call(&view, "mail.invitation", params).await;
+        shown.unwrap()
+    };
+
+    // Without the message in the cache nobody knows who sent it.
+    let shown = open(true).await;
+    assert_eq!(
+        (&shown["kind"], &shown["state"]),
+        (&"answer".into(), &"doubtful".into())
+    );
+    let email = Email {
+        account: jane.account.id.clone(),
+        remote_id: "r1".to_owned(),
+        thread: "t".to_owned(),
+        mailboxes: Vec::new(),
+        flags: Default::default(),
+        from: vec![dockpost_model::Address {
+            name: None,
+            email: "Sam@example.org".to_owned(),
+        }],
+        to: Vec::new(),
+        subject: "Accepted: Lunch".to_owned(),
+        received_at: Timestamp::now(),
+        preview: String::new(),
+        size: 1,
+        has_attachment: false,
+    };
+    jane.core.cache().upsert_emails(&[email]).unwrap();
+    assert!(open(false).await.is_null(), "older views know no answers");
+    assert_eq!(jane.event().await["guests"][0]["response"], "none");
+
+    let shown = open(true).await;
+    assert_eq!(shown["state"], "noted");
+    assert_eq!(
+        shown["guest"],
+        serde_json::json!({ "name": "Sam", "email": "sam@example.org" })
+    );
+    assert_eq!(
+        (&shown["answer"], &shown["title"]),
+        (&"accepted".into(), &"Lunch".into())
+    );
+    assert_eq!(jane.event().await["guests"][0]["response"], "accepted");
+    assert_eq!(jane.mails().len(), 1, "an answer tells nobody");
+}

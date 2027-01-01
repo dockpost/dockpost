@@ -29,23 +29,24 @@ mod bindings {
         inline: "
             package dockpost:host;
             world mail {
-                include dockpost:provider/mail-html-provider@1.14.0;
-                export dockpost:provider/mail-attachments@1.14.0;
-                export dockpost:provider/mail-files@1.14.0;
-                export dockpost:provider/mail-recipients@1.14.0;
-                export dockpost:provider/mail-headers@1.14.0;
-                export dockpost:provider/mail-headers-many@1.14.0;
-                export dockpost:provider/mail-bodies@1.14.0;
-                export dockpost:provider/mail-search@1.14.0;
-                export dockpost:provider/mail-embedded@1.14.0;
-                export dockpost:provider/mail-folders@1.14.0;
-                export dockpost:provider/mail-rules@1.14.0;
-                export dockpost:provider/mail-attachment-data@1.14.0;
-                export dockpost:provider/mail-watch@1.14.0;
-                export dockpost:provider/mail-find@1.14.0;
-                export dockpost:provider/mail-source@1.14.0;
-                export dockpost:provider/mail-invitations@1.14.0;
-                export dockpost:provider/mail-answers@1.14.0;
+                include dockpost:provider/mail-html-provider@1.15.0;
+                export dockpost:provider/mail-attachments@1.15.0;
+                export dockpost:provider/mail-files@1.15.0;
+                export dockpost:provider/mail-recipients@1.15.0;
+                export dockpost:provider/mail-headers@1.15.0;
+                export dockpost:provider/mail-headers-many@1.15.0;
+                export dockpost:provider/mail-bodies@1.15.0;
+                export dockpost:provider/mail-search@1.15.0;
+                export dockpost:provider/mail-embedded@1.15.0;
+                export dockpost:provider/mail-folders@1.15.0;
+                export dockpost:provider/mail-rules@1.15.0;
+                export dockpost:provider/mail-attachment-data@1.15.0;
+                export dockpost:provider/mail-watch@1.15.0;
+                export dockpost:provider/mail-find@1.15.0;
+                export dockpost:provider/mail-source@1.15.0;
+                export dockpost:provider/mail-invitations@1.15.0;
+                export dockpost:provider/mail-answers@1.15.0;
+                export dockpost:provider/mail-meetings@1.15.0;
             }
         ",
         path: "../../wit",
@@ -80,8 +81,8 @@ mod calendar_bindings {
         inline: "
             package dockpost:calendars;
             world calendars {
-                include dockpost:provider/calendar-reminders-provider@1.14.0;
-                export dockpost:provider/calendar-files@1.14.0;
+                include dockpost:provider/calendar-guests-provider@1.15.0;
+                export dockpost:provider/calendar-files@1.15.0;
             }
         ",
         world: "dockpost:calendars/calendars",
@@ -147,6 +148,7 @@ use bindings::exports::dockpost::provider::mail_headers as headers;
 use bindings::exports::dockpost::provider::mail_headers_many as many_headers;
 use bindings::exports::dockpost::provider::mail_html as html;
 pub(crate) use bindings::exports::dockpost::provider::mail_invitations as invitations;
+use bindings::exports::dockpost::provider::mail_meetings as meetings;
 use bindings::exports::dockpost::provider::mail_recipients as recipients;
 use bindings::exports::dockpost::provider::mail_rules as rules;
 use bindings::exports::dockpost::provider::mail_search as search;
@@ -154,6 +156,7 @@ pub(crate) use bindings::exports::dockpost::provider::mail_source as source;
 pub(crate) use bindings::exports::dockpost::provider::mail_store as store;
 use bindings::exports::dockpost::provider::mail_watch as watch;
 use calendar_bindings::exports::dockpost::provider::calendar_files as objects;
+pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_guests as guests;
 use calendar_bindings::exports::dockpost::provider::calendar_reminders as reminders;
 pub(crate) use calendar_bindings::exports::dockpost::provider::calendar_store as calendar;
 pub(crate) use contacts_bindings::exports::dockpost::provider::contacts_store as contacts;
@@ -304,6 +307,7 @@ struct MailPre<T: Transport> {
     source: Option<source::GuestIndices>,
     invitations: Option<invitations::GuestIndices>,
     answers: Option<answers::GuestIndices>,
+    meetings: Option<meetings::GuestIndices>,
 }
 
 /// A calendar provider's component, ready to instantiate.
@@ -314,6 +318,8 @@ struct CalendarPre<T: Transport> {
     reminders: Option<reminders::GuestIndices>,
     /// Since provider 1.14.
     objects: Option<objects::GuestIndices>,
+    /// Since provider 1.15.
+    guests: Option<guests::GuestIndices>,
 }
 
 /// A loaded provider add-on, ready to sign accounts in and serve them.
@@ -408,6 +414,7 @@ impl<T: Transport> Provider<T> {
                         store: calendar::GuestIndices::new(&pre)?,
                         reminders: reminders::GuestIndices::new(&pre).ok(),
                         objects: objects::GuestIndices::new(&pre).ok(),
+                        guests: guests::GuestIndices::new(&pre).ok(),
                         pre: pre.clone(),
                     })
                 })
@@ -454,6 +461,8 @@ impl<T: Transport> Provider<T> {
                         // Since provider 1.14.
                         invitations: invitations::GuestIndices::new(&pre).ok(),
                         answers: answers::GuestIndices::new(&pre).ok(),
+                        // Since provider 1.15.
+                        meetings: meetings::GuestIndices::new(&pre).ok(),
                         pre,
                     })
                 })
@@ -663,6 +672,12 @@ impl<T: Transport> Provider<T> {
             .map(|answers| answers.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let meetings = pre
+            .meetings
+            .as_ref()
+            .map(|meetings| meetings.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(Instance {
             store,
             mail,
@@ -683,6 +698,7 @@ impl<T: Transport> Provider<T> {
             source,
             invitations,
             answers,
+            meetings,
             limits: self.limits,
             account: store::Account {
                 remote_id: account.remote_id.clone(),
@@ -710,10 +726,12 @@ impl<T: Transport> Provider<T> {
             mail.source = None;
             mail.invitations = None;
             mail.answers = None;
+            mail.meetings = None;
         }
         if let Some(calendar) = &mut self.calendar {
             calendar.reminders = None;
             calendar.objects = None;
+            calendar.guests = None;
         }
     }
 
@@ -772,6 +790,16 @@ impl<T: Transport> Provider<T> {
         self.calendar.as_ref().is_some_and(|c| c.objects.is_some())
     }
 
+    /// Whether its events can have guests, if somebody invites them.
+    pub(crate) fn has_guests(&self) -> bool {
+        self.calendar.as_ref().is_some_and(|c| c.guests.is_some())
+    }
+
+    /// Whether the core can write to guests through it.
+    pub(crate) fn sends_meetings(&self) -> bool {
+        self.mail.as_ref().is_some_and(|m| m.meetings.is_some())
+    }
+
     /// Whether it can answer invitations.
     pub(crate) fn answers_invitations(&self) -> bool {
         self.mail.as_ref().is_some_and(|m| m.answers.is_some())
@@ -802,11 +830,18 @@ impl<T: Transport> Provider<T> {
             .map(|objects| objects.load(&mut store, &instance))
             .transpose()
             .map_err(addon)?;
+        let guests = pre
+            .guests
+            .as_ref()
+            .map(|guests| guests.load(&mut store, &instance))
+            .transpose()
+            .map_err(addon)?;
         Ok(CalendarInstance {
             store,
             calendars,
             reminders,
             objects,
+            guests,
             limits: self.limits,
             account: calendar::Account {
                 remote_id: account.remote_id.clone(),
@@ -892,35 +927,69 @@ pub(crate) struct CalendarInstance<T: Transport> {
     reminders: Option<reminders::Guest>,
     /// Only for providers that keep iCalendar objects.
     objects: Option<objects::Guest>,
+    guests: Option<guests::Guest>,
     account: calendar::Account,
     limits: Limits,
 }
 
+/// What a calendar sync brings, without what an older provider does not know.
+pub(crate) struct CalendarChanges {
+    pub(crate) changes: calendar::Changes,
+    pub(crate) reminders: Vec<(String, Vec<u32>)>,
+    pub(crate) meetings: Vec<guests::Meeting>,
+    /// Whether the server invites guests; none if its events cannot have any.
+    pub(crate) invites: Option<bool>,
+}
+
 impl<T: Transport> CalendarInstance<T> {
-    /// The changes, and the reminders of the events in them if the provider knows any.
     pub(crate) async fn sync(
         &mut self,
         state: Option<&str>,
         window: calendar::Span,
-    ) -> Result<(calendar::Changes, Vec<(String, Vec<u32>)>), Error> {
+    ) -> Result<CalendarChanges, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let minutes = |reminders: Vec<reminders::Reminders>| {
+            let reminders = reminders.into_iter();
+            reminders.map(|r| (r.event, r.minutes)).collect()
+        };
+        if let Some(guests) = &self.guests {
+            let call = guests.call_sync(&mut self.store, &self.account, state, window);
+            let synced = within(self.limits, call).await??;
+            return Ok(CalendarChanges {
+                changes: synced.changes,
+                reminders: minutes(synced.reminders),
+                meetings: synced.meetings,
+                invites: Some(synced.invites),
+            });
+        }
+        let without = |changes, reminders| CalendarChanges {
+            changes,
+            reminders,
+            meetings: Vec::new(),
+            invites: None,
+        };
         let Some(reminders) = &self.reminders else {
             let calendars = &self.calendars;
             let call = calendars.call_sync(&mut self.store, &self.account, state, window);
-            return Ok((within(self.limits, call).await??, Vec::new()));
+            return Ok(without(within(self.limits, call).await??, Vec::new()));
         };
         let call = reminders.call_sync(&mut self.store, &self.account, state, window);
         let synced = within(self.limits, call).await??;
-        let reminders = synced.reminders.into_iter().map(|r| (r.event, r.minutes));
-        Ok((synced.changes, reminders.collect()))
+        Ok(without(synced.changes, minutes(synced.reminders)))
     }
 
     pub(crate) async fn create(
         &mut self,
         details: &calendar::Details,
         minutes: Option<&[u32]>,
+        invited: Option<&guests::Invited>,
     ) -> Result<String, Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        if let Some(guests) = &self.guests {
+            let (store, account) = (&mut self.store, &self.account);
+            let call = guests.call_create(store, account, details, minutes, invited);
+            return Ok(within(self.limits, call).await??);
+        }
         let Some(reminders) = &self.reminders else {
             no_reminders(minutes)?;
             let call = (self.calendars).call_create(&mut self.store, &self.account, details);
@@ -935,10 +1004,15 @@ impl<T: Transport> CalendarInstance<T> {
         event: &str,
         details: &calendar::Details,
         minutes: Option<&[u32]>,
+        invited: Option<&guests::Invited>,
         scope: calendar::Scope,
     ) -> Result<(), Error> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let (store, account) = (&mut self.store, &self.account);
+        if let Some(guests) = &self.guests {
+            let call = guests.call_update(store, account, event, details, minutes, invited, scope);
+            return Ok(within(self.limits, call).await??);
+        }
         let Some(reminders) = &self.reminders else {
             no_reminders(minutes)?;
             let call = (self.calendars).call_update(store, account, event, details, scope);
@@ -956,6 +1030,14 @@ impl<T: Transport> CalendarInstance<T> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let calendars = &self.calendars;
         let call = calendars.call_remove(&mut self.store, &self.account, event, scope);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// The iCalendar object this event is in.
+    pub(crate) async fn object_of(&mut self, event: &str) -> Result<Option<String>, Error> {
+        let guests = self.guests.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = guests.call_object(&mut self.store, &self.account, event);
         Ok(within(self.limits, call).await??)
     }
 
@@ -1350,13 +1432,14 @@ pub(crate) struct Instance<T: Transport> {
     invitations: Option<invitations::Guest>,
     /// Only for providers that answer them.
     answers: Option<answers::Guest>,
+    meetings: Option<meetings::Guest>,
     account: store::Account,
     limits: Limits,
 }
 
 pub(crate) use embedded::Image;
 pub(crate) use files::Attachment;
-pub(crate) use invitations::{Answer, Invitation as Found, News as Freshness};
+pub(crate) use invitations::{Answer, Invitation as Found, News as Freshness, Served};
 pub(crate) use recipients::Addressees;
 pub(crate) use rules::{Rule, Rules};
 pub(crate) use sending::File;
@@ -1749,6 +1832,18 @@ impl<T: Transport> Instance<T> {
         self.store.set_fuel(self.limits.fuel).map_err(addon)?;
         let (store, account) = (&mut self.store, &self.account);
         let call = answers.call_send(store, account, email, answer, message, reply);
+        Ok(within(self.limits, call).await??)
+    }
+
+    /// Sends a message to the guests of a meeting, `calendar` with it.
+    pub(crate) async fn submit_meeting(
+        &mut self,
+        message: &Outgoing,
+        calendar: &str,
+    ) -> Result<(), Error> {
+        let meetings = self.meetings.as_ref().ok_or(Error::Unsupported)?;
+        self.store.set_fuel(self.limits.fuel).map_err(addon)?;
+        let call = meetings.call_send(&mut self.store, &self.account, message, calendar);
         Ok(within(self.limits, call).await??)
     }
 

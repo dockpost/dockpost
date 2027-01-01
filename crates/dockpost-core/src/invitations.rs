@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::addons::{Answer, CalendarInstance, Found, Freshness, Instance, Outgoing, store};
+use crate::addons::{
+    Answer, CalendarInstance, Found, Freshness, Instance, Outgoing, Served, store,
+};
 use crate::http::Transport;
 use crate::ical::{Block, Item, Moment, Property, Zone, duration};
 use crate::sync::calendar_window;
@@ -85,13 +87,13 @@ enum State {
 }
 
 /// A `VCALENDAR` about one meeting, or about single occurrences of it.
-struct Object {
-    file: Block,
-    zones: String,
+pub(crate) struct Object {
+    pub(crate) file: Block,
+    pub(crate) zones: String,
 }
 
 impl Object {
-    fn read(text: &str) -> Option<Self> {
+    pub(crate) fn read(text: &str) -> Option<Self> {
         if text.len() > MAX_SIZE {
             return None;
         }
@@ -102,16 +104,16 @@ impl Object {
         Some(object)
     }
 
-    fn events(&self) -> impl Iterator<Item = &Block> {
+    pub(crate) fn events(&self) -> impl Iterator<Item = &Block> {
         self.file.blocks("VEVENT")
     }
 
     /// The meeting as a whole, if the object is about that.
-    fn whole(&self) -> Option<&Block> {
+    pub(crate) fn whole(&self) -> Option<&Block> {
         self.events().find(|e| e.get("RECURRENCE-ID").is_none())
     }
 
-    fn main(&self) -> &Block {
+    pub(crate) fn main(&self) -> &Block {
         let first = || self.events().next().expect("`read` checked it");
         self.whole().unwrap_or_else(first)
     }
@@ -121,15 +123,15 @@ impl Object {
     }
 
     /// Which occurrence an event is about.
-    fn occurrence(&self, event: &Block) -> Option<Moment> {
+    pub(crate) fn occurrence(&self, event: &Block) -> Option<Moment> {
         self.time(event, "RECURRENCE-ID")
     }
 
-    fn start(&self) -> Option<Moment> {
+    pub(crate) fn start(&self) -> Option<Moment> {
         self.time(self.main(), "DTSTART")
     }
 
-    fn end(&self) -> Option<Moment> {
+    pub(crate) fn end(&self) -> Option<Moment> {
         let start = self.start()?;
         if let Some(end) = self.time(self.main(), "DTEND") {
             return Some(end);
@@ -156,7 +158,7 @@ impl Object {
     }
 }
 
-fn sequence(event: &Block) -> u32 {
+pub(crate) fn sequence(event: &Block) -> u32 {
     event.text("SEQUENCE").trim().parse().unwrap_or(0)
 }
 
@@ -166,13 +168,26 @@ fn version(event: &Block) -> String {
 }
 
 /// The address behind a guest or an organizer, in small letters.
-fn address(property: &Property) -> Option<String> {
+pub(crate) fn address(property: &Property) -> Option<String> {
     let value = property.value.trim();
     let scheme = value.get(..7).filter(|s| s.eq_ignore_ascii_case("mailto:"));
     let address = scheme.map(|_| &value[7..]).or(property.param("EMAIL"))?;
-    let odd = |c: char| c.is_whitespace() || c.is_control() || "<>,;\"".contains(c);
-    let usable = address.contains('@') && !address.contains(odd);
-    usable.then(|| address.to_lowercase())
+    usable(address).then(|| address.to_lowercase())
+}
+
+/// Whether it can stand for an address wherever one is written.
+pub(crate) fn usable(address: &str) -> bool {
+    let odd = |c: char| c.is_whitespace() || c.is_control() || "<>,;:\"".contains(c);
+    let parts = address.split_once('@');
+    parts.is_some_and(|(name, domain)| !name.is_empty() && !domain.is_empty())
+        && !address.contains(odd)
+}
+
+/// The addresses that mean the user.
+pub(crate) fn own_addresses(account: &Account, aliases: &[String]) -> Vec<String> {
+    let mut own: Vec<String> = aliases.iter().map(|a| a.to_lowercase()).collect();
+    own.push(account.name.to_lowercase());
+    own
 }
 
 fn is_guest(line: &str, own: &[String]) -> bool {
@@ -187,7 +202,7 @@ fn guest<'a>(event: &'a Block, own: &[String]) -> Option<Property<'a>> {
         .find(|p| p.name == "ATTENDEE" && address(p).is_some_and(|a| own.contains(&a)))
 }
 
-fn answer_of(guest: &Property) -> Option<Action> {
+pub(crate) fn answer_of(guest: &Property) -> Option<Action> {
     Action::read(guest.param("PARTSTAT")?).filter(|a| a.answer().is_some())
 }
 
@@ -445,10 +460,24 @@ struct Opened<T: Transport> {
 }
 
 /// Where the core puts accepted meetings.
-struct OwnCalendar<T: Transport> {
-    provider: CalendarInstance<T>,
-    id: String,
-    held: Option<Object>,
+pub(crate) struct OwnCalendar<T: Transport> {
+    pub(crate) provider: CalendarInstance<T>,
+    pub(crate) id: String,
+    pub(crate) held: Option<Object>,
+}
+
+/// What an email has for the calendar, and who got it.
+struct Part<T: Transport> {
+    account: Account,
+    provider: Instance<T>,
+    asked: Object,
+    aliases: Vec<String>,
+    served: Option<Served>,
+}
+
+/// What the sender wants done with it, such as `REQUEST`.
+fn method(object: &Object) -> String {
+    object.file.text("METHOD").trim().to_uppercase()
 }
 
 fn key(occurrence: Option<&Moment>) -> String {
@@ -456,19 +485,33 @@ fn key(occurrence: Option<&Moment>) -> String {
 }
 
 impl<T: Transport> Core<T> {
-    /// The invitation in an email, or null.
-    pub(crate) async fn invitation(&self, id: &AccountId, email: &str) -> Result<Value, Error> {
-        let opened = self.open_invitation(id, email).await?;
+    /// The invitation in an email, or null. With `answers`, also what a guest answered to one of
+    /// the user's.
+    pub(crate) async fn invitation(
+        &self,
+        id: &AccountId,
+        email: &str,
+        answers: bool,
+    ) -> Result<Value, Error> {
+        let Some(sent) = self.calendar_part(id, email).await? else {
+            return Ok(Value::Null);
+        };
+        if method(&sent.asked) == "REPLY" {
+            if !answers {
+                return Ok(Value::Null);
+            }
+            let from = self.cache().email(id, email)?;
+            let (account, aliases) = (&sent.account, &sent.aliases);
+            return self.guest_answer(account, from, &sent.asked, aliases).await;
+        }
+        let opened = self.open_invitation(id, sent).await?;
         Ok(opened.map_or(Value::Null, |o| {
             serde_json::to_value(o.view).expect("views always serialize")
         }))
     }
 
-    async fn open_invitation(
-        &self,
-        id: &AccountId,
-        email: &str,
-    ) -> Result<Option<Opened<T>>, Error> {
+    /// What an email has for the calendar.
+    async fn calendar_part(&self, id: &AccountId, email: &str) -> Result<Option<Part<T>>, Error> {
         let account = self.account(id)?;
         let mut provider = self.start(&account.id).await?;
         let Some(Found {
@@ -479,15 +522,33 @@ impl<T: Transport> Core<T> {
         else {
             return Ok(None);
         };
-        let Some(asked) = Object::read(&data) else {
-            return Ok(None);
-        };
+        Ok(Object::read(&data).map(|asked| Part {
+            account,
+            provider,
+            asked,
+            aliases,
+            served,
+        }))
+    }
+
+    async fn open_invitation(
+        &self,
+        id: &AccountId,
+        part: Part<T>,
+    ) -> Result<Option<Opened<T>>, Error> {
+        let Part {
+            account,
+            provider,
+            asked,
+            aliases,
+            served,
+        } = part;
         let event = asked.main();
         let uid = event.get("UID").map_or("", |p| p.value.trim()).to_owned();
         let (Some(start), Some(end)) = (asked.start(), asked.end()) else {
             return Ok(None);
         };
-        let method = asked.file.text("METHOD").trim().to_uppercase();
+        let method = method(&asked);
         let cancelled = event
             .text("STATUS")
             .trim()
@@ -498,7 +559,6 @@ impl<T: Transport> Core<T> {
             "REQUEST" | "PUBLISH" | "" if cancelled => Kind::Cancelled,
             "REQUEST" => Kind::Request,
             "PUBLISH" | "" => Kind::Event,
-            // What guests answer to an organizer.
             _ => return Ok(None),
         };
         let occurrence = match asked.whole() {
@@ -506,8 +566,7 @@ impl<T: Transport> Core<T> {
             None => asked.occurrence(event),
         };
 
-        let mut own: Vec<String> = aliases.iter().map(|a| a.to_lowercase()).collect();
-        own.push(account.name.to_lowercase());
+        let own = own_addresses(&account, &aliases);
         let organizer = event.get("ORGANIZER");
         let organizer_at = organizer.as_ref().and_then(address);
         let invited =
@@ -615,7 +674,11 @@ impl<T: Transport> Core<T> {
 
     /// The account's calendar for meetings, and what it holds of this one. None if it has no
     /// calendar, or cannot be reached: the invitation shows all the same.
-    async fn own_calendar(&self, account: &Account, uid: &str) -> Option<OwnCalendar<T>> {
+    pub(crate) async fn own_calendar(
+        &self,
+        account: &Account,
+        uid: &str,
+    ) -> Option<OwnCalendar<T>> {
         let provider = self.provider(&account.provider).ok()?;
         if !account.uses("calendar.store") || !provider.keeps_objects() {
             return None;
@@ -675,7 +738,8 @@ impl<T: Transport> Core<T> {
         action: Action,
     ) -> Result<Value, Error> {
         let gone = || Error::InvalidParams(format!("no invitation in {email}"));
-        let mut opened = self.open_invitation(id, email).await?.ok_or_else(gone)?;
+        let part = self.calendar_part(id, email).await?.ok_or_else(gone)?;
+        let mut opened = self.open_invitation(id, part).await?.ok_or_else(gone)?;
         if !opened.view.actions.contains(&action) {
             return Err(Error::InvalidParams(format!(
                 "this invitation cannot be {}",

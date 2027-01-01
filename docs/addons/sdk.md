@@ -142,6 +142,10 @@ whether something else is there at that time. `actions` lists what they can do n
 each. Null if the message has no invitation or the account's provider cannot tell. If the `organizer`
 is not who sent the message, show their address, as that is where the answer goes.
 
+With `answers: true` next to the email (since `mail.store` 1.14), a guest's answer to an invitation of
+the user's comes as a `GuestAnswer`: `kind` is `answer`, `guest` who answered, `answer` what, and `state`
+whether that is `noted` on the event, `outdated`, `doubtful` because someone else sent it, or `unknown`.
+
 ### mail.answerInvitation()
 
 `(ref: EmailRef, answer): Promise<{ calendarError }>` · `mail:send`. Since `mail.store` 1.13. Does one of
@@ -377,7 +381,7 @@ Calendars of every account that offers them. Events reach about a year around to
 ### calendar.calendars()
 
 `(): Promise<Calendar[]>` · `calendar:read`. With `color`, `isDefault`, `readOnly` and, since
-`calendar.store` 1.1, `reminders`: whether its events can have them.
+`calendar.store` 1.1, `reminders`: whether its events can have them. So does `guests` since 1.2.
 
 ### calendar.events()
 
@@ -385,17 +389,22 @@ Calendars of every account that offers them. Events reach about a year around to
 overlapping the range, at most 62 days. Timed events have instants, all-day events have
 days; `end` is not included. `series` links an occurrence to its series. `reminders` (since
 `calendar.store` 1.1) says how many minutes before the start Dockpost reminds the user.
+Since 1.2, `organizer` and `guests` say who takes part, each guest with a `response`. `isOrganizer` is false
+for a meeting of someone else: offer no changes to it but its reminders, and removing it.
 
 ### calendar.create()
 
 `({ account, event: EventDetails }): Promise<{ id }>` · `calendar:write`. With
 `recurrence` for a series. `reminders` (since `calendar.store` 1.1) needs a calendar that has them;
 left out, a new event gets the server's defaults and a changed one keeps its own.
+`guests` (since 1.2) needs a calendar that has them and `calendar:invite`. It names everyone to invite and
+sends the invitations, so tell the user before ([ADR 32](../decisions/0032-the-server-invites-guests-and-dockpost-only-where-it-does-not.md)).
 
 ### calendar.update()
 
 `({ account, id, event: EventDetails, scope? }): Promise<void>` · `calendar:write`.
-`scope` is `occurrence` (the default) or `series`.
+`scope` is `occurrence` (the default) or `series`. Guests hear of it if the event changes for them. Left
+out, `guests` stay; otherwise new ones are invited and missing ones told. A series has the same ones each time.
 
 ### calendar.remove()
 
@@ -508,13 +517,13 @@ What other views offer to do with data. See
 
 ### actions.list()
 
-`(kind: "email" | "address"): Promise<Action[]>`. Actions of other views that take `kind`, titled in
+`(kind: "email" | "address" | "date"): Promise<Action[]>`. Actions of other views that take `kind`, titled in
 the user's language: `{ addon, id, title }`.
 
 ### actions.invoke()
 
 `(action: { addon, id }, data): Promise<void>`. Shows the target view and hands it the data,
-an `EmailData` or since 1.14 an `Address`, as an `action` event. The data must have the kind's fields and stay
+an `EmailData`, since 1.14 an `Address` or since 1.17 a `DateData`, as an `action` event. The data must have the kind's fields and stay
 under 64 KiB as JSON.
 
 ## Events

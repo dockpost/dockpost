@@ -110,6 +110,7 @@
   "permission.mail:send": "메일 보내기",
   "permission.calendar:read": "캘린더 읽기",
   "permission.calendar:write": "캘린더 변경",
+  "permission.calendar:invite": "내 이름으로 일정에 참석자 초대",
   "permission.tasks:read": "할 일 읽기",
   "permission.tasks:write": "할 일 변경",
   "error.invalid-package": "Dockpost 추가 기능 패키지가 아닙니다 ({detail})",

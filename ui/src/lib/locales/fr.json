@@ -112,6 +112,7 @@
   "permission.mail:send": "Envoyer des messages",
   "permission.calendar:read": "Lire vos agendas",
   "permission.calendar:write": "Modifier vos agendas",
+  "permission.calendar:invite": "Inviter des personnes à vos événements, en votre nom",
   "permission.tasks:read": "Lire vos tâches",
   "permission.tasks:write": "Modifier vos tâches",
   "error.invalid-package": "Ce n'est pas un module complémentaire Dockpost ({detail})",

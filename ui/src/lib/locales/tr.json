@@ -111,6 +111,7 @@
   "permission.mail:send": "Posta gönderme",
   "permission.calendar:read": "Takvimlerinizi okuma",
   "permission.calendar:write": "Takvimlerinizi değiştirme",
+  "permission.calendar:invite": "Etkinliklerinize sizin adınıza konuk davet etme",
   "permission.tasks:read": "Görevlerinizi okuma",
   "permission.tasks:write": "Görevlerinizi değiştirme",
   "error.invalid-package": "Bu bir Dockpost eklenti paketi değil ({detail})",

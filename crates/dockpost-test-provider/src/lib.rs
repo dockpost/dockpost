@@ -38,6 +38,9 @@
 //! email `served` the server does everything. Answers go to `<server>/answers`, and iCalendar
 //! objects into its own database, except into a calendar that refuses: UID `refused`.
 //!
+//! Its server invites nobody, unless the account is `invites`. An event with guests is an iCalendar
+//! object with the event's ID, and mails to guests go to `<server>/meetings`.
+//!
 //! Its contacts are in its own database, in the address books `personal` and `team`, which is
 //! read-only. An update changes the fields it names only.
 
@@ -45,27 +48,29 @@ wit_bindgen::generate!({
     inline: "
         package test:provider;
         world test {
-            include dockpost:provider/mail-and-calendar-provider@1.14.0;
-            export dockpost:provider/calendar-reminders@1.14.0;
-            export dockpost:provider/mail-html@1.14.0;
-            export dockpost:provider/mail-attachments@1.14.0;
-            export dockpost:provider/mail-files@1.14.0;
-            export dockpost:provider/mail-recipients@1.14.0;
-            export dockpost:provider/mail-headers@1.14.0;
-            export dockpost:provider/mail-headers-many@1.14.0;
-            export dockpost:provider/contacts-store@1.14.0;
-            export dockpost:provider/mail-bodies@1.14.0;
-            export dockpost:provider/mail-search@1.14.0;
-            export dockpost:provider/mail-embedded@1.14.0;
-            export dockpost:provider/mail-folders@1.14.0;
-            export dockpost:provider/mail-rules@1.14.0;
-            export dockpost:provider/mail-attachment-data@1.14.0;
-            export dockpost:provider/mail-watch@1.14.0;
-            export dockpost:provider/mail-find@1.14.0;
-            export dockpost:provider/mail-source@1.14.0;
-            export dockpost:provider/mail-invitations@1.14.0;
-            export dockpost:provider/mail-answers@1.14.0;
-            export dockpost:provider/calendar-files@1.14.0;
+            include dockpost:provider/mail-and-calendar-provider@1.15.0;
+            export dockpost:provider/calendar-reminders@1.15.0;
+            export dockpost:provider/mail-html@1.15.0;
+            export dockpost:provider/mail-attachments@1.15.0;
+            export dockpost:provider/mail-files@1.15.0;
+            export dockpost:provider/mail-recipients@1.15.0;
+            export dockpost:provider/mail-headers@1.15.0;
+            export dockpost:provider/mail-headers-many@1.15.0;
+            export dockpost:provider/contacts-store@1.15.0;
+            export dockpost:provider/mail-bodies@1.15.0;
+            export dockpost:provider/mail-search@1.15.0;
+            export dockpost:provider/mail-embedded@1.15.0;
+            export dockpost:provider/mail-folders@1.15.0;
+            export dockpost:provider/mail-rules@1.15.0;
+            export dockpost:provider/mail-attachment-data@1.15.0;
+            export dockpost:provider/mail-watch@1.15.0;
+            export dockpost:provider/mail-find@1.15.0;
+            export dockpost:provider/mail-source@1.15.0;
+            export dockpost:provider/mail-invitations@1.15.0;
+            export dockpost:provider/mail-answers@1.15.0;
+            export dockpost:provider/calendar-files@1.15.0;
+            export dockpost:provider/calendar-guests@1.15.0;
+            export dockpost:provider/mail-meetings@1.15.0;
         }
     ",
     path: "../../wit",
@@ -77,6 +82,7 @@ use dockpost::provider::connections::{self, Connection};
 use dockpost::provider::{database, http, servers};
 use exports::dockpost::provider::account::{self, SignedIn};
 use exports::dockpost::provider::calendar_files as objects;
+use exports::dockpost::provider::calendar_guests as guests;
 use exports::dockpost::provider::calendar_reminders as reminders;
 use exports::dockpost::provider::calendar_store as calendar;
 use exports::dockpost::provider::contacts_store as contacts;
@@ -388,6 +394,15 @@ impl exports::dockpost::provider::mail_answers::Guest for Test {
             message.subject
         );
         let url = format!("{}answers", account.server);
+        ask(http::Method::Post, url, Some(body)).map(drop)
+    }
+}
+
+impl exports::dockpost::provider::mail_meetings::Guest for Test {
+    fn send(account: Account, message: store::Outgoing, calendar: String) -> Result<(), Error> {
+        let to: Vec<String> = message.to.iter().map(|a| a.email.clone()).collect();
+        let body = format!("{} > {}\n{calendar}", message.subject, to.join(","));
+        let url = format!("{}meetings", account.server);
         ask(http::Method::Post, url, Some(body)).map(drop)
     }
 }
@@ -944,7 +959,7 @@ impl calendar::Guest for Test {
     }
 
     fn remove(
-        _: calendar::Account,
+        account: calendar::Account,
         event: String,
         scope: calendar::Scope,
     ) -> Result<(), calendar::Error> {
@@ -956,12 +971,14 @@ impl calendar::Guest for Test {
                     database::Value::Integer(n.parse().unwrap_or(-1)),
                 ],
             ),
-            (found, _) => execute(
-                "DELETE FROM event WHERE id = ?1",
-                &[database::Value::Text(
-                    found.map_or(event.as_str(), |(s, _)| s).to_owned(),
-                )],
-            ),
+            (found, _) => {
+                let id = found.map_or(event.as_str(), |(s, _)| s).to_owned();
+                <Test as objects::Guest>::remove(account, id.clone())?;
+                execute(
+                    "DELETE FROM event WHERE id = ?1",
+                    &[database::Value::Text(id)],
+                )
+            }
         }
     }
 }
@@ -1010,6 +1027,126 @@ impl reminders::Guest for Test {
     ) -> Result<(), calendar::Error> {
         <Test as calendar::Guest>::update(account, event.clone(), details, scope)?;
         minutes.map_or(Ok(()), |minutes| remind(series(&event), &minutes))
+    }
+}
+
+/// The object of an event with guests, who keep their answers in it.
+fn object(id: &str, title: &str, invited: &guests::Invited, before: &str) -> String {
+    let guest = |p: &guests::Person| {
+        let end = format!(":mailto:{}", p.email);
+        let known = before.lines().find(|l| l.ends_with(&end));
+        known.map_or_else(
+            || format!("ATTENDEE;PARTSTAT=NEEDS-ACTION;SCHEDULE-AGENT=CLIENT{end}"),
+            str::to_owned,
+        )
+    };
+    let guests: Vec<String> = invited.guests.iter().map(guest).collect();
+    format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{id}\r\nSUMMARY:{title}\r\n\
+         DTSTART:20270104T120000Z\r\nORGANIZER:mailto:{}\r\n{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        invited.organizer.email,
+        guests.join("\r\n")
+    )
+}
+
+fn held(account: &calendar::Account, event: &str) -> Result<Option<String>, calendar::Error> {
+    let data = <Test as objects::Guest>::get(account.clone(), series(event).to_owned())?;
+    // Long lines come folded.
+    Ok(data.map(|data| data.replace("\r\n ", "")))
+}
+
+fn meeting(event: &str, data: &str) -> guests::Meeting {
+    let address = |line: &str| line.rsplit_once("mailto:").map(|(_, a)| a.to_owned());
+    let person = |line: &str| address(line).map(|email| guests::Person { name: None, email });
+    let lines = |name: &'static str| data.lines().filter(move |l| l.starts_with(name));
+    let guest = |line: &str| {
+        let response = match line {
+            l if l.contains("=ACCEPTED") => guests::Response::Accepted,
+            l if l.contains("=DECLINED") => guests::Response::Declined,
+            _ => guests::Response::None,
+        };
+        person(line).map(|person| guests::Attendee { person, response })
+    };
+    let organizer = lines("ORGANIZER").find_map(person);
+    guests::Meeting {
+        event: event.to_owned(),
+        mine: organizer
+            .as_ref()
+            .is_some_and(|o| o.email == "jane@example.com"),
+        organizer,
+        guests: lines("ATTENDEE").filter_map(guest).collect(),
+    }
+}
+
+impl guests::Guest for Test {
+    fn sync(
+        account: calendar::Account,
+        state: Option<String>,
+        window: calendar::Span,
+    ) -> Result<guests::Synced, calendar::Error> {
+        let synced = <Test as reminders::Guest>::sync(account.clone(), state, window)?;
+        let mut meetings = Vec::new();
+        for event in &synced.changes.events {
+            if let Some(data) = held(&account, &event.id)? {
+                meetings.push(meeting(&event.id, &data));
+            }
+        }
+        Ok(guests::Synced {
+            changes: synced.changes,
+            reminders: synced.reminders,
+            meetings,
+            invites: account.remote_id == "invites",
+        })
+    }
+
+    fn create(
+        account: calendar::Account,
+        event: calendar::Details,
+        minutes: Option<Vec<u32>>,
+        invited: Option<guests::Invited>,
+    ) -> Result<String, calendar::Error> {
+        let (title, calendar) = (event.title.clone(), event.calendar.clone());
+        let id = <Test as reminders::Guest>::create(account.clone(), event, minutes)?;
+        if let Some(invited) = invited {
+            let data = object(&id, &title, &invited, "");
+            <Test as objects::Guest>::put(account, calendar, id.clone(), data)?;
+        }
+        Ok(id)
+    }
+
+    fn update(
+        account: calendar::Account,
+        event: String,
+        details: calendar::Details,
+        minutes: Option<Vec<u32>>,
+        invited: Option<guests::Invited>,
+        scope: calendar::Scope,
+    ) -> Result<(), calendar::Error> {
+        let (id, title) = (series(&event).to_owned(), details.title.clone());
+        let calendar = details.calendar.clone();
+        <Test as reminders::Guest>::update(account.clone(), event, details, minutes, scope)?;
+        let before = held(&account, &id)?.unwrap_or_default();
+        let data = match invited {
+            Some(invited) => object(&id, &title, &invited, &before),
+            None if before.is_empty() => return Ok(()),
+            None => {
+                let lines = before
+                    .lines()
+                    .map(|line| match line.starts_with("SUMMARY:") {
+                        true => format!("SUMMARY:{title}\r\n"),
+                        false => format!("{line}\r\n"),
+                    });
+                lines.collect()
+            }
+        };
+        <Test as objects::Guest>::put(account, calendar, id, data)
+    }
+
+    fn object(
+        account: calendar::Account,
+        event: String,
+    ) -> Result<Option<String>, calendar::Error> {
+        held(&account, &event)
     }
 }
 
