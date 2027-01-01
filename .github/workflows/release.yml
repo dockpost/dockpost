@@ -9,8 +9,26 @@ permissions:
   contents: read
 
 jobs:
+  # Builds that end in the same second would each make a draft of their own.
+  draft:
+    name: Draft release
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create the draft unless it is there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Dockpost $GITHUB_REF_NAME" \
+              --notes "See the README for installing an unsigned build."
+
   build:
     name: Build (${{ matrix.name }})
+    needs: draft
     permissions:
       contents: write
     strategy:
