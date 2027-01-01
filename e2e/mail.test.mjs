@@ -399,6 +399,22 @@ test("archiving moves it to the Archive, and Undo brings it back", { skip }, asy
   });
 });
 
+test("the More menu stays where it opened, also with entries too long for the space beside it", { skip }, async () => {
+  await inView("Mail", async () => {
+    await driver.wait(until.elementLocated(By.css("article #more")), 10_000);
+    const places = await driver.executeAsyncScript(`const done = arguments[0], seen = new Set();
+      document.documentElement.style.letterSpacing = "3px";
+      const look = () => { const last = [...document.querySelectorAll('[role="menu"] button')].at(-1); if (last) seen.add(Math.round(last.getBoundingClientRect().top)); };
+      new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+      document.getElementById("more").click();
+      let frames = 10;
+      const next = () => { look(); if (frames--) requestAnimationFrame(next); else { document.documentElement.style.letterSpacing = ""; done([...seen]); } };
+      requestAnimationFrame(next);`);
+    await driver.actions().sendKeys(Key.ESCAPE).perform();
+    assert.equal(places.length, 1, `the last entry moved: ${places}`);
+  });
+});
+
 test("New window shows the message alone in a window of its own", { skip }, async () => {
   const main = await driver.getWindowHandle();
   await inView("Mail", async () => {
@@ -851,7 +867,8 @@ test("the account's tasks come over CalDAV: added, edited, completed and taken b
 
     const row = By.xpath(`//li[.//button[contains(@class, "title")][contains(., "${TASK}")]]`);
     await waitFor(until.elementLocated(row));
-    await driver.findElement(row).findElement(By.css("button.title")).click();
+    // The server's answer draws the row anew, maybe between finding and clicking it.
+    await waitFor(() => driver.findElement(row).findElement(By.css("button.title")).click().then(() => true, () => false));
     const title = await driver.wait(until.elementLocated(By.css("form.edit input.big")), 10_000);
     await title.sendKeys(" now");
     await driver.findElement(By.css('form.edit input[aria-label="Due"]')).click();

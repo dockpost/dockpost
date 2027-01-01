@@ -489,9 +489,9 @@
           ]
         },
         {
-          "version": "0.19.0",
-          "url": "https://github.com/dockpost/dockmail/releases/download/v0.19.0/dockpost.mail-classic-0.19.0.zip",
-          "sha256": "3fdb0424de260c1076cc9a893dbef151f96b103e7ff34bdc37647c390aac6595",
+          "version": "0.19.2",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.19.2/dockpost.mail-classic-0.19.2.zip",
+          "sha256": "5e3a2aaa7f99625edde02b137b4dbbcae201cd12126745e072da6b752c568ead",
           "requires": [
             "mail.store ^1.14"
           ],
@@ -505,7 +505,8 @@
           "verified": false,
           "changes": [
             "Shows what guests answered to your invitations",
-            "An invitation opens its day in the calendar"
+            "An invitation opens its day in the calendar",
+            "Menus open at their full width, so their entries no longer move under the pointer"
           ]
         }
       ]
