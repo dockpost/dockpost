@@ -13,7 +13,7 @@ use tokio::sync::Notify;
 use crate::addons::{Changes, Instance, MessageBody, News as Heard, States, calendar};
 use crate::contacts::CONTACTS;
 use crate::http::{HttpRequest, Method, Transport};
-use crate::outbox::keep_queued;
+use crate::outbox::{keep_queued, settled};
 use crate::{Core, Error, render};
 
 /// Rounds of changes per sync while the provider reports more.
@@ -321,16 +321,17 @@ impl<T: Transport> Core<T> {
             on_synced(Synced::Progress);
         }
         for round in rounds {
-            let states = {
+            let (states, settled) = {
                 let cache = self.cache();
-                States {
+                let states = States {
                     mailboxes: cache.sync_state(id, MAILBOX)?,
                     emails: cache.sync_state(id, EMAIL)?,
-                }
+                };
+                (states, settled(&cache, id)?)
             };
             let changes = provider.sync(&states).await?;
             let more = changes.more;
-            self.apply(account, changes, report)?;
+            self.apply(account, changes, settled, report)?;
             if !more {
                 self.cache().remove_sync_state(id, FIRST_SYNC)?;
                 self.wake_answered(id).await?;
@@ -398,14 +399,16 @@ impl<T: Transport> Core<T> {
         Ok(())
     }
 
+    /// `settled` is from before the server was asked.
     fn apply(
         &self,
         account: &Account,
         changes: Changes,
+        settled: Option<u64>,
         report: &mut SyncReport,
     ) -> Result<(), Error> {
         let id = &account.id;
-        let mailboxes: Vec<_> = changes
+        let mut mailboxes: Vec<_> = changes
             .mailboxes
             .into_iter()
             .map(|m| m.into_model(id))
@@ -417,11 +420,21 @@ impl<T: Transport> Core<T> {
             .collect::<Result<Vec<_>, _>>()?;
 
         let mut cache = self.cache();
+        let known = cache.mailboxes(id)?;
+        // Counted before or while the server heard of a change made here: the counts here are
+        // newer, and the next sync asks for the server's again.
+        let outdated = settled != Some(cache.changes());
+        if outdated {
+            for mailbox in &mut mailboxes {
+                if let Some(known) = known.iter().find(|k| k.remote_id == mailbox.remote_id) {
+                    (mailbox.total, mailbox.unread) = (known.total, known.unread);
+                }
+            }
+        }
         let mut removed_mailboxes = changes.removed_mailboxes;
         if changes.mailboxes_complete {
             removed_mailboxes.extend(
-                cache
-                    .mailboxes(id)?
+                known
                     .into_iter()
                     .map(|m| m.remote_id)
                     .filter(|cached| !mailboxes.iter().any(|m| &m.remote_id == cached)),
@@ -435,10 +448,11 @@ impl<T: Transport> Core<T> {
         cache.remove_emails(id, &changes.removed_emails)?;
         keep_queued(&cache, id, &mut emails)?;
         cache.upsert_emails(&emails)?;
-        for (collection, state) in [
+        let states = [
             (MAILBOX, changes.states.mailboxes),
             (EMAIL, changes.states.emails),
-        ] {
+        ];
+        for (collection, state) in states.into_iter().skip(usize::from(outdated)) {
             match state {
                 Some(state) => cache.set_sync_state(id, collection, &state)?,
                 None => cache.remove_sync_state(id, collection)?,

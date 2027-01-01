@@ -1,5 +1,6 @@
 {
   "close": "Sluiten",
+  "back.to": "Terug naar {title}",
   "cancel": "Annuleren",
   "rail.addons": "Weergaven",
   "rail.accounts": "Accounts",
@@ -213,6 +214,8 @@
   "accounts.senderName": "Je naam",
   "accounts.signature": "Handtekening",
   "accounts.identityHelp": "Anderen zien deze naam bij je berichten. Outlook.com gebruikt altijd de naam van je Microsoft-account.",
+  "accounts.identitySaved": "Opgeslagen",
+  "accounts.identitySaves": "Wijzigingen worden tijdens het typen opgeslagen.",
   "settings.notifications": "Mij waarschuwen bij nieuwe e-mail",
   "settings.reminders": "Mij aan afspraken herinneren",
   "settings.background": "Actief blijven als het venster is gesloten",

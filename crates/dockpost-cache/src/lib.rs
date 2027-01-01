@@ -165,6 +165,8 @@ pub enum Error {
 
 pub struct Cache {
     conn: Connection,
+    /// How often [`Cache::change_emails`] ran since the cache was opened.
+    changes: u64,
 }
 
 impl Cache {
@@ -198,7 +200,7 @@ impl Cache {
         conn.pragma_update(None, "foreign_keys", true)?;
         search::register(&conn)?;
         migrate(&mut conn)?;
-        Ok(Self { conn })
+        Ok(Self { conn, changes: 0 })
     }
 
     pub fn schema_version(&self) -> Result<usize, Error> {
@@ -1078,7 +1080,14 @@ impl Cache {
         for payload in payloads {
             enqueue(&tx, account, kind, payload)?;
         }
-        Ok(tx.commit()?)
+        tx.commit()?;
+        self.changes += 1;
+        Ok(())
+    }
+
+    /// Tells whether emails were changed here between two calls.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     /// Removes every cached email of an account, before a full resync.

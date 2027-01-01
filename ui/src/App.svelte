@@ -25,11 +25,13 @@
   import UpdateNotice from "./lib/UpdateNotice.svelte";
   import { addonUpdatesEnabled, updatesEnabled } from "./lib/updates";
   import { updateAddons } from "./lib/updating";
+  import { zoom } from "./lib/zoom.svelte";
   import { deliver, notify, registerCommand, shell, show, unregisterCommands } from "./lib/shell.svelte";
 
   const shortcut = shortcutLabel(navigator.userAgent);
 
   let views: AddonView[] = $state([]);
+  const back = $derived(views.find((v) => v.id === shell.back));
   /** Whether the user has been in a view since the start: a new page would lose what they do there. */
   let inUse = false;
   /** The versions installed on their own, by add-on. */
@@ -197,10 +199,11 @@
 <TopBar />
 <div class="shell">
   <Rail />
-  <main data-dock="main">
+  <main data-dock="main" class:zooming={zoom.changing}>
     {#each views as view (`${view.id}@${view.version}`)}
       <div class="view" hidden={shell.store || shell.active !== view.id}>
         <SignInNotice {view} />
+        {#if back}<button class="back" onclick={() => show(back.id)}>‹ {t("back.to", { title: addonName(back.id, back.title) })}</button>{/if}
         <div class="frame"><AddonFrame {view} /></div>
       </div>
     {:else}
@@ -233,6 +236,7 @@
     display: flex;
   }
   main {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: grid;
@@ -247,6 +251,26 @@
   }
   .view[hidden] {
     display: none;
+  }
+  /* WebKitGTK draws a frame that has no box as the zoom changes at twice the zoom. */
+  .zooming .view[hidden] {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    visibility: hidden;
+  }
+  .back {
+    padding: 7px 16px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--accent);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .back:hover {
+    background: var(--hover);
   }
   .frame {
     flex: 1;

@@ -1,5 +1,6 @@
 {
   "close": "閉じる",
+  "back.to": "{title} に戻る",
   "cancel": "キャンセル",
   "rail.addons": "ビュー",
   "rail.accounts": "アカウント",
@@ -211,6 +212,8 @@
   "accounts.senderName": "あなたの名前",
   "accounts.signature": "署名",
   "accounts.identityHelp": "この名前はメッセージの相手に表示されます。Outlook.com では常に Microsoft アカウントの名前が使われます。",
+  "accounts.identitySaved": "保存しました",
+  "accounts.identitySaves": "変更は入力と同時に保存されます。",
   "settings.notifications": "新着メールを通知する",
   "settings.reminders": "予定をリマインドする",
   "settings.background": "ウィンドウを閉じても実行を続ける",

@@ -6,6 +6,7 @@ mod common;
 use common::{Client, MAIL};
 use dockpost_cache::Cache;
 use dockpost_core::{Core, ReqwestTransport, Secret};
+use serde_json::{Value, json};
 
 const SERVER: &str = "http://localhost:8080";
 const USER: &str = "jane@example.com";
@@ -64,4 +65,55 @@ async fn keeps_tasks_on_a_real_server() {
 #[ignore = "needs a JMAP server: scripts/stalwart-test-server.sh"]
 async fn keeps_contacts_on_a_real_server() {
     common::keeps_contacts(connect(r#"["contacts:read", "contacts:write"]"#).await).await;
+}
+
+/// One request to the server itself, as another mail app would make it.
+async fn elsewhere(method: &str, mut arguments: Value) -> Value {
+    let password = std::env::var("DOCKPOST_STALWART_PASSWORD").unwrap_or("dockpost-test".into());
+    let http = reqwest::Client::new();
+    let send = async |request: reqwest::RequestBuilder| -> Value {
+        let answer = request.basic_auth(USER, Some(&password)).send().await;
+        serde_json::from_str(&answer.unwrap().text().await.unwrap()).unwrap()
+    };
+    let session = send(http.get(format!("{SERVER}/jmap/session"))).await;
+    arguments["accountId"] = session["primaryAccounts"]["urn:ietf:params:jmap:mail"].clone();
+    let request = json!({
+        "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+        "methodCalls": [[method, arguments, "c0"]]
+    });
+    let request = http
+        .post(format!("{SERVER}/jmap/"))
+        .header("Content-Type", "application/json")
+        .body(request.to_string());
+    send(request).await["methodResponses"][0][1].clone()
+}
+
+#[tokio::test]
+#[ignore = "needs a JMAP server: scripts/stalwart-test-server.sh"]
+async fn syncs_more_changes_than_the_server_hands_out_at_once() {
+    let client = connect(MAIL).await;
+    client.sync().await;
+    let folder = json!({ "create": { "f": { "name": "Many at once" } } });
+    let folder = elsewhere("Mailbox/set", folder).await["created"]["f"]["id"].clone();
+    let email = json!({
+        "mailboxIds": { folder.as_str().unwrap(): true },
+        "subject": "One of many",
+        "textBody": [{ "partId": "1", "type": "text/plain" }],
+        "bodyValues": { "1": { "value": "Hello" } }
+    });
+    for _ in 0..3 {
+        let create: serde_json::Map<_, _> =
+            (0..200).map(|n| (format!("e{n}"), email.clone())).collect();
+        elsewhere("Email/set", json!({ "create": create })).await;
+    }
+
+    let id = dockpost_model::AccountId(client.account.clone());
+    let synced = client.core.sync_account(&id).await;
+
+    let page = json!({ "mailbox": folder, "offset": 500, "limit": 500 });
+    let rest = client.call("mail.emails", page).await;
+    let gone = json!({ "destroy": [folder], "onDestroyRemoveEmails": true });
+    elsewhere("Mailbox/set", gone).await;
+    synced.unwrap();
+    assert_eq!(rest.as_array().unwrap().len(), 100);
 }

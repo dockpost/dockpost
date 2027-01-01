@@ -30,6 +30,9 @@
   /** Names and signatures, of the accounts whose fields were opened. */
   let identities: Record<string, Identity> = $state({});
 
+  /** The account whose name and signature were just saved. */
+  let saved: string | null = $state(null);
+
   let address = $state("");
   /** The server found for the address; null until then. */
   let service: Service | null = $state(null);
@@ -245,7 +248,9 @@
 
   async function saveIdentity(id: string) {
     try {
+      saved = null;
       await setAccountIdentity(id, identities[id]!);
+      saved = id;
     } catch (e) {
       error = errorMessage(e);
     }
@@ -337,6 +342,7 @@
                     {t("accounts.signature")}
                     <textarea bind:value={identity.signature} oninput={() => saveIdentity(account.id)} rows="4"></textarea>
                   </label>
+                  <p class="muted small" role="status">{saved === account.id ? `✓ ${t("accounts.identitySaved")}` : t("accounts.identitySaves")}</p>
                   <p class="muted small">{t("accounts.identityHelp")}</p>
                 {/if}
               </details>

@@ -1,5 +1,6 @@
 {
   "close": "Zamknij",
+  "back.to": "Wróć: {title}",
   "cancel": "Anuluj",
   "rail.addons": "Widoki",
   "rail.accounts": "Konta",
@@ -217,6 +218,8 @@
   "accounts.senderName": "Twoja nazwa",
   "accounts.signature": "Podpis",
   "accounts.identityHelp": "Inni widzą tę nazwę w Twoich wiadomościach. Outlook.com zawsze używa nazwy z konta Microsoft.",
+  "accounts.identitySaved": "Zapisano",
+  "accounts.identitySaves": "Zmiany są zapisywane podczas pisania.",
   "settings.notifications": "Powiadamiaj mnie o nowej poczcie",
   "settings.reminders": "Przypominaj mi o wydarzeniach",
   "settings.background": "Działaj dalej po zamknięciu okna",

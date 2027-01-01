@@ -89,3 +89,8 @@ kbd {
   border-radius: 5px;
   background: var(--surface);
 }
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}

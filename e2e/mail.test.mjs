@@ -407,6 +407,104 @@ test("New window shows the message alone in a window of its own", { skip }, asyn
   }
 });
 
+test("a message in its own window can be answered: the main window takes over", { skip }, async () => {
+  const main = await driver.getWindowHandle();
+  await inView("Mail", () => more("New window"));
+  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no second window");
+  await driver.switchTo().window((await driver.getAllWindowHandles()).find((h) => h !== main));
+  await driver.switchTo().frame(await driver.wait(until.elementLocated(By.css('iframe[title="Mail"]')), 10_000));
+  await driver.wait(until.elementLocated(By.css('iframe[title="Message body"]')), 10_000, "no message body");
+  await snap("message-window");
+  await driver.findElement(toolbar("Reply")).click();
+  await driver.switchTo().window(main);
+  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 1, 10_000, "the window stayed");
+  await inView("Mail", async () => {
+    await reopened(`Re: ${SUBJECT}`);
+    await driver.findElement(inForm("Discard")).click();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
+  });
+});
+
+test("the source of a message shows, and can be saved as a file", { skip }, async () => {
+  await inView("Mail", async () => {
+    await openMessage(SUBJECT);
+    await more("Show source");
+    const source = await driver.wait(until.elementLocated(By.css("dialog[open] pre")), 10_000, "no source");
+    assert.match(await source.getText(), new RegExp(`^Subject: ${SUBJECT}`, "m"));
+    await snap("source");
+    await driver.findElement(By.xpath('//dialog//button[normalize-space(.)="Save as file"]')).click();
+    // Not by its visible text: it has none while it fades in.
+    await driver.wait(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Saved to Downloads as") and contains(., ".eml")]')), 10_000, "not saved");
+  });
+});
+
+test("without a mouse: F6 reaches the list, keys act on the framed message, and Ctrl+Z works after the notice", { skip }, async () => {
+  const subject = `Framed ${Date.now()}`;
+  await deliver({ subject, text: "Hello", receivedAt: `${new Date(Date.now() + 1_800_000).toISOString().slice(0, 19)}Z` });
+  const framed = () => driver.executeScript("return document.activeElement.closest('li')?.innerText ?? ''");
+  const press = (...keys) => driver.actions().sendKeys(...keys).perform();
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Archive")).click();
+    await driver.findElement(folder("Inbox")).click();
+    await waitFor(until.elementLocated(row(subject)), 30_000);
+    assert.equal((await driver.findElements(By.css('section[aria-label="Messages"] li button[tabindex="0"]'))).length, 1, "the list is more than one stop");
+    await press(Key.F6);
+    await waitFor(async () => (await framed()).includes(subject));
+    await snap("framed");
+    await press("e");
+    await reaches(subject, "archive");
+    await waitFor(async () => (await driver.findElements(By.xpath('//button[normalize-space(.)="Undo"]'))).length === 0, 10_000);
+    await driver.actions().keyDown(Key.CONTROL).sendKeys("z").keyUp(Key.CONTROL).perform();
+    // Back at once: the server hears of it later.
+    await driver.wait(until.elementLocated(row(subject)), 3_000, "not back in the list");
+    await reaches(subject, "inbox");
+
+    await openMessage(subject);
+    await more("Move to folder …");
+    await press("j", "u");
+    assert.equal(await driver.executeScript("return document.activeElement.innerText.trim()"), "Junk Mail");
+    await snap("menu-typed");
+    await press(Key.ENTER);
+    await reaches(subject, "junk");
+    await openMessage(SUBJECT);
+  });
+});
+
+test("at twice the size everything still fits the window's width", { skip }, async () => {
+  const press = (key) => driver.actions().keyDown(Key.CONTROL).sendKeys(key).keyUp(Key.CONTROL).perform();
+  // WebDriver aims beside things in a page drawn larger, so the page clicks itself.
+  const click = (css) => driver.executeScript("document.querySelector(arguments[0]).click()", css);
+  const width = () => driver.executeScript("return innerWidth");
+  const normal = await width();
+  const fits = async (name) => {
+    const [content, room] = await driver.executeScript("return [document.documentElement.scrollWidth, innerWidth]");
+    assert.ok(content <= room + 1, `${name} is ${content} wide in ${room}`);
+  };
+  await driver.findElement(By.css("header.top-bar .brand")).click();
+  for (let i = 0; i < 8; i++) await press("+");
+  try {
+    await driver.wait(async () => (await width()) <= normal / 2 + 2, 5_000, "not twice the size");
+    await fits("the window");
+    for (const title of ["Calendar", "Tasks", "Mail"]) {
+      await click(`nav.rail button[aria-label="${title}"]`);
+      await driver.switchTo().frame(await driver.findElement(By.css(`iframe[title="${title}"]`)));
+      await fits(title);
+      await driver.switchTo().defaultContent();
+      await snap(`large-${title}`);
+    }
+    for (const name of ["Settings", "Accounts"]) {
+      await click(`button[aria-label="${name}"]`);
+      await driver.wait(until.elementLocated(By.css("dialog[open]")), 5_000);
+      await snap(`large-${name}`);
+      await click('dialog[open] button[aria-label="Close"]');
+    }
+  } finally {
+    await driver.switchTo().defaultContent();
+    await press("0");
+  }
+  await driver.wait(async () => (await width()) === normal, 5_000, "the size did not come back");
+});
+
 test("the top bar's search finds the message and opens it in the mail view", { skip }, async () => {
   // Away from the message first, so opening it is the search's doing.
   await inView("Mail", async () => {
@@ -465,6 +563,47 @@ test("Create event hands the message to the calendar, and the saved event shows 
   } finally {
     await driver.switchTo().defaultContent();
   }
+  await snap("way-back");
+  await driver.findElement(By.xpath('//main//button[contains(., "Back to Mail")]')).click();
+  await driver.wait(until.elementIsVisible(await driver.findElement(By.css('iframe[title="Mail"]'))), 5_000, "not back at the message");
+  assert.equal((await driver.findElements(By.xpath('//main//button[contains(., "Back to Mail")]'))).length, 0);
+});
+
+test("an event started from the search has the focus in its form", { skip }, async () => {
+  const search = await driver.findElement(By.css('header.top-bar input[role="combobox"]'));
+  await search.click();
+  await search.sendKeys("new event", Key.ENTER);
+  await inView("Calendar", async () => {
+    await driver.wait(until.elementLocated(By.css("dialog[open] input.title")), 5_000, "no event form");
+  });
+  // Where the keys go, asked without a click in between.
+  await driver.wait(async () => (await driver.executeScript("return document.activeElement.title")) === "Calendar", 5_000, "the search kept the focus");
+  await driver.actions().sendKeys("Lunch").perform();
+  await inView("Calendar", async () => {
+    assert.equal(await driver.findElement(By.css("dialog[open] input.title")).getProperty("value"), "Lunch");
+    await driver.actions().sendKeys(Key.ESCAPE).perform();
+    await waitFor(async () => (await driver.findElements(By.css("dialog[open]"))).length === 0);
+  });
+});
+
+test("a task made from a message takes the day it names and says which list it goes to", { skip }, async () => {
+  const subject = `Pay by March 5, 2030 ${Date.now()}`;
+  await deliver({ subject, text: "Thanks" });
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    await more("Create task");
+  });
+  await inView("Tasks", async () => {
+    const due = await driver.wait(until.elementLocated(By.css('form.edit input[aria-label="Due"]')), 10_000, "no form");
+    await driver.wait(async () => /3\/5\/2030/.test(await due.getProperty("value")), 5_000, "the day is not in the form");
+    assert.equal((await driver.findElements(By.css("form.edit select option:checked"))).length, 1);
+    await snap("task-form");
+    const wide = await driver.executeScript("return [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.outerHTML.slice(0, 80))");
+    assert.deepEqual(wide, [], "the form is wider than its place");
+    assert.ok(await driver.executeScript("return document.documentElement.scrollWidth <= innerWidth"), "the page scrolls sideways");
+    await driver.findElement(By.xpath('//form[contains(@class, "edit")]//button[normalize-space(.)="Cancel"]')).click();
+  });
 });
 
 // Before the first right click: the driver never reports its release, and the next press then starts no drag.
@@ -487,13 +626,13 @@ test("dragging an event moves it with Undo and opens no form; the end follows th
     await hoverOver(event);
     await driver.actions().press().move({ origin: "pointer", y: 40 * way }).move({ origin: "pointer", y: 56 * way }).release().perform();
     await waitFor(until.elementLocated(By.xpath('//*[@role="status"][contains(., "Event moved")]')));
-    assert.equal((await driver.findElements(By.css('[role="dialog"]'))).length, 0, "the form opened");
+    assert.equal((await driver.findElements(By.css("dialog[open]"))).length, 0, "the form opened");
     assert.notEqual(await label(), before);
     await driver.findElement(By.xpath('//button[normalize-space(.)="Undo"]')).click();
     await waitFor(async () => (await label().catch(() => "")) === before);
 
     await driver.findElement(event).click();
-    const fields = By.css('[role="dialog"] .when input');
+    const fields = By.css("dialog[open] .when input");
     await driver.wait(until.elementLocated(fields), 10_000, "a click no longer opens the event");
     const type = async (index, text) => {
       await (await driver.findElements(fields))[index].click();
@@ -590,11 +729,20 @@ test("the account's tasks come over CalDAV: added, edited, completed and taken b
     await driver.findElement(row).findElement(By.css("button.title")).click();
     const title = await driver.wait(until.elementLocated(By.css("form.edit input.big")), 10_000);
     await title.sendKeys(" now");
+    await driver.findElement(By.css('form.edit input[aria-label="Due"]')).click();
+    await driver.actions().sendKeys("3/7/2030").perform();
     await driver.findElement(By.xpath('//form[contains(@class, "edit")]//button[normalize-space(.)="Save"]')).click();
     await onServer(`${TASK} now`, false);
 
     const edited = By.xpath(`//li[.//button[contains(@class, "title")][contains(., "${TASK} now")]]`);
     await waitFor(until.elementLocated(edited));
+    await waitFor(async () => /Mar 7/.test(await driver.findElement(edited).getText()));
+    // A click on a day chooses it, and the next one saves.
+    await driver.findElement(edited).findElement(By.css("button.title")).click();
+    await driver.wait(until.elementLocated(By.css('form.edit input[aria-label="Due"]')), 5_000).click();
+    await driver.wait(until.elementLocated(By.css('.popup button[aria-label*="March 8, 2030"]')), 5_000, "no month").click();
+    await driver.findElement(By.xpath('//form[contains(@class, "edit")]//button[normalize-space(.)="Save"]')).click();
+    await waitFor(async () => /Mar 8/.test(await driver.findElement(edited).getText()));
     await driver.findElement(edited).findElement(By.css('input[type="checkbox"]')).click();
     await onServer(`${TASK} now`, true);
     await driver.wait(until.elementLocated(By.xpath('//*[@role="status"]//button[normalize-space(.)="Undo"]')), 5_000, "no Undo").click();
@@ -745,6 +893,25 @@ test("a message being written moves into a window of its own and back", { skip }
     const text = await driver.wait(until.elementLocated(By.css("form.compose .editor")), 10_000, "not back in the main window");
     await waitFor(async () => (await text.getText()) === "written in two windows");
     await driver.findElement(By.xpath('//form//button[normalize-space(.)="Discard"]')).click();
+  });
+});
+
+test("a message clicked while another is being discarded opens, and no draft stays", { skip }, async () => {
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await waitFor(async () => (await listed()).length === 1, 30_000);
+    await newMessage();
+    await (await driver.wait(until.elementLocated(By.css("form.compose .editor")), 10_000)).sendKeys("never mind this");
+    const discard = await driver.findElement(By.xpath('//form//button[normalize-space(.)="Discard"]'));
+    // Both at once: the form saves before it goes, which is over too soon for two clicks by the driver.
+    await driver.executeScript("arguments[0].click(); arguments[1].click()", discard, await (await listed())[0].findElement(By.css("button")));
+    await waitFor(until.elementLocated(By.xpath(`//article//h1[contains(., "${SUBJECT}")]`)));
+    await driver.findElement(folder("Drafts")).click();
+    // The draft goes with the notice that offers to undo it.
+    await waitFor(async () => (await driver.findElements(By.xpath('//*[@role="status"][contains(., "Draft discarded")]'))).length === 0);
+    await driver.sleep(1000);
+    assert.equal((await driver.findElements(row("never mind this"))).length, 0, "the discarded draft stays");
+    await driver.findElement(folder("Inbox")).click();
   });
 });
 
@@ -1010,6 +1177,9 @@ test("a message planned for later waits above the list, can be edited, and goes 
   await inView("Mail", async () => {
     await write(subject);
     await plan();
+    await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
+    assert.equal((await driver.findElements(waiting("Edit"))).length, 0, "it waits above the Inbox");
+    await driver.findElement(folder("Drafts")).click();
     await driver.wait(until.elementLocated(waiting("Edit")), 10_000, "not in the outbox").click();
     await reopened(subject);
     // The time it was planned for is still there to choose again.
@@ -1020,6 +1190,7 @@ test("a message planned for later waits above the list, can be edited, and goes 
     await driver.wait(until.elementLocated(waiting("Send now")), 10_000, "not in the outbox again");
     assert.equal(await sentBodies(subject), null, "it went out at once");
     await driver.findElement(waiting("Send now")).click();
+    await driver.findElement(folder("Inbox")).click();
   });
   await driver.wait(async () => (await sentBodies(subject)) !== null, 20_000, "not on the server");
 });
@@ -1199,6 +1370,9 @@ test("a folder is marked as read at once, before the server knows, and Undo take
     );
     assert.ok(took < 400, `the rows changed after ${Math.round(took)} ms`);
     await driver.wait(async () => (await seen()) === count, 30_000, "the server was not told");
+    await driver.sleep(2000); // what the server reports of it comes in
+    const number = By.xpath(`//nav//button[contains(@class, "folder")][.//span[@title="${name}"]]//span[contains(@class, "count")]`);
+    assert.equal((await driver.findElements(number)).length, 0, "the number of unread messages came back");
     await driver.wait(until.elementLocated(By.xpath('//*[@role="status"]//button[normalize-space(.)="Undo"]')), 5_000, "no Undo").click();
     await waitFor(async () => (await driver.findElements(unread)).length === count);
     await driver.wait(async () => (await seen()) === 0, 30_000, "Undo did not reach the server");

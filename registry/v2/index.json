@@ -444,6 +444,29 @@
           "changes": [
             "A message just read or deleted no longer comes back for a moment"
           ]
+        },
+        {
+          "version": "0.17.2",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.17.2/dockpost.mail-classic-0.17.2.zip",
+          "sha256": "09ea9b5c9556f11a55dab356fef0e8ba68014d6e5a80ad2289b17a8293abcce9",
+          "requires": [
+            "mail.store ^1.12"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send",
+            "contacts:read"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "A folder is marked as read at once, and its number stays right",
+            "Everything works without a mouse, and Ctrl+Z undoes",
+            "Answer, forward or delete a message from its own window",
+            "Show a message's source, or save it as a file",
+            "Standard folders have names in your language"
+          ]
         }
       ]
     },
@@ -594,6 +617,24 @@
             "Repeats can be changed in an existing event",
             "Shows everything in a small window"
           ]
+        },
+        {
+          "version": "0.7.0",
+          "url": "https://github.com/dockpost/dockcalendar/releases/download/v0.7.0/dockpost.calendar-0.7.0.zip",
+          "sha256": "6c051064476817b56cac21670cdf12df0fc53ef0a1595d43aab353ce6b270bc0",
+          "requires": [
+            "calendar.store ^1"
+          ],
+          "permissions": [
+            "calendar:read",
+            "calendar:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "The form for an event keeps the keys to itself",
+            "Ctrl+Z undoes"
+          ]
         }
       ]
     },
@@ -704,6 +745,25 @@
           "changes": [
             "Undo after completing a task"
           ]
+        },
+        {
+          "version": "0.5.0",
+          "url": "https://github.com/dockpost/docktasks/releases/download/v0.5.0/dockpost.tasks-0.5.0.zip",
+          "sha256": "06ed762c4fe1043257ff6ff62b034c89398fdacad26a64c542e253b054c3f5f3",
+          "requires": [
+            "tasks.store ^1"
+          ],
+          "permissions": [
+            "tasks:read",
+            "tasks:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Type a due day the way you write it",
+            "A task made from a message takes the day the message names",
+            "Choose the list for a new task"
+          ]
         }
       ]
     },
@@ -746,6 +806,23 @@
           "changes": [
             "Contacts of every account in one list"
           ]
+        },
+        {
+          "version": "0.1.1",
+          "url": "https://github.com/dockpost/dockcontacts/releases/download/v0.1.1/dockpost.contacts-0.1.1.zip",
+          "sha256": "5c391fb0db5d884d1750640139914d4fb7f37661d19523327214de441e6dc15d",
+          "requires": [
+            "contacts.store ^1"
+          ],
+          "permissions": [
+            "contacts:read",
+            "contacts:write"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Text size and the keys for moving around work here too"
+          ]
         }
       ]
     },
@@ -787,6 +864,24 @@
           "verified": false,
           "changes": [
             "Every newsletter in one place"
+          ]
+        },
+        {
+          "version": "0.1.1",
+          "url": "https://github.com/dockpost/docknewsletters/releases/download/v0.1.1/dockpost.newsletters-0.1.1.zip",
+          "sha256": "4b6335d0b1004e62ef78f0cae8153025ef1ca59238d3a2c32390f25aabde4192",
+          "requires": [
+            "mail.store ^1.11"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Text size and the keys for moving around work here too"
           ]
         }
       ]
@@ -953,6 +1048,22 @@
           "changes": [
             "Contacts",
             "Waits when the server is busy instead of taking a change back"
+          ]
+        },
+        {
+          "version": "0.13.1",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.13.1/dockpost.jmap-0.13.1.zip",
+          "sha256": "24b7d2a519875e0fa06af2cc6b96eaa746ed5ae6291593d36c91dabb7d854d09",
+          "requires": [
+            "dockpost.provider ^1.13"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Goes on syncing after more than 500 changes at once",
+            "Search by sender, folder, date and attachments",
+            "Shows a message's source and saves it as a file"
           ]
         }
       ]
@@ -1148,6 +1259,24 @@
           "changes": [
             "New mail shows within seconds; accounts from before have this after signing in again"
           ]
+        },
+        {
+          "version": "0.13.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.13.0/dockpost.graph-0.13.0.zip",
+          "sha256": "3be723f219395711e65c0c4233e46268f2691004c5ecd28760bb4b2a975d7ac3",
+          "requires": [
+            "dockpost.provider ^1.13"
+          ],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Search by sender, folder, date and attachments",
+            "Shows a message's source and saves it as a file"
+          ]
         }
       ]
     },
@@ -1195,6 +1324,21 @@
           "verified": false,
           "changes": [
             "Calendars, tasks and contacts, where the provider offers CalDAV and CardDAV"
+          ]
+        },
+        {
+          "version": "0.3.0",
+          "url": "https://github.com/dockpost/dockimap/releases/download/v0.3.0/dockpost.imap-0.3.0.zip",
+          "sha256": "b0c6266bb0b9490e84005d4568563154552b37625538c31d989cdde52537b5e1",
+          "requires": [
+            "dockpost.provider ^1.13"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Search by sender, folder, date and attachments",
+            "Shows a message's source and saves it as a file"
           ]
         }
       ]

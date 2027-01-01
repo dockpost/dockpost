@@ -201,7 +201,7 @@ test("an event is saved and deleted at once, comes back with Undo, and a refused
     await driver.wait(until.elementLocated(By.css("aside li")), 20_000);
     slow();
     await create(title);
-    await goes(By.css('[role="dialog"]'), "the form closes");
+    await goes(By.css('dialog[open]'), "the form closes");
     await appears(event(title), "the new event");
     await driver.wait(async () => (await driver.findElement(event(title)).isEnabled().catch(() => false)), 40_000, "never confirmed");
     await settle();
