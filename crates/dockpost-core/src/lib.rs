@@ -15,6 +15,8 @@ mod discovery;
 mod error_info;
 mod folders;
 mod http;
+mod ical;
+mod invitations;
 mod newsletters;
 mod oauth;
 mod outbox;

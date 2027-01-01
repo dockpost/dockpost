@@ -43,6 +43,8 @@ matches the contracts the provider serves:
 | `mail-watch-provider` | `account`, `mail-store`, `mail-watch` | `mail.store` |
 | `mail-find-provider` | `account`, `mail-store`, `mail-find` | `mail.store` |
 | `mail-source-provider` | `account`, `mail-store`, `mail-source` | `mail.store` |
+| `mail-answers-provider` | `account`, `mail-store`, `mail-invitations`, `mail-answers` | `mail.store` |
+| `calendar-files-provider` | `account`, `calendar-store`, `calendar-files` | `calendar.store` |
 
 Every world imports `http`, `connections` (since 1.9), `servers` (since 1.11) and `database`, and exports `account`. The stores share
 the `account` record and the `error` variant from `types`.
@@ -61,28 +63,31 @@ has the server sort incoming mail
 reminders of events. Since 1.11, `contacts-store` serves contacts, and `mail-headers-many` returns the
 headers of many emails at once, which Dockpost needs to list newsletters. Since 1.13, `mail-find` searches on the server by sender, folder,
 date and more, and `mail-source` hands out a message as it was sent
-([ADR 30](../decisions/0030-a-search-can-name-sender-folder-and-date.md)). To add them to a world that serves more, write the world inline:
+([ADR 30](../decisions/0030-a-search-can-name-sender-folder-and-date.md)). Since 1.14, `mail-invitations` finds
+the invitation to a meeting in a message, `mail-answers` sends the answer, and `calendar-files` keeps the
+meeting in the calendar
+([ADR 31](../decisions/0031-invitations-are-answered-in-the-message-and-only-on-a-click.md)). To add them to a world that serves more, write the world inline:
 
 ```rust
 wit_bindgen::generate!({
     inline: "
         package example:provider;
         world provider {
-            include dockpost:provider/groupware-provider@1.13.0;
-            export dockpost:provider/mail-html@1.13.0;
-            export dockpost:provider/mail-attachments@1.13.0;
-            export dockpost:provider/mail-files@1.13.0;
-            export dockpost:provider/mail-recipients@1.13.0;
-            export dockpost:provider/mail-headers@1.13.0;
-            export dockpost:provider/mail-bodies@1.13.0;
-            export dockpost:provider/mail-search@1.13.0;
-            export dockpost:provider/mail-embedded@1.13.0;
-            export dockpost:provider/mail-folders@1.13.0;
-            export dockpost:provider/mail-rules@1.13.0;
-            export dockpost:provider/mail-attachment-data@1.13.0;
-            export dockpost:provider/mail-watch@1.13.0;
-            export dockpost:provider/mail-headers-many@1.13.0;
-            export dockpost:provider/contacts-store@1.13.0;
+            include dockpost:provider/groupware-provider@1.14.0;
+            export dockpost:provider/mail-html@1.14.0;
+            export dockpost:provider/mail-attachments@1.14.0;
+            export dockpost:provider/mail-files@1.14.0;
+            export dockpost:provider/mail-recipients@1.14.0;
+            export dockpost:provider/mail-headers@1.14.0;
+            export dockpost:provider/mail-bodies@1.14.0;
+            export dockpost:provider/mail-search@1.14.0;
+            export dockpost:provider/mail-embedded@1.14.0;
+            export dockpost:provider/mail-folders@1.14.0;
+            export dockpost:provider/mail-rules@1.14.0;
+            export dockpost:provider/mail-attachment-data@1.14.0;
+            export dockpost:provider/mail-watch@1.14.0;
+            export dockpost:provider/mail-headers-many@1.14.0;
+            export dockpost:provider/contacts-store@1.14.0;
         }
     ",
     path: "wit",

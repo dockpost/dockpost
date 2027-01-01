@@ -18,6 +18,7 @@ use crate::addons::source::Location;
 use crate::addons::{Attachment, EmailUpdate, Image, Instance, store};
 use crate::folders::RuleView;
 use crate::http::{HttpRequest, Method, Transport};
+use crate::invitations::Action;
 use crate::outbox::{Message, fits, size};
 use crate::render::{self, Rendered};
 use crate::snooze::snoozed_folder;
@@ -269,6 +270,17 @@ impl<T: Transport> Core<T> {
                     )
                     .await?;
                 Ok(serde_json::json!({ "path": path }))
+            }
+            "mail.invitation" => {
+                let params: EmailParams = parse(method, params)?;
+                self.invitation(&AccountId(params.account), &params.email)
+                    .await
+            }
+            "mail.answerInvitation" => {
+                let params: AnswerParams = parse(method, params)?;
+                let id = AccountId(params.account);
+                self.answer_invitation(&id, &params.email, params.answer)
+                    .await
             }
             "mail.source" => {
                 let params: EmailParams = parse(method, params)?;
@@ -973,6 +985,7 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.attachments"
         | "mail.saveAttachment"
         | "mail.openAttachment"
+        | "mail.invitation"
         | "mail.source"
         | "mail.saveMessage"
         | "mail.newsletters"
@@ -1000,7 +1013,9 @@ fn required_permission(method: &str) -> Result<Option<Permission>, Error> {
         | "mail.removeRule"
         | "mail.editSend" => Some(Permission::MailWrite),
         // Unsubscribing tells the sender that the address is read, much like an answer.
-        "mail.send" | "mail.retrySend" | "mail.unsubscribe" => Some(Permission::MailSend),
+        "mail.send" | "mail.retrySend" | "mail.unsubscribe" | "mail.answerInvitation" => {
+            Some(Permission::MailSend)
+        }
         "calendar.calendars" | "calendar.events" => Some(Permission::CalendarRead),
         "calendar.create" | "calendar.update" | "calendar.remove" => {
             Some(Permission::CalendarWrite)
@@ -1045,6 +1060,14 @@ struct AccountParams {
 struct EmailParams {
     account: String,
     email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerParams {
+    account: String,
+    email: String,
+    answer: Action,
 }
 
 #[derive(Deserialize)]

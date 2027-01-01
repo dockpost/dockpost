@@ -4,6 +4,7 @@
 //! an account removes all of its data.
 
 mod addon_db;
+mod invitations;
 mod search;
 mod snooze;
 
@@ -13,6 +14,7 @@ use dockpost_model::{
     Account, AccountId, Address, AddressBook, Attachment, Calendar, Contact, Contract, Date, Email,
     Event, EventTime, Flags, Mailbox, Role, Task, TaskList, Thread, TimeZone, Timestamp,
 };
+pub use invitations::Meeting;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 pub use search::{EmailQuery, fold};
@@ -83,6 +85,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0014_contacts.sql"),
     include_str!("../migrations/0015_snooze.sql"),
     include_str!("../migrations/0016_newsletter.sql"),
+    include_str!("../migrations/0017_invitation.sql"),
 ];
 
 /// How the user signs messages from an account; empty where nothing is set.

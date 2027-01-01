@@ -142,6 +142,47 @@ export interface Recipients {
   replyTo: Address[];
 }
 
+/**
+ * What the user can do with an invitation: answer it, put the event into the calendar without
+ * telling anyone (`added`), or take a cancelled meeting out of it (`removed`).
+ */
+export type InvitationAction = "accepted" | "tentative" | "declined" | "added" | "removed";
+
+/** A meeting a message invites to. Everything in it is the sender's. Since `mail.store` 1.13. */
+export interface Invitation {
+  /** `event` asks for no answer, such as a ticket or an invitation of someone else. */
+  kind: "request" | "event" | "cancelled";
+  /**
+   * `changed` since the user answered or put it into the calendar; `outdated` if a later message
+   * replaced this one.
+   */
+  state: "new" | "changed" | "outdated";
+  title: string;
+  location: string;
+  /** Who gets the answer; not always who sent the message. */
+  organizer: Address | null;
+  allDay: boolean;
+  /** As in `CalendarEvent`: an instant, or a date if `allDay`; `end` is not included. */
+  start: string;
+  end: string;
+  /** How it repeats; null if it does not, or in a way that takes more words. */
+  recurrence: {
+    frequency: "daily" | "weekly" | "monthly" | "yearly";
+    interval: number;
+    count: number | null;
+    /** The last date it may fall on. */
+    until: string | null;
+  } | null;
+  /** What the user answered last, as far as Dockpost knows, also to an earlier version. */
+  answer: InvitationAction | null;
+  /** What they can do now. */
+  actions: InvitationAction[];
+  /** Null if the account has no calendar for it, or its server takes care of that. */
+  inCalendar: boolean | null;
+  /** Whether something else is in the user's calendars then; null if that is not known. */
+  busy: boolean | null;
+}
+
 /** What a message says, such as to quote it. Since `mail.store` 1.4. */
 export interface MessageContent {
   /** Its formatting, lists, quotes and links, sanitized: safe to put into an editor. */
@@ -526,6 +567,18 @@ export interface Dockpost {
      */
     openAttachment(ref: EmailRef, attachment: string): Promise<void>;
     /**
+     * The invitation to a meeting in the email; null if it has none or its provider cannot tell.
+     * Since `mail.store` 1.13. Needs `mail:read`.
+     */
+    invitation(ref: EmailRef): Promise<Invitation | null>;
+    /**
+     * Does one of the invitation's `actions`. An answer goes to the organizer at once, then the
+     * calendar follows. `calendarError` says why that failed; the same call again then tries only
+     * the calendar. Call it when the user asks, never by itself. Since `mail.store` 1.13. Needs
+     * `mail:send`.
+     */
+    answerInvitation(ref: EmailRef, answer: InvitationAction): Promise<{ calendarError: string | null }>;
+    /**
      * The message as it was sent, with all its headers; null if the server no longer has it.
      * `complete` is false if only the first MiB is here. Show it as text, never as a page. Only
      * for accounts with `source` in their `features`. Since `mail.store` 1.12. Needs `mail:read`.
@@ -893,6 +946,8 @@ export function client(port: MessagePort, root?: HTMLElement, language = "en", w
       attachments: (ref) => call("mail.attachments", ref),
       saveAttachment: (ref, attachment) => call("mail.saveAttachment", { ...ref, attachment }),
       openAttachment: (ref, attachment) => call("mail.openAttachment", { ...ref, attachment }),
+      invitation: (ref) => call("mail.invitation", ref),
+      answerInvitation: (ref, answer) => call("mail.answerInvitation", { ...ref, answer }),
       source: (ref) => call("mail.source", ref),
       saveMessage: (ref) => call("mail.saveMessage", ref),
       sync: (account) => call("mail.sync", account ? { account } : {}),

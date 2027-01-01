@@ -5858,3 +5858,248 @@ async fn an_outlook_account_hears_of_mail_over_imap_and_reads_it_over_graph() {
             .all(|(_, auth)| auth.as_deref() != Some("Bearer at-imap"))
     );
 }
+
+const MEETINGS: &str = "https://calendar.example.com/";
+
+/// A file as Exchange writes it: with its own name for the zone, and an alarm.
+fn meeting(method: &str, event: &str) -> String {
+    format!(
+        "BEGIN:VCALENDAR\nMETHOD:{method}\nVERSION:2.0\nBEGIN:VTIMEZONE\nTZID:W. Europe Standard Time\n\
+         BEGIN:STANDARD\nDTSTART:16010101T030000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\n\
+         RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\nEND:STANDARD\n\
+         BEGIN:DAYLIGHT\nDTSTART:16010101T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\n\
+         RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\n\
+         BEGIN:VEVENT\nUID:plan\nORGANIZER;CN=Sam:mailto:Sam@example.org\n\
+         ATTENDEE;CN=\"Jane: me\";PARTSTAT=NEEDS-ACTION;RSVP=TRUE:MAILTO:Jane@example.com\n\
+         ATTENDEE;PARTSTAT=ACCEPTED:mailto:bob@example.org\n{event}\n\
+         BEGIN:VALARM\nTRIGGER:-PT5M\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n"
+    )
+}
+
+const SERIES: &str = "SUMMARY:Planning\\, part 1\nLOCATION:Room 1\nSEQUENCE:1\n\
+    DTSTAMP:20260101T000000Z\nRRULE:FREQ=WEEKLY;UNTIL=20260801T080000Z\n\
+    DTSTART;TZID=W. Europe Standard Time:20260701T100000\n\
+    DTEND;TZID=W. Europe Standard Time:20260701T110000";
+
+/// What the meeting looks like in an email, and what comes of an answer.
+struct Guest {
+    core: Core<FakeServer>,
+    account: Account,
+}
+
+impl Guest {
+    async fn new() -> Self {
+        let (core, account) = calendar_account().await;
+        core.http.answer(&format!("POST {MEETINGS}answers"), &[""]);
+        core.sync_calendars(&account).await.unwrap();
+        Self { core, account }
+    }
+
+    async fn call(
+        &self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, Error> {
+        let view = addon(r#"["mail:read", "mail:send"]"#);
+        self.core.addon_call(&view, method, params).await
+    }
+
+    async fn show(&self, email: &str, data: &str) -> serde_json::Value {
+        let url = format!("GET {MEETINGS}invitations/{email}");
+        self.core.http.answer(&url, &[data]);
+        let params = serde_json::json!({ "account": self.account.id.0, "email": email });
+        self.call("mail.invitation", params).await.unwrap()
+    }
+
+    async fn answer(&self, email: &str, answer: &str) -> Result<serde_json::Value, Error> {
+        let params =
+            serde_json::json!({ "account": self.account.id.0, "email": email, "answer": answer });
+        self.call("mail.answerInvitation", params).await
+    }
+
+    fn mails(&self) -> Vec<String> {
+        let bodies = self.core.http.bodies.lock().unwrap().clone();
+        bodies.into_iter().filter(|b| b.contains(" > ")).collect()
+    }
+
+    async fn held(&self) -> Option<String> {
+        let provider = self.core.provider(&self.account.provider).unwrap();
+        let http = self.core.http.clone();
+        let mut calendar = provider.start_calendar(http, &self.account).await.unwrap();
+        calendar.object("plan").await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn an_invitation_is_shown_and_answered_once_per_answer() {
+    let jane = Guest::new().await;
+    let asked = meeting("REQUEST", SERIES);
+
+    let shown = jane.show("m1", &asked).await;
+    assert_eq!(
+        shown,
+        serde_json::json!({
+            "kind": "request", "state": "new", "title": "Planning, part 1", "location": "Room 1",
+            "organizer": { "name": "Sam", "email": "sam@example.org" },
+            "allDay": false, "start": "2026-07-01T08:00:00Z", "end": "2026-07-01T09:00:00Z",
+            "recurrence": { "frequency": "weekly", "interval": 1, "count": null, "until": "2026-08-01" },
+            "answer": null, "actions": ["accepted", "tentative", "declined"],
+            "inCalendar": false, "busy": shown["busy"],
+        })
+    );
+    assert!(jane.mails().is_empty() && jane.held().await.is_none());
+
+    for _ in 0..2 {
+        let done = jane.answer("m1", "accepted").await.unwrap();
+        assert!(done["calendarError"].is_null());
+    }
+    let mails = jane.mails();
+    assert_eq!(mails.len(), 1);
+    assert!(
+        mails[0].contains("\njane@example.com > sam@example.org\nAccepted: Planning, part 1\n")
+    );
+    assert!(mails[0].contains("METHOD:REPLY") && mails[0].contains("BEGIN:VTIMEZONE"));
+    assert!(
+        mails[0].contains("ATTENDEE;CN=\"Jane: me\";PARTSTAT=ACCEPTED:MAILTO:Jane@example.com")
+    );
+    assert!(
+        !mails[0].contains("bob@")
+            && !mails[0].contains("VALARM")
+            && !mails[0].contains("LOCATION")
+    );
+    let held = jane.held().await.unwrap();
+    assert!(held.contains("ORGANIZER;CN=Sam;SCHEDULE-AGENT=CLIENT:"));
+    assert!(held.contains("bob@") && held.contains("PARTSTAT=ACCEPTED:MAILTO:Jane"));
+    assert!(!held.contains("METHOD") && !held.contains("VALARM"));
+    let shown = jane.show("m1", &asked).await;
+    assert_eq!(
+        (&shown["answer"], &shown["inCalendar"]),
+        (&"accepted".into(), &true.into())
+    );
+
+    jane.answer("m1", "declined").await.unwrap();
+    jane.answer("m1", "accepted").await.unwrap();
+    let ids: std::collections::HashSet<String> = (jane.mails().iter())
+        .map(|m| m.lines().nth(1).unwrap().to_owned())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    jane.answer("m1", "declined").await.unwrap();
+    assert!(jane.held().await.is_none());
+    assert!(jane.answer("m1", "removed").await.is_err());
+}
+
+#[tokio::test]
+async fn a_meeting_that_changes_or_is_cancelled_takes_the_calendar_along() {
+    let jane = Guest::new().await;
+    let zone = "TZID=W. Europe Standard Time";
+    jane.show("m1", &meeting("REQUEST", SERIES)).await;
+    jane.answer("m1", "accepted").await.unwrap();
+
+    // One occurrence moves, another is cancelled, written in another zone.
+    let moved = format!(
+        "SUMMARY:Planning\nSEQUENCE:1\nDTSTAMP:20260102T000000Z\nRECURRENCE-ID;{zone}:20260708T100000\n\
+         DTSTART;{zone}:20260708T150000\nDTEND;{zone}:20260708T160000"
+    );
+    let shown = jane.show("m2", &meeting("REQUEST", &moved)).await;
+    assert_eq!(shown["start"], "2026-07-08T13:00:00Z");
+    jane.answer("m2", "tentative").await.unwrap();
+    let off = "SUMMARY:Planning\nSEQUENCE:2\nDTSTAMP:20260103T000000Z\n\
+               RECURRENCE-ID:20260715T080000Z\nDTSTART:20260715T080000Z";
+    let shown = jane.show("m3", &meeting("CANCEL", off)).await;
+    assert_eq!(
+        (&shown["kind"], &shown["actions"]),
+        (&"cancelled".into(), &serde_json::json!(["removed"]))
+    );
+    let mails = jane.mails().len();
+    jane.answer("m3", "removed").await.unwrap();
+    assert_eq!(jane.mails().len(), mails);
+    let held = jane.held().await.unwrap();
+    assert_eq!(held.matches("BEGIN:VEVENT").count(), 2);
+    assert_eq!(held.matches("BEGIN:VTIMEZONE").count(), 1);
+    assert!(held.contains("PARTSTAT=TENTATIVE:MAILTO:Jane"));
+    assert!(held.contains("EXDATE;TZID=\"W. Europe Standard Time\":20260715T100000"));
+    let shown = jane.show("m3", &meeting("CANCEL", off)).await;
+    assert_eq!(shown["actions"], serde_json::json!([]));
+
+    // The whole series moves: the changes to single occurrences are over.
+    let later = SERIES
+        .replace("SEQUENCE:1", "SEQUENCE:3")
+        .replace("T100000", "T093000");
+    let shown = jane.show("m4", &meeting("REQUEST", &later)).await;
+    assert_eq!(
+        (&shown["state"], &shown["answer"]),
+        (&"changed".into(), &"accepted".into())
+    );
+    jane.answer("m4", "accepted").await.unwrap();
+    let held = jane.held().await.unwrap();
+    assert_eq!(held.matches("BEGIN:VEVENT").count(), 1);
+    assert!(held.contains("20260701T093000") && !held.contains("EXDATE"));
+    let old = jane.show("m1", &meeting("REQUEST", SERIES)).await;
+    assert_eq!(
+        (&old["state"], &old["actions"]),
+        (&"outdated".into(), &serde_json::json!([]))
+    );
+    assert!(jane.answer("m1", "accepted").await.is_err());
+
+    let over = SERIES.replace("SEQUENCE:1", "SEQUENCE:4");
+    for method in ["REQUEST", "CANCEL"] {
+        let forged = meeting(method, &over).replace("Sam@example.org", "eve@example.net");
+        let shown = jane.show("m6", &forged).await;
+        assert_eq!(shown["actions"], serde_json::json!([]), "{method}");
+    }
+    let real = jane.show("m4", &meeting("REQUEST", &later)).await;
+    assert_ne!(real["state"], "outdated");
+    jane.show("m5", &meeting("CANCEL", &over)).await;
+    jane.answer("m5", "removed").await.unwrap();
+    assert!(jane.held().await.is_none());
+}
+
+#[tokio::test]
+async fn only_guests_answer_and_a_failing_calendar_is_told() {
+    let jane = Guest::new().await;
+    let asked = meeting("REQUEST", SERIES);
+    let strangers = asked.replace("Jane@example.com", "someone@example.com");
+    let shown = jane.show("m1", &strangers).await;
+    assert_eq!(
+        (&shown["kind"], &shown["actions"]),
+        (&"event".into(), &serde_json::json!(["added"]))
+    );
+    jane.answer("m1", "added").await.unwrap();
+    assert!(jane.answer("m1", "accepted").await.is_err());
+    assert!(jane.mails().is_empty() && jane.held().await.is_some());
+
+    let alias = asked
+        .replace("Jane@example.com", "alias@example.com")
+        .replace("UID:plan", "UID:refused");
+    jane.show("m2", &alias).await;
+    for _ in 0..2 {
+        let done = jane.answer("m2", "accepted").await.unwrap();
+        assert!(done["calendarError"].as_str().unwrap().contains("refused"));
+    }
+    assert_eq!(jane.mails().len(), 1);
+    assert!(jane.mails()[0].contains("\nalias@example.com > "));
+
+    // The server of this one does everything, also for guests it knows by another address.
+    let served = strangers.replace("UID:plan", "UID:served");
+    let shown = jane.show("served", &served).await;
+    assert_eq!(
+        (&shown["state"], &shown["inCalendar"]),
+        (&"changed".into(), &serde_json::Value::Null)
+    );
+    jane.answer("served", "declined").await.unwrap();
+    assert!(jane.mails()[1].starts_with("served Answer::Declined"));
+
+    for nothing in [
+        "",
+        "BEGIN:VCALENDAR",
+        &meeting("REPLY", SERIES),
+        &"BEGIN:VEVENT\n".repeat(9999),
+    ] {
+        assert!(jane.show("m3", nothing).await.is_null());
+    }
+    let reader = addon(r#"["mail:read"]"#);
+    let refused = jane
+        .core
+        .addon_call(&reader, "mail.answerInvitation", serde_json::json!({}));
+    assert!(matches!(refused.await, Err(Error::NotPermitted(_))));
+}

@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::addons::calendar;
 use crate::http::Transport;
+use crate::invitations::instants;
 use crate::{Core, Error};
 
 const CALENDARS: &str = "calendar.store";
@@ -123,16 +124,8 @@ impl<T: Transport> Core<T> {
         let mut due = Vec::new();
         for account in accounts {
             for event in cache.events_reminding(&account.id, from, now)? {
-                let (start, end) = match event.time {
-                    EventTime::Timed { start, end } => (start, end),
-                    EventTime::AllDay { start, end } => {
-                        let midnight =
-                            |day: Date| Some(day.to_zoned_datetime(here.clone()).ok()?.timestamp());
-                        let (Some(start), Some(end)) = (midnight(start), midnight(end)) else {
-                            continue;
-                        };
-                        (start, end)
-                    }
+                let Some((start, end)) = instants(&event.time, here) else {
+                    continue;
                 };
                 let comes = |minutes: u32| start.as_millisecond() - i64::from(minutes) * 60_000;
                 let since = from.as_millisecond() + 1..=now.as_millisecond();
@@ -156,7 +149,7 @@ impl<T: Transport> Core<T> {
         Ok(due)
     }
 
-    fn calendar_accounts(&self) -> Result<Vec<Account>, Error> {
+    pub(crate) fn calendar_accounts(&self) -> Result<Vec<Account>, Error> {
         Ok(self
             .accounts()?
             .into_iter()

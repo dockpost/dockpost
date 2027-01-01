@@ -1234,8 +1234,10 @@ dependencies = [
  "dockpost-model",
  "flate2",
  "getrandom 0.4.4",
+ "jiff 1.1.0",
  "keyring-core",
  "mime_guess",
+ "occur",
  "percent-encoding",
  "quick-xml",
  "reqwest",
@@ -2474,6 +2476,7 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core 1.1.0",
  "jiff-static 1.1.0",
+ "jiff-tzdb 1.0.0",
  "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
@@ -3389,6 +3392,16 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap 2.14.2",
  "memchr",
+]
+
+[[package]]
+name = "occur"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7c29d359f456452660fdd2d00b243e27bd503a93f02d4f84934b04e311941d5"
+dependencies = [
+ "jiff 1.1.0",
+ "jiff-tzdb 1.0.0",
 ]
 
 [[package]]
