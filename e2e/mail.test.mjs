@@ -275,7 +275,7 @@ async function deliver({ subject, text, html, attachment, logo, keywords, bcc, t
             [html ? "htmlBody" : "textBody"]: [{ partId: "1", type }],
             bodyValues: { 1: { value: html ?? text } },
             ...(attachment && {
-              attachments: [{ blobId: await upload(attachment.text), type: "text/plain", name: attachment.name, disposition: "attachment" }],
+              attachments: [{ blobId: await upload(attachment.text, attachment.type), type: attachment.type ?? "text/plain", name: attachment.name, disposition: "attachment" }],
             }),
             ...(logo && {
               attachments: [{ blobId: await upload(logo, "image/png"), type: "image/png", name: "logo.png", cid: "logo@example.com", disposition: "inline" }],
@@ -1580,6 +1580,48 @@ test("a message shows To and Cc, and Reply all answers everyone but the user, wi
   });
 });
 
+test("an invitation is answered in the message, and the answer stays", { skip }, async () => {
+  const title = `Kickoff ${Date.now()}`;
+  const at = (hours) => new Date(Date.now() + 48 * 3_600_000 + hours * 3_600_000).toISOString().replace(/[-:]|\.\d+/g, "");
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Example//EN", "METHOD:REQUEST", "BEGIN:VEVENT",
+    `UID:${title.replace(" ", "-")}@example.com`, `DTSTAMP:${at(-48)}`, `DTSTART:${at(0)}`, `DTEND:${at(1)}`,
+    `SUMMARY:${title}`, "LOCATION:Room 4", "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=5",
+    "ORGANIZER;CN=The Team:mailto:sam@example.com", `ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${USER}`,
+    "END:VEVENT", "END:VCALENDAR", "",
+  ];
+  const subject = `Please come ${Date.now()}`;
+  await deliver({ subject, text: "See you there?", attachment: { text: lines.join("\r\n"), type: "text/calendar", name: "invite.ics" } });
+  await inView("Mail", async () => {
+    await driver.findElement(folder("Inbox")).click();
+    await openMessage(subject);
+    const card = By.css('article section[aria-label="Invitation"]');
+    await waitFor(async () => (await driver.findElements(card)).length === 1);
+    const text = await driver.findElement(card).getText();
+    for (const part of [title, "Room 4", "Every 2 weeks · 5×", "The Team <sam@example.com>"]) assert.ok(text.includes(part), text);
+    await snap("invitation");
+
+    const choice = (label) => driver.findElement(card).findElement(By.xpath(`.//button[normalize-space(.)="${label}"]`));
+    const chosen = `article section[aria-label="Invitation"] button[aria-pressed="true"]`;
+    assert.ok(await atOnce(await choice("Accept"), "click", chosen), "the click shows nothing until the server answers");
+    await reaches(`Accepted: ${title}`, "sent");
+    await waitFor(async () => (await choice("Decline")).isEnabled());
+    await snap("invitation-accepted");
+    assert.equal((await driver.findElements(By.css('article section[aria-label="Invitation"] [role="alert"]'))).length, 0);
+
+    await openMessage(SUBJECT);
+    assert.equal((await driver.findElements(card)).length, 0);
+    await openMessage(subject);
+    await waitFor(async () => (await driver.findElements(By.css(chosen))).length === 1);
+    assert.equal(await driver.findElement(By.css(chosen)).getText(), "Accept");
+
+    // Another mind: the organizer hears of it, and the chosen button changes.
+    await (await choice("Decline")).click();
+    await reaches(`Declined: ${title}`, "sent");
+    assert.equal(await driver.findElement(By.css(chosen)).getText(), "Decline");
+  });
+});
+
 test("a forwarded message takes its text and attachments along, and Sent lists whom it went to", { skip }, async () => {
   const subject = `To forward ${Date.now()}`;
   const passedOn = `Passed on ${Date.now()}`;
@@ -1675,7 +1717,8 @@ test("the account's name and signature go out with a message, to a suggested add
 
     const to = await driver.findElement(By.id("compose-to"));
     await to.clear();
-    await to.sendKeys("sam");
+    // By the name: the organizer of a meeting answered before has a similar address.
+    await to.sendKeys("sam sender");
     await waitFor(until.elementLocated(By.css('#compose-to-people li[aria-selected="true"]')));
     await driver.actions().sendKeys(Key.ENTER).perform();
     await waitFor(async () => (await to.getAttribute("value")) === "Sam Sender <sam@example.org>, ");
