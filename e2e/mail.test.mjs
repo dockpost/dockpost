@@ -218,6 +218,20 @@ async function waitFor(condition, timeout = 10_000) {
   });
 }
 
+/** Waits for another window; a timeout reports what the mail view and the shell show instead. */
+async function secondWindow(missing) {
+  const count = async () => (await driver.getAllWindowHandles()).length;
+  await driver.wait(async () => (await count()) === 2, 10_000).catch(async () => {
+    const open = () => driver.executeScript("return [...document.querySelectorAll('dialog, [role=alert], [role=menu], [role=status]')].filter((e) => e.checkVisibility()).map((e) => e.textContent.replace(/\\s+/g, ' ').slice(0, 200)).join(' | ')");
+    await driver.switchTo().defaultContent();
+    const shell = await open();
+    await driver.switchTo().frame(await driver.findElement(By.css('iframe[title="Mail"]')));
+    const mail = await open();
+    await driver.switchTo().defaultContent();
+    throw new Error(`${missing}: ${await count()} windows; shell: ${shell}; mail: ${mail}`);
+  });
+}
+
 /** The roles of the folders the seeded message is in, as the server sees them. */
 async function foldersOfSeeded() {
   const [{ list: boxes }, , { list: [email] }] = await jmap([
@@ -390,7 +404,7 @@ test("New window shows the message alone in a window of its own", { skip }, asyn
   await inView("Mail", async () => {
     await more("New window");
   });
-  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no second window");
+  await secondWindow("no second window");
   const opened = (await driver.getAllWindowHandles()).find((h) => h !== main);
   await driver.switchTo().window(opened);
   try {
@@ -410,7 +424,7 @@ test("New window shows the message alone in a window of its own", { skip }, asyn
 test("a message in its own window can be answered: the main window takes over", { skip }, async () => {
   const main = await driver.getWindowHandle();
   await inView("Mail", () => more("New window"));
-  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no second window");
+  await secondWindow("no second window");
   await driver.switchTo().window((await driver.getAllWindowHandles()).find((h) => h !== main));
   await driver.switchTo().frame(await driver.wait(until.elementLocated(By.css('iframe[title="Mail"]')), 10_000));
   await driver.wait(until.elementLocated(By.css('iframe[title="Message body"]')), 10_000, "no message body");
@@ -989,7 +1003,7 @@ test("a message being written moves into a window of its own and back", { skip }
     await form.findElement(By.xpath('.//button[normalize-space(.)="New window"]')).click();
     await waitFor(async () => (await driver.findElements(By.css("form.compose"))).length === 0);
   });
-  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no compose window");
+  await secondWindow("no compose window");
   await driver.switchTo().window((await driver.getAllWindowHandles()).find((h) => h !== main));
   try {
     await driver.switchTo().frame(await driver.wait(until.elementLocated(By.css('iframe[title="Mail"]')), 10_000));
@@ -2185,7 +2199,7 @@ test("Print shows the message with its subject, people and date in a window of i
     await waitFor(until.elementLocated(By.xpath('//article//*[contains(., "copy@example.com")]')));
     await more("Print …");
   });
-  await driver.wait(async () => (await driver.getAllWindowHandles()).length === 2, 10_000, "no print window");
+  await secondWindow("no print window");
   await driver.switchTo().window((await driver.getAllWindowHandles()).find((h) => h !== main));
   try {
     const page = await driver.wait(until.elementLocated(By.css("body")), 10_000);
