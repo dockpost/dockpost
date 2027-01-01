@@ -284,7 +284,7 @@ export function onLinkClicked(listener: (link: ClickedLink) => void): Promise<vo
 }
 
 /** Where questions and problems are answered. */
-export const HELP = "https://github.com/dockpost/dockpost/issues";
+export const HELP = "https://dockpost.org/guide.html";
 
 export const openLink = (url: string) => invoke<void>("open_link", { url });
 

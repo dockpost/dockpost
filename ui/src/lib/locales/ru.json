@@ -1,5 +1,6 @@
 {
   "close": "Закрыть",
+  "back.to": "Назад: {title}",
   "cancel": "Отмена",
   "rail.addons": "Представления",
   "rail.accounts": "Учётные записи",
@@ -217,6 +218,8 @@
   "accounts.senderName": "Ваше имя",
   "accounts.signature": "Подпись",
   "accounts.identityHelp": "Это имя видят другие в ваших сообщениях. Outlook.com всегда использует имя вашей учётной записи Microsoft.",
+  "accounts.identitySaved": "Сохранено",
+  "accounts.identitySaves": "Изменения сохраняются при вводе.",
   "settings.notifications": "Уведомлять о новой почте",
   "settings.reminders": "Напоминать о событиях",
   "settings.background": "Продолжать работу после закрытия окна",

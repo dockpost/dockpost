@@ -38,6 +38,8 @@ export const shell = $state({
   badges: {} as Record<string, number>,
   /** Counts installs and uninstalls, so the views are listed again. */
   addonsChanged: 0,
+  /** The view that handed something to the one in front, which offers the way back. */
+  back: null as string | null,
   /** Counts the times a view was brought to the front, for it to take the focus. */
   shown: 0,
   /** Counts changes to the choices about notifications and the background. */
@@ -48,6 +50,7 @@ export const shell = $state({
 export function show(view: string | null): void {
   shell.active = view;
   shell.store = false;
+  shell.back = null;
   shell.shown++;
 }
 

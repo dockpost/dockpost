@@ -1,5 +1,6 @@
 {
   "close": "Cerrar",
+  "back.to": "Volver a {title}",
   "cancel": "Cancelar",
   "rail.addons": "Vistas",
   "rail.accounts": "Cuentas",
@@ -215,6 +216,8 @@
   "accounts.senderName": "Tu nombre",
   "accounts.signature": "Firma",
   "accounts.identityHelp": "Los demás ven este nombre en tus mensajes. Outlook.com siempre usa el nombre de tu cuenta de Microsoft.",
+  "accounts.identitySaved": "Guardado",
+  "accounts.identitySaves": "Los cambios se guardan mientras escribes.",
   "settings.notifications": "Avisarme del correo nuevo",
   "settings.reminders": "Recordarme los eventos",
   "settings.background": "Seguir en ejecución al cerrar la ventana",

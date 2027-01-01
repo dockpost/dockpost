@@ -1,5 +1,6 @@
 {
   "close": "关闭",
+  "back.to": "返回{title}",
   "cancel": "取消",
   "rail.addons": "视图",
   "rail.accounts": "账户",
@@ -211,6 +212,8 @@
   "accounts.senderName": "你的姓名",
   "accounts.signature": "签名",
   "accounts.identityHelp": "其他人会在你的邮件中看到此姓名。Outlook.com 始终使用你的 Microsoft 账户名称。",
+  "accounts.identitySaved": "已保存",
+  "accounts.identitySaves": "更改会在输入时自动保存。",
   "settings.notifications": "有新邮件时通知我",
   "settings.reminders": "提醒我日程",
   "settings.background": "关闭窗口后继续运行",

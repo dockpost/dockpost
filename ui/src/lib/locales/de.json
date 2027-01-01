@@ -1,5 +1,6 @@
 {
   "close": "Schließen",
+  "back.to": "Zurück zu {title}",
   "cancel": "Abbrechen",
   "rail.addons": "Ansichten",
   "rail.accounts": "Konten",
@@ -213,6 +214,8 @@
   "accounts.senderName": "Dein Name",
   "accounts.signature": "Signatur",
   "accounts.identityHelp": "Diesen Namen sehen andere an deinen Nachrichten. Outlook.com nimmt immer den Namen deines Microsoft-Kontos.",
+  "accounts.identitySaved": "Gespeichert",
+  "accounts.identitySaves": "Änderungen werden beim Tippen gespeichert.",
   "settings.notifications": "Über neue Mails benachrichtigen",
   "settings.reminders": "An Termine erinnern",
   "settings.background": "Weiterlaufen, wenn das Fenster geschlossen ist",

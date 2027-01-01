@@ -95,6 +95,7 @@
       if (method === "actions.invoke") {
         const { addon: target, id, data } = checkedInvocation(shell.views, params);
         show(target);
+        shell.back = view.id;
         deliver(target, { kind: "event", name: "action", data: { id, data } });
         return null;
       }

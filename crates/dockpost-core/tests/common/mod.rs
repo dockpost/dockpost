@@ -301,6 +301,52 @@ pub async fn sends_files(mut client: Client) {
             .all(|e| e["subject"] != subject),
         "the saved draft is gone"
     );
+    // The server searches by each part of a query; its index may lag behind.
+    let today = dockpost_model::Timestamp::now().strftime("%Y-%m-%d");
+    let user = &client.user;
+    let query = format!(
+        "\"{subject}\" from:{user} to:{user} subject:{stamp} in:inbox after:{today} has:attachment"
+    );
+    let zone = dockpost_model::TimeZone::UTC;
+    let search = async |query: &str| {
+        let found = client.core.search_server(&account, query, false, &zone);
+        serde_json::to_value(found.await.unwrap()).unwrap()["emails"].clone()
+    };
+    let started = std::time::Instant::now();
+    loop {
+        let found = search(&query).await;
+        if found[0]["email"]["id"] == received["id"] {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{query}: {found}"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    for other in ["from:nobody", "before:2020", "in:drafts"] {
+        assert_eq!(
+            search(&format!("subject:{stamp} {other}")).await,
+            json!([]),
+            "{other}"
+        );
+    }
+
+    // The message comes back as it was sent, whole in its file.
+    let source = client
+        .call("mail.source", json!({ "email": received["id"] }))
+        .await;
+    let text = source["text"].as_str().unwrap_or_default();
+    assert!(
+        text.contains(&format!("Subject: {subject}")),
+        "{source:.500}"
+    );
+    assert_eq!(source["complete"], false);
+    let saved = client
+        .call("mail.saveMessage", json!({ "email": received["id"] }))
+        .await;
+    let whole = std::fs::read(saved["path"].as_str().unwrap()).unwrap();
+    assert!(whole.len() > 6_000_000, "{}", whole.len());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

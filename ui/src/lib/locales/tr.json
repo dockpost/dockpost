@@ -1,5 +1,6 @@
 {
   "close": "Kapat",
+  "back.to": "Geri dön: {title}",
   "cancel": "İptal",
   "rail.addons": "Görünümler",
   "rail.accounts": "Hesaplar",
@@ -213,6 +214,8 @@
   "accounts.senderName": "Adınız",
   "accounts.signature": "İmza",
   "accounts.identityHelp": "Diğer kişiler iletilerinizde bu adı görür. Outlook.com her zaman Microsoft hesabınızın adını kullanır.",
+  "accounts.identitySaved": "Kaydedildi",
+  "accounts.identitySaves": "Değişiklikler siz yazarken kaydedilir.",
   "settings.notifications": "Yeni postaları bana bildir",
   "settings.reminders": "Etkinlikleri bana hatırlat",
   "settings.background": "Pencere kapatıldığında çalışmayı sürdür",

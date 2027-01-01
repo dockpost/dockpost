@@ -1,5 +1,6 @@
 {
   "close": "बंद करें",
+  "back.to": "{title} पर वापस",
   "cancel": "रद्द करें",
   "rail.addons": "दृश्य",
   "rail.accounts": "खाते",
@@ -213,6 +214,8 @@
   "accounts.senderName": "आपका नाम",
   "accounts.signature": "हस्ताक्षर",
   "accounts.identityHelp": "दूसरों को आपके संदेशों पर यह नाम दिखता है। Outlook.com हमेशा आपके Microsoft खाते का नाम इस्तेमाल करता है।",
+  "accounts.identitySaved": "सहेजा गया",
+  "accounts.identitySaves": "लिखते समय बदलाव अपने आप सहेजे जाते हैं।",
   "settings.notifications": "मुझे नई मेल की सूचना दें",
   "settings.reminders": "मुझे कार्यक्रमों की याद दिलाएँ",
   "settings.background": "विंडो बंद होने पर भी चलता रहे",
