@@ -20,6 +20,8 @@ struct FakeServer {
     /// Every connection starts over. TLS is a line of its own, `TLS <host>`.
     scripts: HashMap<String, Script>,
     heard: Arc<Mutex<Vec<String>>>,
+    /// Who holds this keeps the server from answering.
+    busy: tokio::sync::Mutex<()>,
 }
 
 type Script = &'static [(&'static str, &'static str)];
@@ -129,6 +131,7 @@ impl Transport for FakeServer {
     /// A route answering status 0 stands for a connection lost before the answer came.
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         let response = self.respond(request);
+        drop(self.busy.lock().await);
         if response.status == 0 {
             return Err(HttpError("connection reset".to_owned()));
         }
@@ -713,6 +716,72 @@ async fn first_sync_fetches_mailboxes_and_the_newest_emails() {
     let request = core.http.bodies.lock().unwrap().last().unwrap().clone();
     assert!(request.contains(r#""limit":500"#));
     assert!(request.contains(r#""resultOf":"c1""#));
+}
+
+#[tokio::test]
+async fn a_sync_under_way_keeps_the_counts_of_what_was_marked_meanwhile() {
+    let inbox = |state: &str, unread: u64| {
+        let mut inbox = mailboxes(state, &["inbox-id"]);
+        inbox[1]["list"][0]["totalEmails"] = 2.into();
+        inbox[1]["list"][0]["unreadEmails"] = unread.into();
+        inbox
+    };
+    let first = jmap(&[
+        inbox("m1", 2),
+        query(&["e1", "e2"]),
+        emails("s1", &[("e1", "Hello"), ("e2", "Lunch?")]),
+    ]);
+    // `since` is the state the sync has to ask from.
+    let delta = |since: &str, state: &str, unread| {
+        jmap(&[
+            changes("Mailbox", since, state, false, [&[], &["inbox-id"], &[]]),
+            mailboxes(state, &[]),
+            inbox(state, unread),
+            changes("Email", "s1", "s1", false, [&[], &[], &[]]),
+            emails("s1", &[]),
+            emails("s1", &[]),
+        ])
+    };
+    let server = server("sync.example.com")
+        .route(API, 200, None, &first)
+        .route(API, 200, None, &delta("m1", "m2", 2));
+    let (core, id) = synced_account(server).await;
+    core.sync_account(&id).await.unwrap();
+    let unread = || core.cache().mailboxes(&id).unwrap()[0].unread;
+    assert_eq!(unread(), 2);
+
+    let asked = core.http.requests().len();
+    let busy = core.http.busy.lock().await;
+    let mark = async {
+        while core.http.requests().len() == asked {
+            tokio::task::yield_now().await;
+        }
+        let read = |email: &str| {
+            let update = addons::EmailUpdate {
+                mailboxes: None,
+                seen: Some(true),
+                flagged: None,
+            };
+            (email.to_owned(), update)
+        };
+        let all = [read("e1"), read("e2")];
+        outbox::enqueue_changes(&mut core.cache(), &id, &all, "update").unwrap();
+        // The server has been told by the time its older answer arrives.
+        let queued = core.cache().outbox(&id).unwrap();
+        for entry in queued {
+            core.cache().dequeue(entry.id).unwrap();
+        }
+        drop(busy);
+    };
+    let (synced, ()) = tokio::join!(core.sync_account(&id), mark);
+    synced.unwrap();
+    assert_eq!(unread(), 0, "the server's count is older than the change");
+
+    core.http.answer(API, &[&delta("m1", "m3", 1)]);
+    core.sync_account(&id).await.unwrap();
+    let request = core.http.bodies.lock().unwrap().last().unwrap().clone();
+    assert!(request.contains(r#""sinceState":"m1""#), "{request}");
+    assert_eq!(unread(), 1, "the next sync brings the server's count");
 }
 
 #[tokio::test]

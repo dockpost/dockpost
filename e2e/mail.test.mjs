@@ -1370,6 +1370,9 @@ test("a folder is marked as read at once, before the server knows, and Undo take
     );
     assert.ok(took < 400, `the rows changed after ${Math.round(took)} ms`);
     await driver.wait(async () => (await seen()) === count, 30_000, "the server was not told");
+    await driver.sleep(2000); // what the server reports of it comes in
+    const number = By.xpath(`//nav//button[contains(@class, "folder")][.//span[@title="${name}"]]//span[contains(@class, "count")]`);
+    assert.equal((await driver.findElements(number)).length, 0, "the number of unread messages came back");
     await driver.wait(until.elementLocated(By.xpath('//*[@role="status"]//button[normalize-space(.)="Undo"]')), 5_000, "no Undo").click();
     await waitFor(async () => (await driver.findElements(unread)).length === count);
     await driver.wait(async () => (await seen()) === 0, 30_000, "Undo did not reach the server");

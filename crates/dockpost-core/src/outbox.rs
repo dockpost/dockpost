@@ -147,6 +147,12 @@ pub(crate) fn keep_queued(
     Ok(())
 }
 
+/// What [`Cache::changes`] says, or none while the server has yet to hear of a change.
+pub(crate) fn settled(cache: &Cache, id: &AccountId) -> Result<Option<u64>, Error> {
+    let waits = |q: &Queued| !q.failed && [UPDATE, DELETE].contains(&q.kind.as_str());
+    Ok((!cache.outbox(id)?.iter().any(waits)).then(|| cache.changes()))
+}
+
 /// Shows changed emails in the cache and queues what the server has to be told.
 pub(crate) fn enqueue_changes(
     cache: &mut Cache,

@@ -446,9 +446,9 @@
           ]
         },
         {
-          "version": "0.17.1",
-          "url": "https://github.com/dockpost/dockmail/releases/download/v0.17.1/dockpost.mail-classic-0.17.1.zip",
-          "sha256": "02b9b4207cd9f5ec3c0afb008d5a5fb0381472fde9ce75c302d7b3164a94180a",
+          "version": "0.17.2",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.17.2/dockpost.mail-classic-0.17.2.zip",
+          "sha256": "09ea9b5c9556f11a55dab356fef0e8ba68014d6e5a80ad2289b17a8293abcce9",
           "requires": [
             "mail.store ^1.12"
           ],
@@ -461,6 +461,7 @@
           "network": [],
           "verified": false,
           "changes": [
+            "A folder is marked as read at once, and its number stays right",
             "Everything works without a mouse, and Ctrl+Z undoes",
             "Answer, forward or delete a message from its own window",
             "Show a message's source, or save it as a file",
@@ -1050,9 +1051,9 @@
           ]
         },
         {
-          "version": "0.13.0",
-          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.13.0/dockpost.jmap-0.13.0.zip",
-          "sha256": "07d6f14bb5c2c48a39a67109e89292cbe7ec4853ed840e92ba5847177804ae19",
+          "version": "0.13.1",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.13.1/dockpost.jmap-0.13.1.zip",
+          "sha256": "24b7d2a519875e0fa06af2cc6b96eaa746ed5ae6291593d36c91dabb7d854d09",
           "requires": [
             "dockpost.provider ^1.13"
           ],
@@ -1060,6 +1061,7 @@
           "network": [],
           "verified": false,
           "changes": [
+            "Goes on syncing after more than 500 changes at once",
             "Search by sender, folder, date and attachments",
             "Shows a message's source and saves it as a file"
           ]
