@@ -487,6 +487,27 @@
             "Invitations to meetings show in the message: accept, maybe or decline",
             "Events in a message can be added to the calendar"
           ]
+        },
+        {
+          "version": "0.19.2",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.19.2/dockpost.mail-classic-0.19.2.zip",
+          "sha256": "5e3a2aaa7f99625edde02b137b4dbbcae201cd12126745e072da6b752c568ead",
+          "requires": [
+            "mail.store ^1.14"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send",
+            "contacts:read"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Shows what guests answered to your invitations",
+            "An invitation opens its day in the calendar",
+            "Menus open at their full width, so their entries no longer move under the pointer"
+          ]
         }
       ]
     },
@@ -654,6 +675,28 @@
           "changes": [
             "The form for an event keeps the keys to itself",
             "Ctrl+Z undoes"
+          ]
+        },
+        {
+          "version": "0.8.1",
+          "url": "https://github.com/dockpost/dockcalendar/releases/download/v0.8.1/dockpost.calendar-0.8.1.zip",
+          "sha256": "fc05fa56387c4629e912529e4963d842f1f3e37c8b4e65374ef044bba8d19ec3",
+          "requires": [
+            "calendar.store ^1.2"
+          ],
+          "permissions": [
+            "calendar:read",
+            "calendar:write",
+            "calendar:invite",
+            "contacts:read"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Invite guests to an event, with suggestions from your contacts",
+            "An event shows what its guests answered",
+            "Asks before a move or a deletion sends mail to the guests",
+            "Meetings of others show who organizes them, and only your reminder can be changed"
           ]
         }
       ]
@@ -1099,6 +1142,21 @@
           "changes": [
             "Answers invitations to meetings and keeps them in the calendar"
           ]
+        },
+        {
+          "version": "0.15.0",
+          "url": "https://github.com/dockpost/dockjmap/releases/download/v0.15.0/dockpost.jmap-0.15.0.zip",
+          "sha256": "228cb47e8bcdb50f485da27377b6a4274d55d667ece9f2c84ff11b6bd5e46aee",
+          "requires": [
+            "dockpost.provider ^1.15"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Events can have guests, and show who accepted or declined",
+            "Repeating events from invitations and other apps show every time, and new ones made here repeat in other apps too"
+          ]
         }
       ]
     },
@@ -1328,6 +1386,23 @@
           "changes": [
             "Shows invitations to meetings and answers them through Outlook"
           ]
+        },
+        {
+          "version": "0.15.0",
+          "url": "https://github.com/dockpost/dockoutlook/releases/download/v0.15.0/dockpost.graph-0.15.0.zip",
+          "sha256": "d2e837b8ee243ed4949c80d2967f9c1cb7904315651222d4673a4cb4ae660867",
+          "requires": [
+            "dockpost.provider ^1.15"
+          ],
+          "permissions": [],
+          "network": [
+            "outlook.office.com",
+            "outlook.office365.com"
+          ],
+          "verified": false,
+          "changes": [
+            "Events can have guests, and show who accepted or declined"
+          ]
         }
       ]
     },
@@ -1404,6 +1479,20 @@
           "verified": false,
           "changes": [
             "Answers invitations to meetings and keeps them in the calendar"
+          ]
+        },
+        {
+          "version": "0.5.0",
+          "url": "https://github.com/dockpost/dockimap/releases/download/v0.5.0/dockpost.imap-0.5.0.zip",
+          "sha256": "06e4c674e3e54c0950af72936e29b3560c3b3603d6a54d676f50bd38db59285a",
+          "requires": [
+            "dockpost.provider ^1.15"
+          ],
+          "permissions": [],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "Events can have guests, and show who accepted or declined"
           ]
         }
       ]
