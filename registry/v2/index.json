@@ -508,6 +508,26 @@
             "An invitation opens its day in the calendar",
             "Menus open at their full width, so their entries no longer move under the pointer"
           ]
+        },
+        {
+          "version": "0.20.0",
+          "url": "https://github.com/dockpost/dockmail/releases/download/v0.20.0/dockpost.mail-classic-0.20.0.zip",
+          "sha256": "c994f5e68fb3d4cb73bf4c611c9b74892ed34d8c26df8413186daae34512bbac",
+          "requires": [
+            "mail.store ^1.14"
+          ],
+          "permissions": [
+            "mail:read",
+            "mail:write",
+            "mail:send",
+            "contacts:read"
+          ],
+          "network": [],
+          "verified": false,
+          "changes": [
+            "All inboxes: the mail of all your accounts in one list",
+            "Templates: keep a text you wrote and put it into other messages"
+          ]
         }
       ]
     },
